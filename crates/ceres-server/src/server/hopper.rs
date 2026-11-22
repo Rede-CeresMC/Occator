@@ -22,7 +22,7 @@ fn facing_offset(facing: i64) -> [i32; 3] {
 
 impl Server {
     /// Items of the container at `pos` (furnaces: their live state) and its slot layout.
-    fn stored_items(&mut self, world: usize, pos: [i32; 3]) -> Option<(u8, &'static str, Vec<ItemDesc>)> {
+    pub(crate) fn stored_items(&mut self, world: usize, pos: [i32; 3]) -> Option<(u8, &'static str, Vec<ItemDesc>)> {
         let block = self.worlds.worlds[world].get_block(pos, &self.gd);
         let (ui, tile_id, _) = containers::container_kind(self.gd.block_name(block))?;
         if tile_id.is_empty() || tile_id == "BrewingStand" {
@@ -39,7 +39,7 @@ impl Server {
     }
 
     /// Stores new contents of a container and shows them to whoever is looking at it.
-    fn store_items(&mut self, world: usize, pos: [i32; 3], ui: u8, tile_id: &str, items: Vec<ItemDesc>) {
+    pub(crate) fn store_items(&mut self, world: usize, pos: [i32; 3], ui: u8, tile_id: &str, items: Vec<ItemDesc>) {
         if furnace::is_furnace_ui(ui) {
             if let Some(f) = self.furnaces.get_mut(&(world, pos)) {
                 f.set_items(items);
@@ -89,7 +89,7 @@ impl Server {
     }
 
     /// Puts one of `item` into a slot of `items` (allowed slots only). Returns false if full.
-    fn insert_one(&self, items: &mut [ItemDesc], slots: std::ops::Range<usize>, item: &ItemDesc) -> bool {
+    pub(crate) fn insert_one(&self, items: &mut [ItemDesc], slots: std::ops::Range<usize>, item: &ItemDesc) -> bool {
         let max = self.gd.max_stack(item.id) as u16;
         for i in slots.clone() {
             if items[i].same_type(item) && items[i].count < max {
@@ -122,6 +122,10 @@ impl Server {
     fn tick_hopper(&mut self, world: usize, pos: [i32; 3]) {
         let block = self.worlds.worlds[world].get_block(pos, &self.gd);
         if self.gd.block_name(block) != "minecraft:hopper" {
+            return;
+        }
+        // locked by redstone
+        if self.gd.block_states.get(&block).and_then(|s| s.states.get("toggle_bit")).and_then(|t| t.as_i64()) == Some(1) {
             return;
         }
         let facing =

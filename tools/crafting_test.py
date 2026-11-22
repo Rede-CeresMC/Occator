@@ -98,7 +98,14 @@ def recipe_ids(c):
                 p = skip_output(d, p)
             net, p = skip_tail(d, p, shaped)
             out[name] = net
-    for _ in range(6):  # multi, user data, chemistry x2, smithing x2
+    n, p = read_uvarint(d, p)  # multi recipes: UUID and network id
+    for _ in range(n):
+        u = d[p:p + 8][::-1] + d[p + 8:p + 16][::-1]
+        p += 16
+        net, p = read_uvarint(d, p)
+        h = u.hex()
+        out["multi:" + "-".join([h[:8], h[8:12], h[12:16], h[16:20], h[20:]])] = net
+    for _ in range(5):  # user data, chemistry x2, smithing x2
         n, p = read_uvarint(d, p)
         if n:
             raise ValueError("unexpected recipes in an empty bucket")
@@ -113,6 +120,12 @@ def recipe_ids(c):
     if p != len(d):
         raise ValueError(f"CraftingData has {len(d) - p} bytes left over")
     return out
+
+def click_air(c):
+    item = struct.pack("<hH", 0, 0) + uvarint(0) + bytes(1) + uvarint(0) + uvarint(0)
+    data = svarint(1) + bytes([1]) + svarint(0) * 3 + bytes([255]) + svarint(0) + bytes(1) + item
+    data += struct.pack("<fff", *c.pos) + struct.pack("<fff", 0, 0, 0) + uvarint(0) + bytes([1, 0])
+    c.send(uvarint(0x1e) + svarint(0) + bytes(1) + uvarint(2) + uvarint(0) + data)
 
 def give(c, what):
     """/give and wait until the item is in the inventory."""
@@ -210,6 +223,44 @@ c.pump(2.0, lambda: any(p == 0x31 for p, _ in c.received[n:]))
 counts = main_counts(c)
 check(counts is not None and counts[0] == 1, f"closing the inventory gives the grid items back ({counts and counts[:3]})")
 
+# 4b. multi recipe: two wooden pickaxes repaired into one (the server works the result out)
+repair = ids.get("multi:00000000-0000-0000-0000-000000000001")
+check(repair is not None, "the multi recipes are listed (repair)")
+command(c, "/clear")
+give(c, "wooden_pickaxe 4")
+check(request(c, [take(1, slot(HOTBAR, 0), slot(CRAFT_IN, 28)), take(1, slot(HOTBAR, 1), slot(CRAFT_IN, 29))]),
+      "two pickaxes go into the grid")
+check(not request(c, [craft(repair), consume(1, CRAFT_IN, 28), take(1, slot(CREATED, 50), slot(HOTBAR, 4))]),
+      "a repair using up one pickaxe only is refused")
+check(not request(c, [craft(repair), consume(1, HOTBAR, 2), consume(1, HOTBAR, 3), take(1, slot(CREATED, 50), slot(HOTBAR, 4))]),
+      "a repair using up items outside the grid is refused")
+check(request(c, [craft(repair), consume(1, CRAFT_IN, 28), consume(1, CRAFT_IN, 29), take(1, slot(CREATED, 50), slot(HOTBAR, 4))]),
+      "two pickaxes are combined into one (repair recipe)")
+
+# 4c. firework rocket (multi recipe): paper and two gunpowder make 3 rockets
+rocket = ids.get("multi:00000000-0000-0000-0000-000000000002")
+command(c, "/clear")
+give(c, "paper 1")
+give(c, "gunpowder 2")
+give(c, "dirt 1")
+check(request(c, [take(1, slot(HOTBAR, 0), slot(CRAFT_IN, 28)), take(1, slot(HOTBAR, 1), slot(CRAFT_IN, 29)), take(1, slot(HOTBAR, 1), slot(CRAFT_IN, 30))]),
+      "paper and gunpowder go into the grid")
+check(rocket is not None and not request(c, [craft(rocket), consume(1, CRAFT_IN, 28), consume(1, CRAFT_IN, 29), take(3, slot(CREATED, 50), slot(HOTBAR, 4))]),
+      "a rocket leaving gunpowder in the grid is refused")
+check(rocket is not None and not request(c, [craft(rocket), take(1, slot(CRAFT_IN, 30), slot(HOTBAR, 5)), take(1, slot(HOTBAR, 2), slot(CRAFT_IN, 30))]
+                                           + [consume(1, CRAFT_IN, s) for s in (28, 29, 30)] + [take(3, slot(CREATED, 50), slot(HOTBAR, 4))]),
+      "swapping another item into the grid after the recipe is refused")
+check(rocket is not None and request(c, [craft(rocket)] + [consume(1, CRAFT_IN, s) for s in (28, 29, 30)] + [take(3, slot(CREATED, 50), slot(HOTBAR, 4))]),
+      "paper and gunpowder make 3 firework rockets")
+
+# 4d. banner copying needs a banner with patterns: two blank banners are refused
+dup = ids.get("multi:b5c5d105-75a2-4076-af2b-923ea2bf4bf0")
+command(c, "/clear")
+give(c, "banner 2")
+check(request(c, [take(1, slot(HOTBAR, 0), slot(CRAFT_IN, 28)), take(1, slot(HOTBAR, 0), slot(CRAFT_IN, 29))]), "two banners go into the grid")
+check(dup is not None and not request(c, [craft(dup), consume(1, CRAFT_IN, 29), take(1, slot(CREATED, 50), slot(HOTBAR, 4))]),
+      "copying a banner without patterns is refused")
+
 # 5. crafting table: place it, click it, craft a chest
 command(c, "/gamemode creative")
 below = (TABLE_POS[0], TABLE_POS[1] - 1, TABLE_POS[2])
@@ -227,6 +278,28 @@ command(c, "/clear")
 give(c, "oak_planks 8")
 check(request(c, [craft(chest), consume(8, HOTBAR, 0), take(1, slot(CREATED, 50), slot(HOTBAR, 1))]),
       "a chest (3x3) can be crafted at the crafting table")
+
+# 5b. decorated pot (multi recipe): 4 bricks in a plus shape at the crafting table
+pot = ids.get("multi:685a742a-c42e-4a4e-88ea-5eb83fc98e5b")
+command(c, "/clear")
+give(c, "brick 4")
+check(request(c, [take(1, slot(HOTBAR, 0), slot(CRAFT_IN, s)) for s in (33, 35, 37, 39)]), "four bricks go around the 3x3 grid")
+check(pot is not None and request(c, [craft(pot)] + [consume(1, CRAFT_IN, s) for s in (33, 35, 37, 39)] + [take(1, slot(CREATED, 50), slot(HOTBAR, 1))]),
+      "a decorated pot is crafted from four bricks")
+
+# 5c. map extending (multi recipe): a filled map in the middle and 8 paper around it
+extend = ids.get("multi:d392b075-4ba1-40ae-8789-af868d56f6ce")
+command(c, "/clear")
+give(c, "empty_map 1")
+n = len(c.received)
+click_air(c)
+c.pump(3.0, lambda: any(p == 0x43 for p, _ in c.received[n:]))
+give(c, "paper 8")
+around = (32, 33, 34, 35, 37, 38, 39, 40)
+check(request(c, [take(1, slot(HOTBAR, 1), slot(CRAFT_IN, 36))] + [take(1, slot(HOTBAR, 2), slot(CRAFT_IN, s)) for s in around]),
+      "a filled map and 8 paper go into the 3x3 grid")
+check(extend is not None and request(c, [craft(extend)] + [consume(1, CRAFT_IN, s) for s in (36,) + around] + [take(1, slot(CREATED, 50), slot(HOTBAR, 5))]),
+      "a map is extended with 8 paper")
 
 # 6. stonecutter: stone into 2 slabs, only while a stonecutter is open
 CUTTER = block_id("minecraft:stonecutter_block")

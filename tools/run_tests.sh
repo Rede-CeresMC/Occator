@@ -72,6 +72,7 @@ BotMenu
 BotApi
 BotMobs
 BotMobs2
+BotRed
 " > "$RUN/ops.txt"
 cat > "$RUN/server.properties" <<EOF
 motd=CeresMC Test
@@ -110,6 +111,7 @@ python -I tools/xp_test.py || status=1
 python -I tools/environment_test.py || status=1
 python -I tools/farming_test.py || status=1
 python -I tools/projectiles_test.py || status=1
+python -I tools/weapons_test.py || status=1
 python -I tools/sleep_test.py || status=1
 python -I tools/hopper_test.py || status=1
 python -I tools/potions_test.py || status=1
@@ -119,6 +121,7 @@ python -I tools/brewing_test.py || status=1
 python -I tools/music_test.py || status=1
 python -I tools/enchanting_test.py || status=1
 python -I tools/cauldron_test.py || status=1
+python -I tools/redstone_test.py || status=1
 python -I tools/gameplay_test.py || status=1
 python -I tools/packs_test.py || status=1
 python -I tools/plugins_test.py || status=1

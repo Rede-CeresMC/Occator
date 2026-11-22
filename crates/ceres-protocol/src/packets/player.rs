@@ -500,6 +500,7 @@ pub fn open_entity_container(window_id: u8, window_type: u8, pos: [i32; 3], enti
 
 /// AddActor for a projectile (snowball, egg, ender pearl, arrow) with its shooter.
 pub fn add_projectile(entity_id: i64, kind: &str, pos: [f32; 3], motion: [f32; 3], owner: i64, potion: Option<i16>) -> Vec<u8> {
+    let (pitch, yaw) = projectile_rotation(motion);
     packet(ADD_ACTOR, |w| {
         w.varlong(entity_id);
         w.uvarlong(entity_id as u64);
@@ -507,9 +508,10 @@ pub fn add_projectile(entity_id: i64, kind: &str, pos: [f32; 3], motion: [f32; 3
         for v in pos.into_iter().chain(motion) {
             w.f32_le(v);
         }
-        for _ in 0..4 {
-            w.f32_le(0.0);
-        }
+        w.f32_le(pitch);
+        w.f32_le(yaw);
+        w.f32_le(yaw); // head yaw
+        w.f32_le(yaw); // body yaw
         w.uvarint(0); // attributes
         w.uvarint(if potion.is_some() { 2 } else { 1 }); // metadata
         w.uvarint(5); // OWNER_EID (long)
@@ -527,6 +529,18 @@ pub fn add_projectile(entity_id: i64, kind: &str, pos: [f32; 3], motion: [f32; 3
         w.uvarint(0);
         w.bool(false);
     })
+}
+
+/// (pitch, yaw) in degrees that make an arrow-like entity point along its motion.
+pub fn projectile_rotation(motion: [f32; 3]) -> (f32, f32) {
+    let h = (motion[0] * motion[0] + motion[2] * motion[2]).sqrt();
+    (motion[1].atan2(h).to_degrees(), motion[0].atan2(motion[2]).to_degrees())
+}
+
+/// MoveActorAbsolute for a projectile, turned along its motion.
+pub fn move_projectile(entity_id: i64, pos: [f32; 3], motion: [f32; 3], on_ground: bool) -> Vec<u8> {
+    let (pitch, yaw) = projectile_rotation(motion);
+    move_entity(entity_id, pos, pitch, yaw, yaw, on_ground)
 }
 
 /// AddActor for a firework rocket; `item_nbt` is the network NBT of {Fireworks: {...}}.
@@ -633,7 +647,9 @@ pub struct Vitals {
     pub saturation: f32,
     pub exhaustion: f32,
     pub absorption: f32,
-    pub movement: f32,
+    /// sent only when it changes (speed/slowness, spawn): a plain value without modifiers
+    /// wipes the client's own sprint modifier, which feels like the movement resetting
+    pub movement: Option<f32>,
     pub xp_level: u32,
     /// 0..1 towards the next level
     pub xp_progress: f32,
@@ -647,7 +663,7 @@ impl Default for Vitals {
             saturation: 5.0,
             exhaustion: 0.0,
             absorption: 0.0,
-            movement: 0.1,
+            movement: Some(0.1),
             xp_level: 0,
             xp_progress: 0.0,
         }
@@ -673,13 +689,12 @@ pub fn mob_effect(entity_id: i64, event: u8, effect: i32, amplifier: i32, partic
 /// Every player attribute, with the real health, hunger, saturation and exhaustion.
 pub fn update_attributes_vitals(entity_id: i64, v: &Vitals) -> Vec<u8> {
     let Vitals { health, hunger, saturation, exhaustion, absorption, movement, xp_level, xp_progress } = *v;
-    let attrs: [(&str, f32, f32, f32, f32); 12] = [
+    let mut attrs: Vec<(&str, f32, f32, f32, f32)> = vec![
         ("minecraft:absorption", 0.0, F32_MAX, absorption.max(0.0), 0.0),
         ("minecraft:player.saturation", 0.0, 20.0, saturation.clamp(0.0, 20.0), 5.0),
         ("minecraft:player.exhaustion", 0.0, 5.0, exhaustion.clamp(0.0, 5.0), 0.0),
         ("minecraft:knockback_resistance", 0.0, 1.0, 0.0, 0.0),
         ("minecraft:health", 0.0, 20.0, health.clamp(0.0, 20.0), 20.0),
-        ("minecraft:movement", 0.0, F32_MAX, movement.max(0.0), 0.1),
         ("minecraft:player.hunger", 0.0, 20.0, hunger.clamp(0.0, 20.0), 20.0),
         ("minecraft:player.level", 0.0, 24791.0, (xp_level as f32).min(24791.0), 0.0),
         ("minecraft:player.experience", 0.0, 1.0, xp_progress.clamp(0.0, 1.0), 0.0),
@@ -687,6 +702,9 @@ pub fn update_attributes_vitals(entity_id: i64, v: &Vitals) -> Vec<u8> {
         ("minecraft:luck", -1024.0, 1024.0, 0.0, 0.0),
         ("minecraft:lava_movement", 0.0, F32_MAX, 0.02, 0.02),
     ];
+    if let Some(m) = movement {
+        attrs.push(("minecraft:movement", 0.0, F32_MAX, m.max(0.0), 0.1));
+    }
     packet(UPDATE_ATTRIBUTES, |w| {
         w.uvarlong(entity_id as u64);
         w.uvarint(attrs.len() as u32);
@@ -980,6 +998,9 @@ pub mod meta_key {
     pub const BOUNDING_BOX_WIDTH: u32 = 53;
     pub const BOUNDING_BOX_HEIGHT: u32 = 54;
     pub const FUSE_LENGTH: u32 = 55;
+    pub const POSE_INDEX: u32 = 79;
+    pub const COLOR_2: u32 = 82;
+    pub const SKIN_ID: u32 = 104;
     pub const ALWAYS_SHOW_NAMETAG: u32 = 81;
     pub const FLAGS2: u32 = 92;
 }
@@ -1099,5 +1120,90 @@ pub fn move_entity(entity_id: i64, pos: [f32; 3], pitch: f32, yaw: f32, head_yaw
         w.u8(angle(pitch));
         w.u8(angle(yaw));
         w.u8(angle(head_yaw));
+    })
+}
+
+/// PlayerStartItemCooldown (176): the client greys out items of that cooldown category.
+pub fn start_item_cooldown(category: &str, ticks: i32) -> Vec<u8> {
+    packet(0xb0, |w| {
+        w.string(category);
+        w.varint(ticks);
+    })
+}
+
+/// SetActorLink (41): `rider` gets on (type 1 driver, 2 passenger) or off (0) `vehicle`.
+pub fn set_actor_link(vehicle: i64, rider: i64, link_type: u8, immediate: bool, passenger_initiated: bool) -> Vec<u8> {
+    packet(0x29, |w| {
+        w.varlong(vehicle);
+        w.varlong(rider);
+        w.u8(link_type);
+        w.bool(immediate);
+        w.bool(passenger_initiated);
+        w.f32_le(0.0); // vehicle angular velocity
+    })
+}
+
+/// ClientboundMapItemData (0x43): the whole 128x128 image of a map. `pixels` are RGBA.
+pub fn map_item_data(map_id: i64, dimension: u8, origin: [i32; 3], scale: u8, locked: bool, pixels: &[[u8; 4]]) -> Vec<u8> {
+    packet(0x43, |w| {
+        w.varlong(map_id);
+        w.u8(dimension);
+        w.bool(locked);
+        for v in origin {
+            w.varint(v);
+        }
+        w.bool(true); // maps included in
+        w.uvarint(1);
+        w.varlong(map_id);
+        w.bool(true); // scale
+        w.u8(scale);
+        w.bool(false); // tracked objects
+        w.bool(false); // decorations
+        w.bool(true); // width
+        w.varint(128);
+        w.bool(true); // height
+        w.varint(128);
+        w.bool(true); // x offset
+        w.varint(0);
+        w.bool(true); // y offset
+        w.varint(0);
+        w.bool(true); // pixels
+        w.uvarint(pixels.len() as u32);
+        for p in pixels {
+            // big-endian A | R<<8 | G<<16 | B<<24
+            let v = p[3] as u32 | (p[0] as u32) << 8 | (p[1] as u32) << 16 | (p[2] as u32) << 24;
+            w.u32_be(v);
+        }
+    })
+}
+
+/// ClientboundMapItemData (0x43) with only the markers of a map: (type, rotation 0-15, x, y)
+/// where x and y run from -128 to 127 across the map (2 per block at scale 0).
+pub fn map_decorations(map_id: i64, dimension: u8, origin: [i32; 3], scale: u8, marks: &[(u8, u8, i8, i8)]) -> Vec<u8> {
+    packet(0x43, |w| {
+        w.varlong(map_id);
+        w.u8(dimension);
+        w.bool(false); // locked
+        for v in origin {
+            w.varint(v);
+        }
+        w.bool(false); // maps included in
+        w.bool(true); // scale
+        w.u8(scale);
+        w.bool(true); // tracked objects (none)
+        w.uvarint(0);
+        w.bool(true); // decorations
+        w.uvarint(marks.len() as u32);
+        for (ty, rot, x, y) in marks {
+            w.u8(*ty);
+            w.u8(*rot);
+            w.u8(*x as u8);
+            w.u8(*y as u8);
+            w.string("");
+            w.u32_be(0xffff_ffff);
+        }
+        for _ in 0..5 {
+            w.bool(false); // width, height, offsets, pixels
+        }
     })
 }

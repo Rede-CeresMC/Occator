@@ -95,6 +95,8 @@ impl Server {
         self.broadcast(&pk, |_, p| p.world == world);
         self.queue_gravity(world, pos);
         self.queue_liquid(world, pos);
+        self.update_connections(world, pos);
+        self.redstone_update(world, pos);
         true
     }
 
@@ -128,6 +130,7 @@ impl Server {
         if self.gd.block_name(old) == "minecraft:jukebox" {
             contents.extend(self.eject_jukebox(world, pos));
         }
+        contents.extend(self.take_holder_contents(world, pos));
         let bed_color = if self.gd.block_name(old) == "minecraft:bed" {
             self.worlds.worlds[world]
                 .get_block_entity(pos, &self.gd)
@@ -136,11 +139,17 @@ impl Server {
         } else {
             0
         };
-        if !self.change_block(world, pos, air) {
+        let held_water = self.water_layer(world, pos);
+        if held_water {
+            self.set_water_layer(world, pos, false);
+        }
+        let after = if held_water { self.gd.default_block("minecraft:water").unwrap_or(air) } else { air };
+        if !self.change_block(world, pos, after) {
             self.resync(sid, pos);
             return;
         }
         self.break_partner(world, pos, old);
+        self.support_update(sid, world, pos);
         self.swing_arm(sid);
         let center = [pos[0] as f32 + 0.5, pos[1] as f32 + 0.5, pos[2] as f32 + 0.5];
         // a broken container spills what it held, in every game mode (like vanilla)
@@ -245,6 +254,40 @@ impl Server {
             }
             return;
         }
+        // the uses below change the block or the world around it: plugins may cancel them
+        // (block_interact), e.g. in protected areas
+        let ev = self.block_event_json("block_interact", sid, world, clicked, clicked_id);
+        if !self.plugins_allow(ev) {
+            self.resync(sid, clicked);
+            if let Some(t) = side(clicked, face) {
+                self.resync(sid, t);
+            }
+            return;
+        }
+        if self.place_vehicle(sid, clicked, face) {
+            if let Some(t) = side(clicked, face) {
+                self.resync(sid, t);
+            }
+            return;
+        }
+        if !sneaking && self.use_fence_leash(sid, clicked) {
+            if let Some(t) = side(clicked, face) {
+                self.resync(sid, t);
+            }
+            return;
+        }
+        if !sneaking && self.use_on_decoration(sid, clicked) {
+            if let Some(t) = side(clicked, face) {
+                self.resync(sid, t);
+            }
+            return;
+        }
+        if !sneaking && self.use_holder(sid, clicked) {
+            if let Some(t) = side(clicked, face) {
+                self.resync(sid, t);
+            }
+            return;
+        }
         if !sneaking && self.use_bed(sid, clicked) {
             self.swing_arm(sid);
             if let Some(t) = side(clicked, face) {
@@ -254,6 +297,12 @@ impl Server {
         }
         if !sneaking && self.open_container(sid, clicked) {
             self.swing_arm(sid);
+            if let Some(t) = side(clicked, face) {
+                self.resync(sid, t);
+            }
+            return;
+        }
+        if !sneaking && (self.use_button(sid, clicked) || self.use_repeater(sid, clicked) || self.use_daylight_sensor(sid, clicked) || self.use_comparator(sid, clicked)) {
             if let Some(t) = side(clicked, face) {
                 self.resync(sid, t);
             }
@@ -303,6 +352,20 @@ impl Server {
             }
             return;
         }
+        // axe and honeycomb on copper, fire charges
+        if self.use_ender_eye(sid, clicked) || self.plant_item(sid, clicked, face) || self.use_egg_on_spawner(sid, clicked) || self.use_on_sign(sid, clicked) || self.use_on_copper(sid, clicked) || self.use_fire_charge(sid, clicked, face) {
+            if let Some(t) = side(clicked, face) {
+                self.resync(sid, t);
+            }
+            return;
+        }
+        // spawn eggs and buckets holding a mob, powder snow and buckets
+        if self.use_mob_item_on_block(sid, clicked, face) || self.use_powder_snow(sid, clicked, face) {
+            if let Some(t) = side(clicked, face) {
+                self.resync(sid, t);
+            }
+            return;
+        }
         // buckets fill from or empty into the world instead of placing a block
         if self.use_bucket(sid, clicked, side(clicked, face)) {
             return;
@@ -344,6 +407,10 @@ impl Server {
                     if b == 0 {
                         b = self.gd.default_block(&info.name).unwrap_or(0);
                     }
+                    // items placed as a block of another name (redstone dust...)
+                    if b == 0 {
+                        b = item_block_alias(&info.name).and_then(|n| self.gd.default_block(n)).unwrap_or(0);
+                    }
                 }
             }
             (b, None)
@@ -369,6 +436,10 @@ impl Server {
                     // items placed as the block of the same name (beds, doors...)
                     if b == 0 {
                         b = self.gd.default_block(&info.name).unwrap_or(0);
+                    }
+                    // items placed as a block of another name (redstone dust...)
+                    if b == 0 {
+                        b = item_block_alias(&info.name).and_then(|n| self.gd.default_block(n)).unwrap_or(0);
                     }
                 }
             }
@@ -426,6 +497,15 @@ impl Server {
             return;
         };
 
+        // plants need their soil, torches something to hang on...
+        let in_water = self.gd.block_name(target_existing).contains("water") || self.water_layer(world, target);
+        let against = (target != clicked).then_some(clicked);
+        if !self.can_stay(world, target, final_block, against, in_water) {
+            self.resync(sid, target);
+            self.resync(sid, clicked);
+            return;
+        }
+
         let ev = self.block_event_json("block_place", sid, world, target, final_block);
         if !self.plugins_allow(ev) {
             self.resync(sid, target);
@@ -461,9 +541,25 @@ impl Server {
             return;
         }
 
+        // placed in still water: a block that can hold water keeps it on the second layer
+        let water_here = {
+            let old = self.worlds.worlds[world].get_block(target, &self.gd);
+            let n = self.gd.block_name(old);
+            (n == "minecraft:water" || n == "minecraft:flowing_water")
+                && self.gd.block_states.get(&old).and_then(|s| s.states.get("liquid_depth")).and_then(|t| t.as_i64()).unwrap_or(0) == 0
+        };
+        // a sea pickle out of water is dead (gives no light), as PowerNukkitX's BlockSeaPickle
+        let final_block = if self.gd.block_name(final_block) == "minecraft:sea_pickle" {
+            self.gd.with_states(final_block, &[("dead_bit", Tag::Byte((!water_here) as i8))]).unwrap_or(final_block)
+        } else {
+            final_block
+        };
         if !self.change_block(world, target, final_block) {
             self.resync(sid, target);
             return;
+        }
+        if water_here && waterloggable(self.gd.block_name(final_block)) {
+            self.set_water_layer(world, target, true);
         }
         self.finish_placement(sid, world, target, final_block, survival_slot);
     }
@@ -635,6 +731,7 @@ impl Server {
             }
             use_item_action::CLICK_BLOCK => self.place_block(sid, u),
             use_item_action::CLICK_AIR => self.on_click_air(sid),
+            3 => self.spear_stab(sid), // use as attack
             _ => {}
         }
     }
@@ -647,6 +744,7 @@ impl Server {
                 // hitting a note block plays it
                 if action == block_action::START_BREAK {
                     self.punch_note_block(world, pos);
+                    self.punch_holder(sid, pos);
                 }
                 // continuing onto a new block starts its timer
                 if let Some(p) = self.players.get_mut(&sid) {
@@ -697,6 +795,7 @@ impl Server {
     pub(crate) fn save_worlds(&mut self) {
         self.save_all_players();
         self.save_mobs();
+        self.save_maps();
         for w in self.worlds.worlds.iter_mut() {
             match w.save(&self.gd) {
                 Ok(0) => {}
@@ -727,4 +826,48 @@ pub(crate) fn enchant_level(item: &ItemDesc, id: i16) -> u8 {
         .and_then(|e| e.get("lvl").and_then(|v| v.as_i64()))
         .unwrap_or(0)
         .clamp(0, 255) as u8
+}
+
+/// The block an item places when it has no block of its own name.
+fn item_block_alias(item: &str) -> Option<&'static str> {
+    Some(match item {
+        "minecraft:redstone" => "minecraft:redstone_wire",
+        "minecraft:repeater" => "minecraft:unpowered_repeater",
+        "minecraft:comparator" => "minecraft:unpowered_comparator",
+        "minecraft:string" => "minecraft:tripwire",
+        _ => return None,
+    })
+}
+
+/// Blocks that hold water in Bedrock when placed in it (not full cubes).
+pub(crate) fn waterloggable(name: &str) -> bool {
+    let n = name.strip_prefix("minecraft:").unwrap_or(name);
+    ["_slab", "_stairs", "fence", "_wall", "glass_pane", "iron_bars", "chest", "_sign", "ladder", "lantern", "chain", "trapdoor", "leaves", "coral", "candle", "sea_pickle", "campfire", "lightning_rod", "grate", "dripleaf", "conduit", "_head", "_skull", "_bars", "scaffolding", "pointed_dripstone", "amethyst_cluster", "_bud", "heavy_core", "decorated_pot", "hanging_roots", "mangrove_roots", "glow_lichen", "sculk_vein", "copper_golem_statue", "shelf", "kelp", "seagrass"]
+        .iter()
+        .any(|k| n.contains(k))
+}
+
+impl Server {
+    /// Puts water on (or takes it off) the second layer of a block and tells the players.
+    pub(crate) fn set_water_layer(&mut self, world: usize, pos: [i32; 3], water: bool) {
+        let id = if water { self.gd.default_block("minecraft:water").unwrap_or(self.gd.air_id) } else { self.gd.air_id };
+        if self.worlds.worlds[world].set_block_layer(pos, 1, id, &self.gd) {
+            self.broadcast(&protocol::update_block_layer(pos, id, 1), |_, q| q.world == world);
+            self.queue_liquid(world, pos);
+        }
+        // a sea pickle lights up in water and dies out of it
+        let block = self.worlds.worlds[world].get_block(pos, &self.gd);
+        if self.gd.block_name(block) == "minecraft:sea_pickle" {
+            if let Some(n) = self.gd.with_states(block, &[("dead_bit", Tag::Byte((!water) as i8))]) {
+                if n != block {
+                    self.change_block(world, pos, n);
+                }
+            }
+        }
+    }
+
+    /// The water a waterlogged block held, when the block goes.
+    pub(crate) fn water_layer(&mut self, world: usize, pos: [i32; 3]) -> bool {
+        self.worlds.worlds[world].get_block_layer(pos, 1, &self.gd).is_some_and(|id| self.gd.block_name(id).contains("water"))
+    }
 }

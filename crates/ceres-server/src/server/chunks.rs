@@ -86,6 +86,13 @@ impl Server {
         self.tick_liquids();
         self.random_ticks();
         self.tick_projectiles();
+        self.tick_mob_projectiles();
+        self.tick_fishing();
+        self.tick_spawners();
+        self.tick_lightning();
+        self.tick_maps();
+        self.tick_redstone();
+        self.tick_spear_charges();
         self.tick_fireworks();
         self.check_sleep();
         self.tick_hoppers();

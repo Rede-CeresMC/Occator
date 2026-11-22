@@ -21,6 +21,8 @@ pub(crate) fn container_kind(name: &str) -> Option<(u8, &'static str, bool)> {
         "minecraft:enchanting_table" => Some((enchanting::ENCHANT_UI, "", false)),
         "minecraft:grindstone" => Some((grindstone::GRINDSTONE_UI, "", false)),
         "minecraft:anvil" | "minecraft:chipped_anvil" | "minecraft:damaged_anvil" => Some((anvil::ANVIL_UI, "", false)),
+        "minecraft:cartography_table" => Some((cartography::CARTOGRAPHY_UI, "", false)),
+        "minecraft:loom" => Some((loom::LOOM_UI, "", false)),
         "minecraft:furnace" | "minecraft:lit_furnace" => Some((furnace::UI_FURNACE, "Furnace", false)),
         "minecraft:blast_furnace" | "minecraft:lit_blast_furnace" => {
             Some((furnace::UI_BLAST_FURNACE, "BlastFurnace", false))
@@ -30,6 +32,8 @@ pub(crate) fn container_kind(name: &str) -> Option<(u8, &'static str, bool)> {
         "minecraft:barrel" => Some((block_container::BARREL, "Barrel", false)),
         n if n.ends_with("shulker_box") => Some((block_container::SHULKER_BOX, "ShulkerBox", true)),
         "minecraft:hopper" => Some((block_container::CHEST, "Hopper", false)),
+        "minecraft:dispenser" => Some((block_container::CHEST, "Dispenser", false)),
+        "minecraft:dropper" => Some((block_container::CHEST, "Dropper", false)),
         "minecraft:brewing_stand" => Some((brewing::UI_BREWING_INPUT, "BrewingStand", false)),
         _ => None,
     }
@@ -88,6 +92,7 @@ pub(crate) fn item_from_vanilla(t: &Tag, gd: &GameData) -> Option<ItemDesc> {
 pub(crate) fn slots_of(tile_id: &str) -> usize {
     match tile_id {
         "Hopper" => hopper::HOPPER_SLOTS,
+        "Dispenser" | "Dropper" => dispenser::SLOTS,
         "BrewingStand" => brewing::BREWING_SLOTS,
         "Furnace" | "BlastFurnace" | "Smoker" => 3,
         _ => CONTAINER_SLOTS,
@@ -99,6 +104,10 @@ fn window_type_of(ui: u8, tile_id: &str) -> u8 {
         furnace::furnace_window_type(ui)
     } else if tile_id == "Hopper" {
         protocol::WINDOW_TYPE_HOPPER
+    } else if tile_id == "Dispenser" {
+        protocol::WINDOW_TYPE_DISPENSER
+    } else if tile_id == "Dropper" {
+        protocol::WINDOW_TYPE_DROPPER
     } else if tile_id == "BrewingStand" {
         protocol::WINDOW_TYPE_BREWING_STAND
     } else {
@@ -207,6 +216,8 @@ impl Server {
                 enchanting::ENCHANT_UI => protocol::WINDOW_TYPE_ENCHANTMENT,
                 grindstone::GRINDSTONE_UI => protocol::WINDOW_TYPE_GRINDSTONE,
                 anvil::ANVIL_UI => protocol::WINDOW_TYPE_ANVIL,
+                cartography::CARTOGRAPHY_UI => protocol::WINDOW_TYPE_CARTOGRAPHY,
+                loom::LOOM_UI => protocol::WINDOW_TYPE_LOOM,
                 _ => protocol::WINDOW_TYPE_WORKBENCH,
             };
             p.out.push(protocol::open_block_container(window, ty, pos));
@@ -257,6 +268,8 @@ impl Server {
             || c.ui == enchanting::ENCHANT_UI
             || c.ui == grindstone::GRINDSTONE_UI
             || c.ui == anvil::ANVIL_UI
+            || c.ui == cartography::CARTOGRAPHY_UI
+            || c.ui == loom::LOOM_UI
         {
             return;
         }
@@ -353,6 +366,8 @@ impl Server {
                 enchanting::ENCHANT_UI => protocol::WINDOW_TYPE_ENCHANTMENT,
                 grindstone::GRINDSTONE_UI => protocol::WINDOW_TYPE_GRINDSTONE,
                 anvil::ANVIL_UI => protocol::WINDOW_TYPE_ANVIL,
+                cartography::CARTOGRAPHY_UI => protocol::WINDOW_TYPE_CARTOGRAPHY,
+                loom::LOOM_UI => protocol::WINDOW_TYPE_LOOM,
                 _ => window_type_of(c.ui, tile_id),
             };
             p.out.push(protocol::container_close(c.window, ty, true));

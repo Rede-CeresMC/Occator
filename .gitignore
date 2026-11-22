@@ -33,3 +33,7 @@ __pycache__/
 
 # vanilla data from Mojang (all rights reserved): local only, never in the repository
 /data/behavior/
+
+# documentation build output
+/site/_out/
+/_site/

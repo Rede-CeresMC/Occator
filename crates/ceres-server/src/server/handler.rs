@@ -200,6 +200,8 @@ impl Server {
             (State::Spawned, protocol::BLOCK_PICK_REQUEST) => self.on_block_pick(sid, &mut r)?,
             (State::Spawned, protocol::BLOCK_ACTOR_DATA) => self.on_block_actor_data(sid, &mut r)?,
             (State::Spawned, protocol::mp::ANIMATE) => self.on_animate(sid, &mut r)?,
+            (State::Spawned, 0x61) => self.on_book_edit(sid, &mut r)?, // BookEdit
+            (State::Spawned, 0x7d) => self.on_lectern_update(sid, &mut r)?, // LecternUpdate
             (State::Spawned, protocol::mp::EMOTE) => self.on_emote(sid, &mut r)?,
             (State::Spawned, protocol::mp::PLAYER_SKIN) => self.on_player_skin(sid, &mut r)?,
             (State::Spawned, protocol::mp::RESPAWN) => self.on_respawn(sid, &mut r)?,
@@ -213,8 +215,16 @@ impl Server {
                 if action == protocol::INTERACT_OPEN_INVENTORY && target == p.entity_id {
                     p.out.push(protocol::open_own_inventory(p.entity_id));
                 }
+                if action == 3 {
+                    self.dismount(sid); // StopRiding
+                }
             }
             (State::Spawned, sleep::PLAYER_ACTION) => self.on_player_action(sid, &mut r)?,
+            (State::Spawned, 0x44) => {
+                // MapInfoRequest: map id (the pixels the client lists are not needed)
+                let id = r.varlong()?;
+                self.on_map_request(sid, id);
+            }
             (State::Spawned, 0x65) => {
                 let (id, data) = protocol::read_modal_form_response(&mut r)?;
                 self.on_form_response(sid, id, data);
@@ -330,7 +340,7 @@ impl Server {
         p.out.push(self.gd.biome_definitions.clone());
         p.out.push(self.gd.creative_content.clone());
         p.out.push(self.gd.crafting_data.clone());
-        let pk = p.vitals_packet();
+        let pk = p.vitals_with_movement();
         p.out.push(pk);
         p.out.push(protocol::set_actor_data_state(p.entity_id, &nametag, &p.actor_state));
         p.state = State::PreSpawn;

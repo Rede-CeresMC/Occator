@@ -38,6 +38,8 @@ pub(crate) struct Inventory {
     /// anvil slots, and the levels its last use costs
     pub(crate) anvil_input: ItemDesc,
     pub(crate) anvil_material: ItemDesc,
+    /// the loom's banner pattern item (the banner and dye use the anvil's slots)
+    pub(crate) loom_pattern: ItemDesc,
     pub(crate) anvil_paid: Option<u32>,
 }
 
@@ -89,6 +91,7 @@ impl Default for Inventory {
             grind_xp: None,
             anvil_input: ItemDesc::default(),
             anvil_material: ItemDesc::default(),
+            loom_pattern: ItemDesc::default(),
             anvil_paid: None,
         }
     }
@@ -109,6 +112,7 @@ enum Loc {
     GrindAdditional,
     AnvilInput,
     AnvilMaterial,
+    LoomPattern,
 }
 
 /// Slots of the enchanting table, grindstone and anvil: once one of them was used in a request,
@@ -116,7 +120,7 @@ enum Loc {
 fn is_station(loc: Loc) -> bool {
     matches!(
         loc,
-        Loc::EnchantInput | Loc::EnchantLapis | Loc::GrindInput | Loc::GrindAdditional | Loc::AnvilInput | Loc::AnvilMaterial
+        Loc::EnchantInput | Loc::EnchantLapis | Loc::GrindInput | Loc::GrindAdditional | Loc::AnvilInput | Loc::AnvilMaterial | Loc::LoomPattern
     )
 }
 
@@ -158,6 +162,26 @@ fn locate(s: &SlotRef, open: Option<&OpenContainer>) -> Option<Loc> {
                 _ => None,
             }
         }
+        // the cartography table keeps its two slots where the anvil does (only one is open)
+        super::cartography::UI_CARTO_INPUT | super::cartography::UI_CARTO_ADDITIONAL
+            if open.is_some_and(|c| c.ui == super::cartography::CARTOGRAPHY_UI) =>
+        {
+            match (s.container, s.slot) {
+                (super::cartography::UI_CARTO_INPUT, super::cartography::SLOT_CARTO_INPUT) => Some(Loc::AnvilInput),
+                (super::cartography::UI_CARTO_ADDITIONAL, super::cartography::SLOT_CARTO_ADDITIONAL) => Some(Loc::AnvilMaterial),
+                _ => None,
+            }
+        }
+        super::loom::UI_LOOM_INPUT | super::loom::UI_LOOM_DYE | super::loom::UI_LOOM_MATERIAL
+            if open.is_some_and(|c| c.ui == super::loom::LOOM_UI) =>
+        {
+            match (s.container, s.slot) {
+                (super::loom::UI_LOOM_INPUT, super::loom::SLOT_LOOM_INPUT) => Some(Loc::AnvilInput),
+                (super::loom::UI_LOOM_DYE, super::loom::SLOT_LOOM_DYE) => Some(Loc::AnvilMaterial),
+                (super::loom::UI_LOOM_MATERIAL, super::loom::SLOT_LOOM_MATERIAL) => Some(Loc::LoomPattern),
+                _ => None,
+            }
+        }
         super::grindstone::UI_GRIND_INPUT | super::grindstone::UI_GRIND_ADDITIONAL => {
             if !open.is_some_and(|c| c.ui == super::grindstone::GRINDSTONE_UI) {
                 return None;
@@ -175,6 +199,219 @@ fn locate(s: &SlotRef, open: Option<&OpenContainer>) -> Option<Loc> {
             // the 3x3 grid only exists while a crafting table is open
             let last = if open.is_some_and(|c| c.ui == WORKBENCH_UI) { 40 } else { 31 };
             (CRAFT_GRID_FIRST..=last).contains(&s.slot).then_some(Loc::Craft((s.slot - CRAFT_GRID_FIRST) as usize))
+        }
+        _ => None,
+    }
+}
+
+/// The result of a "multi" recipe from what lies in the crafting grid, and the items (id, count)
+/// it uses up. Supported: copying a written book (one written book plus book and quills: as many
+/// copies, one generation further; copies of copies of copies cannot be made; the original stays).
+///
+/// Repairing by combining (as PowerNukkitX): two of the same damageable item, one each, give one
+/// with both durabilities plus 5 % of the maximum, without enchantments or name.
+/// Shield and banner: the shield takes the banner's base colour and patterns.
+/// Firework rocket: one paper, 1-3 gunpowder (flight duration) and up to 7 firework stars (its
+/// explosions) make 3 rockets.
+/// Decorated pot (crafting table): bricks or pottery sherds in a plus shape; the pot keeps the
+/// sherds (back, left, right, front: top, left, right and bottom cells).
+///
+/// Besides the result it returns what must be used up, as (grid cell, count): every item in the
+/// grid once, except the written book being copied (it stays) and all the book and quills. The
+/// request must take exactly those from exactly those cells.
+fn multi_result(uuid: &str, grid: &[ItemDesc], gd: &GameData) -> Option<(ItemDesc, Vec<(usize, u16, ItemDesc)>)> {
+    let (out, _) = multi_result_items(uuid, grid, gd)?;
+    let name = |it: &ItemDesc| gd.items_by_id.get(&it.id).map(|i| i.name.as_str()).unwrap_or("");
+    let book = uuid == "d1ca6b84-338e-4f2f-9c6b-76cc8b4bd98d";
+    let banner = uuid == "b5c5d105-75a2-4076-af2b-923ea2bf4bf0";
+    // the item being copied stays in the grid
+    let kept = |it: &ItemDesc| {
+        (book && name(it) == "minecraft:written_book") || (banner && super::durability::item_field(it, "Patterns").and_then(|p| p.as_list().map(|l| !l.is_empty())).unwrap_or(false))
+    };
+    let cells = grid
+        .iter()
+        .enumerate()
+        .filter(|(_, it)| !it.is_empty())
+        .filter(|(_, it)| !kept(it))
+        .map(|(i, it)| (i, if book { it.count } else { 1 }, it.clone()))
+        .collect();
+    Some((out, cells))
+}
+
+fn multi_result_items(uuid: &str, grid: &[ItemDesc], gd: &GameData) -> Option<(ItemDesc, Vec<(i16, u16)>)> {
+    const BOOK_CLONING: &str = "d1ca6b84-338e-4f2f-9c6b-76cc8b4bd98d";
+    const REPAIR: &str = "00000000-0000-0000-0000-000000000001";
+    const SHIELD_BANNER: &str = "00000000-0000-0000-0000-0000000000c8";
+    const DECORATED_POT: &str = "685a742a-c42e-4a4e-88ea-5eb83fc98e5b";
+    const FIREWORK_ROCKET: &str = "00000000-0000-0000-0000-000000000002";
+    const BANNER_DUPLICATE: &str = "b5c5d105-75a2-4076-af2b-923ea2bf4bf0";
+    const MAP_CLONING: &str = "85939755-ba10-4d9d-a4cc-efb7a8e943c4";
+    const MAP_EXTENDING: &str = "d392b075-4ba1-40ae-8789-af868d56f6ce";
+    use super::durability as dur;
+    let name = |it: &ItemDesc| gd.items_by_id.get(&it.id).map(|i| i.name.as_str()).unwrap_or("");
+    let items: Vec<&ItemDesc> = grid.iter().filter(|i| !i.is_empty()).collect();
+    match uuid {
+        BOOK_CLONING => {
+            let written: Vec<&&ItemDesc> = items.iter().filter(|i| name(i) == "minecraft:written_book").collect();
+            let blanks: Vec<&&ItemDesc> = items.iter().filter(|i| name(i) == "minecraft:writable_book").collect();
+            if written.len() != 1 || blanks.is_empty() || written.len() + blanks.len() != items.len() {
+                return None;
+            }
+            let generation = match super::durability::item_field(written[0], "generation") {
+                Some(Tag::Int(g)) => g,
+                _ => 0,
+            };
+            if generation >= 2 {
+                return None;
+            }
+            let n: u16 = blanks.iter().map(|b| b.count).sum::<u16>();
+            if n > 16 {
+                return None;
+            }
+            let mut out = (*written[0]).clone();
+            super::durability::set_item_field(&mut out, "generation", Some(Tag::Int(generation + 1)));
+            out.count = n;
+            out.stack_id = 0;
+            Some((out, vec![(blanks[0].id, n)]))
+        }
+        REPAIR => {
+            let [a, b] = items.as_slice() else { return None };
+            let max = dur::max_durability(name(a))?;
+            if a.id != b.id || a.count != 1 || b.count != 1 || max == 0 {
+                return None;
+            }
+            let left = (max - dur::item_damage(a).min(max)) + (max - dur::item_damage(b).min(max)) + max * 5 / 100;
+            // the item without its enchantments, name and repair cost (keeping the shield's extra data)
+            let mut out = (*a).clone();
+            out.stack_id = 0;
+            dur::keep_only_enchantments(&mut out, &[]);
+            dur::set_item_field(&mut out, "display", None);
+            dur::set_item_field(&mut out, "RepairCost", None);
+            dur::set_damage(&mut out, (max + 1).saturating_sub(left));
+            Some((out, vec![(a.id, 2)]))
+        }
+        SHIELD_BANNER => {
+            let [a, b] = items.as_slice() else { return None };
+            let (shield, banner) = match (name(a), name(b)) {
+                ("minecraft:shield", "minecraft:banner") => (a, b),
+                ("minecraft:banner", "minecraft:shield") => (b, a),
+                _ => return None,
+            };
+            if shield.count != 1 || dur::item_field(shield, "Base").is_some() {
+                return None;
+            }
+            let mut out = (*shield).clone();
+            out.stack_id = 0;
+            for key in ["Type", "Patterns"] {
+                if let Some(v) = dur::item_field(banner, key) {
+                    dur::set_item_field(&mut out, key, Some(v));
+                }
+            }
+            dur::set_item_field(&mut out, "Base", Some(Tag::Int((banner.meta & 0x0f) as i32)));
+            Some((out, vec![(shield.id, 1), (banner.id, 1)]))
+        }
+        MAP_EXTENDING => {
+            // a filled map in the middle of the 3x3 grid and paper all around: a new map one
+            // scale up (at most 4) around the same place; the server draws it when first seen
+            let cells = grid.get(4..13)?;
+            if !cells.iter().enumerate().all(|(i, c)| if i == 4 { name(c) == "minecraft:filled_map" } else { name(c) == "minecraft:paper" }) {
+                return None;
+            }
+            let map = &cells[4];
+            let int = |k: &str| match dur::item_field(map, k) {
+                Some(Tag::Int(v)) => Some(v),
+                _ => None,
+            };
+            let scale = int("map_scale").unwrap_or(0);
+            let (Some(x), Some(z)) = (int("ceres_map_x"), int("ceres_map_z")) else { return None };
+            if scale >= 4 || map.count != 1 || map.meta == super::cartography::LOCKED {
+                return None;
+            }
+            let mut out = map.clone();
+            out.stack_id = 0;
+            dur::set_item_field(&mut out, "map_uuid", Some(Tag::Long((rand::random::<u32>() as i64) | 1 << 33)));
+            dur::set_item_field(&mut out, "map_scale", Some(Tag::Int(scale + 1)));
+            dur::set_item_field(&mut out, "ceres_map_x", Some(Tag::Int(x)));
+            dur::set_item_field(&mut out, "ceres_map_z", Some(Tag::Int(z)));
+            Some((out, Vec::new()))
+        }
+        MAP_CLONING => {
+            // a filled map and empty maps: as many copies plus the original
+            let filled: Vec<&&ItemDesc> = items.iter().filter(|i| name(i) == "minecraft:filled_map").collect();
+            let empty: u16 = items.iter().filter(|i| name(i) == "minecraft:empty_map").map(|i| i.count).sum();
+            let empty_cells = items.iter().filter(|i| name(i) == "minecraft:empty_map").count();
+            if filled.len() != 1 || filled[0].count != 1 || empty == 0 || empty as usize != empty_cells || 1 + empty_cells != items.len() {
+                return None;
+            }
+            let mut out = (*filled[0]).clone();
+            out.count = empty + 1;
+            out.stack_id = 0;
+            Some((out, Vec::new()))
+        }
+        BANNER_DUPLICATE => {
+            // a banner with patterns and a blank one of the same colour: the blank one gets the
+            // patterns (the ominous banner cannot be copied)
+            let [a, b] = items.as_slice() else { return None };
+            if name(a) != "minecraft:banner" || name(b) != "minecraft:banner" || a.meta != b.meta {
+                return None;
+            }
+            let pats = |it: &ItemDesc| dur::item_field(it, "Patterns").and_then(|p| p.as_list().map(|l| l.len())).unwrap_or(0);
+            let (src, blank) = match (pats(a), pats(b)) {
+                (n, 0) if n > 0 => (a, b),
+                (0, n) if n > 0 => (b, a),
+                _ => return None,
+            };
+            if blank.count != 1 || matches!(dur::item_field(src, "Type"), Some(Tag::Int(1))) {
+                return None;
+            }
+            let mut out = (*src).clone();
+            out.count = 1;
+            out.stack_id = 0;
+            Some((out, Vec::new()))
+        }
+        FIREWORK_ROCKET => {
+            let mut paper = 0;
+            let mut powder = 0u8;
+            let mut stars = Vec::new();
+            for it in &items {
+                match name(it) {
+                    "minecraft:paper" => paper += 1,
+                    "minecraft:gunpowder" => powder += 1,
+                    "minecraft:firework_star" => {
+                        stars.push(dur::item_field(it, "FireworksItem").unwrap_or(Tag::Compound(Vec::new())));
+                    }
+                    _ => return None,
+                }
+            }
+            if paper != 1 || !(1..=3).contains(&powder) || stars.len() > 7 {
+                return None;
+            }
+            let info = gd.find_item("minecraft:firework_rocket")?;
+            let mut out = ItemDesc { id: info.id, count: 3, meta: 0, stack_id: 0, block_runtime_id: info.block_runtime_id, extra: extra_data(None) };
+            let fw = Tag::Compound(vec![("Explosions".into(), Tag::List(10, stars)), ("Flight".into(), Tag::Byte(powder as i8))]);
+            dur::set_item_field(&mut out, "Fireworks", Some(fw));
+            Some((out, Vec::new()))
+        }
+        DECORATED_POT => {
+            // the 3x3 grid is craft_grid[4..13]
+            let cells = grid.get(4..13)?;
+            let sides = [1usize, 3, 5, 7];
+            let ok_item = |it: &ItemDesc| name(it) == "minecraft:brick" || name(it).ends_with("_pottery_sherd");
+            if cells.iter().enumerate().any(|(i, c)| sides.contains(&i) != !c.is_empty()) || !sides.iter().all(|&i| ok_item(&cells[i])) {
+                return None;
+            }
+            let info = gd.find_item("minecraft:decorated_pot")?;
+            let mut out = ItemDesc { id: info.id, count: 1, meta: 0, stack_id: 0, block_runtime_id: info.block_runtime_id, extra: extra_data(None) };
+            let sherds = sides.iter().map(|&i| Tag::String(name(&cells[i]).to_string())).collect();
+            super::durability::set_item_field(&mut out, "sherds", Some(Tag::List(8, sherds)));
+            let mut used: Vec<(i16, u16)> = Vec::new();
+            for &i in &sides {
+                match used.iter_mut().find(|(id, _)| *id == cells[i].id) {
+                    Some(u) => u.1 += 1,
+                    None => used.push((cells[i].id, 1)),
+                }
+            }
+            Some((out, used))
         }
         _ => None,
     }
@@ -237,6 +474,7 @@ impl Inventory {
             Loc::GrindAdditional => &self.grind_additional,
             Loc::AnvilInput => &self.anvil_input,
             Loc::AnvilMaterial => &self.anvil_material,
+            Loc::LoomPattern => &self.loom_pattern,
         }
     }
 
@@ -259,6 +497,7 @@ impl Inventory {
             Loc::GrindAdditional => self.grind_additional = item,
             Loc::AnvilInput => self.anvil_input = item,
             Loc::AnvilMaterial => self.anvil_material = item,
+            Loc::LoomPattern => self.loom_pattern = item,
             Loc::Container(i) => {
                 if let Some(c) = self.container.as_mut() {
                     c.items[i] = item;
@@ -398,6 +637,7 @@ impl Inventory {
             self.grind_additional.clone(),
             self.anvil_input.clone(),
             self.anvil_material.clone(),
+            self.loom_pattern.clone(),
         );
         self.anvil_paid = None;
         self.enchant_paid = None;
@@ -420,6 +660,7 @@ impl Inventory {
             self.grind_additional = backup.12;
             self.anvil_input = backup.13;
             self.anvil_material = backup.14;
+            self.loom_pattern = backup.15;
             self.anvil_paid = None;
             self.enchant_paid = None;
             self.grind_xp = None;
@@ -437,6 +678,8 @@ impl Inventory {
         let mut dropped: Vec<ItemDesc> = Vec::new();
         // crafting: the recipe of this request and the ingredients the client says it used up
         let mut recipe: Option<(&ceres_world::Recipe, u16)> = None;
+        // a multi recipe: the items (id, count) it must use up
+        let mut multi_use: Option<Vec<(usize, u16, ItemDesc)>> = None;
         let mut consumed: Vec<ItemDesc> = Vec::new();
         // where each consumed item came from
         let mut consumed_from: Vec<Loc> = Vec::new();
@@ -444,8 +687,8 @@ impl Inventory {
         let mut enchant_choice: Option<usize> = None;
         // grindstone: (expected input, expected additional) and the experience
         let mut grinding: Option<(ItemDesc, ItemDesc, u32)> = None;
-        // anvil: (input, material, material used, cost)
-        let mut anvil_use: Option<(ItemDesc, ItemDesc, u16, u32)> = None;
+        // anvil or cartography table: (input, material, input used, material used, cost)
+        let mut anvil_use: Option<(ItemDesc, ItemDesc, u16, u16, u32)> = None;
 
         for action in &req.actions {
             match *action {
@@ -492,7 +735,8 @@ impl Inventory {
                 }
                 StackAction::Anvil { filter } => {
                     let open_ui = self.container.as_ref().map(|c| c.ui);
-                    if open_ui != Some(super::anvil::ANVIL_UI)
+                    let carto = open_ui == Some(super::cartography::CARTOGRAPHY_UI);
+                    if (open_ui != Some(super::anvil::ANVIL_UI) && !carto)
                         || recipe.is_some()
                         || enchant_choice.is_some()
                         || grinding.is_some()
@@ -501,12 +745,36 @@ impl Inventory {
                         return None;
                     }
                     let rename = usize::try_from(filter).ok().and_then(|i| req.filters.get(i)).map(String::as_str);
+                    if carto {
+                        // one of each filled slot, no levels
+                        let out = super::cartography::result(&self.anvil_input, &self.anvil_material, rename, gd)?;
+                        let used = |i: &ItemDesc| if i.is_empty() { 0 } else { 1 };
+                        self.crafted = Some(out);
+                        anvil_use = Some((
+                            self.anvil_input.clone(),
+                            self.anvil_material.clone(),
+                            used(&self.anvil_input),
+                            used(&self.anvil_material),
+                            0,
+                        ));
+                        continue;
+                    }
                     let res = super::anvil::combine(&self.anvil_input, &self.anvil_material, rename, gd)?;
                     if !creative && (super::anvil::too_expensive(res.cost) || self.player_level < res.cost) {
                         return None;
                     }
                     self.crafted = Some(res.item);
-                    anvil_use = Some((self.anvil_input.clone(), self.anvil_material.clone(), res.material_used, res.cost));
+                    anvil_use = Some((self.anvil_input.clone(), self.anvil_material.clone(), self.anvil_input.count, res.material_used, res.cost));
+                }
+                StackAction::Loom { ref pattern, times } => {
+                    let open_ui = self.container.as_ref().map(|c| c.ui);
+                    if open_ui != Some(super::loom::LOOM_UI) || recipe.is_some() || enchant_choice.is_some() || grinding.is_some() || anvil_use.is_some() {
+                        return None;
+                    }
+                    let out = super::loom::weave(&self.anvil_input, &self.anvil_material, &self.loom_pattern, pattern, times, gd)?;
+                    let n = out.count;
+                    self.crafted = Some(out);
+                    anvil_use = Some((self.anvil_input.clone(), self.anvil_material.clone(), n, n, 0));
                 }
                 StackAction::Grindstone => {
                     let open_ui = self.container.as_ref().map(|c| c.ui);
@@ -531,6 +799,13 @@ impl Inventory {
                     if recipe.is_some() || reps == 0 || !allowed {
                         return None;
                     }
+                    if let Some(u) = &r.multi {
+                        let (out, used) = multi_result(u, &self.craft_grid, gd)?;
+                        multi_use = Some(used);
+                        self.crafted = Some(out);
+                        recipe = Some((r, 1));
+                        continue;
+                    }
                     let mut out = r.output.clone();
                     out.count = out.count.checked_mul(reps as u16)?;
                     out.stack_id = 0;
@@ -542,6 +817,10 @@ impl Inventory {
                         return None;
                     }
                     let loc = locate(&src, self.container.as_ref())?;
+                    if loc == Loc::LoomPattern {
+                        touched.push(src);
+                        continue;
+                    }
                     let mut s = self.slot_ref(loc).clone();
                     if s.is_empty() || s.count < count as u16 {
                         return None;
@@ -728,7 +1007,7 @@ impl Inventory {
         }
 
         // anvil: the whole input and exactly the material it needed, nothing else
-        if let Some((input, material, material_used, cost)) = anvil_use {
+        if let Some((input, material, input_used, material_used, cost)) = anvil_use {
             let mut from_input = 0;
             let mut from_material = 0;
             for (loc, c) in consumed_from.iter().zip(&consumed) {
@@ -738,7 +1017,7 @@ impl Inventory {
                     _ => return None,
                 }
             }
-            if from_input != input.count || from_material != material_used {
+            if from_input != input_used || from_material != material_used {
                 return None;
             }
             self.anvil_paid = Some(cost);
@@ -768,6 +1047,23 @@ impl Inventory {
         let craft_ok = match (recipe, enchant_choice) {
             // a recipe and an enchantment in one request: refused
             (Some(_), Some(_)) => false,
+            (Some(_), None) if multi_use.is_some() => {
+                let mut want = multi_use.unwrap_or_default();
+                let mut ok = true;
+                // only from the grid cells the result was made from
+                for (loc, c) in consumed_from.iter().zip(&consumed) {
+                    let Loc::Craft(i) = loc else {
+                        ok = false;
+                        break;
+                    };
+                    // and the very item the result was made from (not one moved in afterwards)
+                    match want.iter_mut().find(|(cell, n, it)| cell == i && *n >= c.count && c.same_type(it) && c.extra == it.extra) {
+                        Some(w) => w.1 -= c.count,
+                        None => ok = false,
+                    }
+                }
+                ok && want.iter().all(|(_, n, _)| *n == 0)
+            }
             (Some((r, reps)), None) => ingredients_match(r, reps, consumed, gd),
             // enchanting: exactly the item, plus 1-3 lapis (none needed in creative)
             (None, Some(i)) => {
@@ -819,6 +1115,7 @@ impl Inventory {
             &mut self.grind_additional,
             &mut self.anvil_input,
             &mut self.anvil_material,
+            &mut self.loom_pattern,
         ] {
             if !slot.is_empty() {
                 out.push(std::mem::take(slot));
