@@ -1,0 +1,135 @@
+<!-- title: Items and menus -->
+<p class="lead">Chest menus with no chest in the world: a window of items the player cannot take, where every click becomes an event.</p>
+
+<h2 id="item"><code>Item</code></h2>
+<pre><code class="language-rust">pub struct Item {
+    pub id: String,
+    pub count: u32,
+    pub meta: u32,
+    pub name: Option&lt;String&gt;,
+    pub lore: Vec&lt;String&gt;,
+}</code></pre>
+<p>Built with a chain of methods:</p>
+<table>
+  <tr><th>Method</th><th>Meaning</th></tr>
+  <tr><td><code>Item::new(id)</code></td><td><code>"minecraft:diamond"</code> or just <code>"diamond"</code>. Count 1, meta 0.</td></tr>
+  <tr><td><code>.count(n)</code></td><td>stack size, clamped to 1–64</td></tr>
+  <tr><td><code>.meta(n)</code></td><td>the item's data value (variants of old-style items)</td></tr>
+  <tr><td><code>.name("§b…")</code></td><td>custom name (up to 256 characters)</td></tr>
+  <tr><td><code>.lore(&amp;["…", "…"])</code></td><td>lines under the name (up to 32 lines, 256 characters each)</td></tr>
+</table>
+<p>The server looks the id up in the vanilla item list. An unknown id is dropped: that slot stays empty, and <code>give</code> does nothing.</p>
+<pre><code class="language-rust">let sword = Item::new("diamond_sword")
+    .name("§6§lExcalibur")
+    .lore(&amp;["§7Damage +5", "§8Legendary"]);
+let pane = Item::new("black_stained_glass_pane").name(" "); // blank name: no tooltip text</code></pre>
+
+<h2 id="menus">Menus</h2>
+<pre><code class="language-rust">pub struct Menu {
+    pub id: String,
+    pub title: String,
+    pub size: MenuSize,
+    pub items: Vec&lt;(u32, Item)&gt;,
+}</code></pre>
+<table>
+  <tr><th>Method</th><th>Meaning</th></tr>
+  <tr><td><code>Menu::new(id, title, MenuSize::Chest)</code></td><td><code>id</code> is how you recognise the menu in clicks. The title is cut at 64 characters.</td></tr>
+  <tr><td><code>.set(slot, item)</code></td><td>puts an item in a slot (0–26), replacing what was there. Slots outside the menu are ignored.</td></tr>
+  <tr><td><code>.fill(item)</code></td><td>fills every slot still empty (a glass-pane border, for example). Call it last.</td></tr>
+</table>
+<p>Slots count left to right, top to bottom:</p>
+<pre><code> 0  1  2  3  4  5  6  7  8
+ 9 10 11 12 13 14 15 16 17
+18 19 20 21 22 23 24 25 26</code></pre>
+
+<h3 id="open_menu"><code>Player::open_menu</code></h3>
+<div class="sig">fn open_menu(&amp;self, menu: &amp;Menu)</div>
+<p>Opens the menu for this player. Any container the player had open closes, and a menu they already had open (from any plugin) is replaced: its owner gets <code>on_menu_close</code>. The window appears one tick later. Dead players cannot open menus.</p>
+
+<h3 id="set_menu_item"><code>Player::set_menu_item</code></h3>
+<div class="sig">fn set_menu_item(&amp;self, slot: u32, item: Option&lt;&amp;Item&gt;)</div>
+<p>Changes one slot of the menu this player has open, without closing the window. <code>None</code> empties the slot. Only works on a menu opened by <strong>the same plugin</strong>; otherwise it does nothing.</p>
+
+<h3 id="close_menu"><code>Player::close_menu</code></h3>
+<div class="sig">fn close_menu(&amp;self)</div>
+<p>Closes the player's menu if it belongs to this plugin. The plugin then gets <code>on_menu_close</code>.</p>
+
+<h2 id="how">How menus work</h2>
+<ul>
+  <li><strong>There is no chest in the world.</strong> The menu is the inventory of an invisible entity (no model, no collision, no name) that only this player receives. It follows the player every tick, so the menu never closes for being too far away — not even while flying with elytra.</li>
+  <li><strong>Items never leave.</strong> Every click on a menu slot is refused and becomes <a href="events.html#on_menu_click"><code>on_menu_click</code></a>. The menu and the player's inventory are re-sent, so nothing is duplicated or lost. Clicks on the player's own inventory below the menu are ignored by plugins.</li>
+  <li><strong>The menu follows teleports.</strong> The entity jumps with the player and the window stays open.</li>
+  <li><strong>The menu closes by itself</strong> when the player dies, changes world or leaves, and when its plugin is disabled.</li>
+  <li><strong>One menu per player.</strong> Opening another replaces it.</li>
+</ul>
+
+<h2 id="size">Why only 27 slots</h2>
+<p><code>MenuSize::Chest</code> (27 slots, 3 rows) is the only size for now: the menu is an entity's inventory, and the Bedrock client shows 27 slots for every entity type tested. For more items, use pages.</p>
+
+<h2 id="pages">Pages</h2>
+<p>Keep the window open and swap the slots with <code>set_menu_item</code>. The example plugin's <code>/menupaginas</code> does exactly this:</p>
+<pre><code class="language-rust">const TOTAL: u32 = 40;
+
+/// the 27 slots of one page: 18 items, arrows and a close button
+fn page(n: u32) -&gt; Vec&lt;(u32, Option&lt;Item&gt;)&gt; {
+    let pages = TOTAL.div_ceil(18);
+    (0..27).map(|slot| {
+        let i = n * 18 + slot;
+        let item = match slot {
+            0..=17 if i &lt; TOTAL =&gt; Some(Item::new("lime_wool").name(&amp;format!("§aItem {}", i + 1))),
+            18 if n &gt; 0 =&gt; Some(Item::new("arrow").name("§ePrevious")),
+            26 if n + 1 &lt; pages =&gt; Some(Item::new("arrow").name("§eNext")),
+            22 =&gt; Some(Item::new("paper").name(&amp;format!("§fPage {} of {pages}", n + 1))),
+            _ =&gt; None,
+        };
+        (slot, item)
+    }).collect()
+}
+
+fn on_menu_click(&amp;mut self, player: &amp;Player, menu: &amp;str, slot: u32) {
+    if menu == "items" &amp;&amp; (slot == 18 || slot == 26) {
+        let cur = self.page.entry(player.name.clone()).or_insert(0);
+        *cur = if slot == 26 { *cur + 1 } else { cur.saturating_sub(1) };
+        for (s, item) in page(*cur) {
+            player.set_menu_item(s, item.as_ref());
+        }
+    }
+}</code></pre>
+
+<h2 id="example">Complete example: a shop</h2>
+<pre><code class="language-rust">use ceres_plugin::*;
+
+#[derive(Default)]
+struct Shop;
+
+fn shop() -&gt; Menu {
+    let mut m = Menu::new("shop", "§l§6Server Shop", MenuSize::Chest);
+    m.set(11, Item::new("diamond").name("§bDiamond").lore(&amp;["§7Click to get 1 diamond"]));
+    m.set(13, Item::new("ender_pearl").name("§dJump").lore(&amp;["§7Takes you 10 blocks up", "§7(the menu goes along)"]));
+    m.set(15, Item::new("barrier").name("§cClose"));
+    m.fill(Item::new("black_stained_glass_pane").name(" "));
+    m
+}
+
+impl Plugin for Shop {
+    fn on_enable(&amp;mut self) {
+        register_command("shop", "Opens the shop");
+    }
+
+    fn on_command(&amp;mut self, player: &amp;Player, command: &amp;str, _args: &amp;[String]) {
+        if command == "shop" {
+            player.open_menu(&amp;shop());
+        }
+    }
+
+    fn on_menu_click(&amp;mut self, player: &amp;Player, menu: &amp;str, slot: u32) {
+        match (menu, slot) {
+            ("shop", 11) =&gt; player.give(&amp;Item::new("diamond")),
+            ("shop", 13) =&gt; player.teleport_by(0.0, 10.0, 0.0),
+            ("shop", 15) =&gt; player.close_menu(),
+            _ =&gt; {}
+        }
+    }
+}
+
+ceres_plugin::plugin!(Shop);</code></pre>

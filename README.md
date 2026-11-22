@@ -1,6 +1,6 @@
 # Occator
 
-**English** · [Português](#português)
+**English** · [Português](#português) · 📖 [Documentation](https://rede-ceresmc.github.io/Occator/en/)
 
 A **Minecraft: Bedrock Edition** server written in **Rust**, aiming for vanilla behaviour with a plugin API. Made by the CeresMC Network.
 
@@ -32,8 +32,8 @@ The network is **CeresMC**, and **Occator** is the software that runs it: the br
 - Real inventory and item entities: IDs, meta, NBT, max stack size, survival rules, armour and offhand, persistence in `players/`, dropping items (`Q` or dragging) with physics, stack merging and automatic pickup.
 - Health, damage and PvP: melee combat with weapon damage, armour reduction, critical hits, knockback, fall/void damage, natural regeneration, death and respawn.
 - Commands with autocompletion and selectors (`@s`, `@p`, `@a`, `@r`): `/help`, `/list`, `/worlds`, `/tps`, `/say`, `/gamemode`, `/tp`, `/give`, `/clear`, `/kill`, `/world`, `/time`, `/weather`, `/difficulty`, `/setworldspawn`, `/spawnpoint`, `/gamerule`, `/title`, `/toast`, `/transfer`, `/kick`, `/ban`, `/pardon`, `/banlist`, `/whitelist`, `/save-all`, `/stop`, `/op`, `/deop`.
-- Mobs: cow, pig, sheep, chicken and zombie, with physics, simple AI, damage, drops, XP, shearing and milking; they spawn on their own near players (`spawn-animals`, `spawn-monsters`) or with `/summon`.
-- Plugins in Rust compiled to WebAssembly (`plugins/`, `/reload`): commands, cancellable events, chest menus, forms, scoreboard, bossbar and tasks. See [docs/PLUGINS.md](docs/PLUGINS.md).
+- Mobs: every mob in the vanilla behavior pack (`data/behavior/`), with AI read from their own entity files: components, groups, events, filters and the `minecraft:behavior.*` goals by priority; A* pathfinding, melee and ranged combat, explosions, breeding, babies, taming, loot tables, natural spawning from the spawn rules (`spawn-animals`, `spawn-monsters`, `mob-griefing`) and `/summon <entity> [x y z] [event]`. Extra packs in `behavior_packs/` replace or add entities.
+- Plugins in Rust compiled to WebAssembly (`plugins/`, `/reload`): commands, cancellable events, chest menus, forms, scoreboard, bossbar and tasks. See the [plugin documentation](https://rede-ceresmc.github.io/Occator/en/getting-started.html).
 - Resource packs: put `.zip`/`.mcpack` files or folders with a `manifest.json` in `resource_packs/`; players download them on join (required with `force-resource-packs=on`).
 - Ctrl+C or `/stop` save worlds, `level.dat` and players before shutting down.
 
@@ -69,6 +69,7 @@ crates/
   ceres-server/     `occator` binary: sessions, login, chunk sending
 data/               vanilla data from bedrock-data (CC0)
 docs/               architecture, roadmap and references
+site/               documentation website (GitHub Pages)
 tools/              test tools
 ```
 
@@ -86,7 +87,7 @@ The packet format and many decisions come from other open-source servers. See [d
 
 ## Português
 
-[English](#occator) · **Português**
+[English](#occator) · **Português** · 📖 [Documentação](https://rede-ceresmc.github.io/Occator/pt/)
 
 Servidor de **Minecraft: Bedrock Edition** escrito em **Rust**, buscando comportamento vanilla com uma API de plugins. Feito pela Rede CeresMC.
 
@@ -118,8 +119,8 @@ A rede é a **CeresMC**, e o **Occator** é o software que faz ela funcionar: o 
 - Inventário real e entidades de item: IDs, meta, NBT, pilha máxima, regras de sobrevivência, armadura e mão secundária, persistência em `players/`, largar itens (`Q` ou arrastar) com física, fusão de pilhas e coleta automática.
 - Vida, dano e PvP: combate corpo a corpo com dano por arma, redução de armadura, crítico, knockback, dano de queda/vazio, regeneração natural, morte e respawn.
 - Comandos com autocompletar e seletores (`@s`, `@p`, `@a`, `@r`): `/help`, `/list`, `/worlds`, `/tps`, `/say`, `/gamemode`, `/tp`, `/give`, `/clear`, `/kill`, `/world`, `/time`, `/weather`, `/difficulty`, `/setworldspawn`, `/spawnpoint`, `/gamerule`, `/title`, `/toast`, `/transfer`, `/kick`, `/ban`, `/pardon`, `/banlist`, `/whitelist`, `/save-all`, `/stop`, `/op`, `/deop`.
-- Mobs: vaca, porco, ovelha, galinha e zumbi, com física, IA simples, dano, drops, XP, tosquiar e ordenhar; aparecem sozinhos perto dos jogadores (`spawn-animals`, `spawn-monsters`) ou com `/summon`.
-- Plugins em Rust compilado para WebAssembly (`plugins/`, `/reload`): comandos, eventos canceláveis, menus de baú, formulários, scoreboard, bossbar e tarefas. Veja [docs/PLUGINS.md](docs/PLUGINS.md).
+- Mobs: todos os do behavior pack vanilla (`data/behavior/`), com a IA lida dos próprios arquivos de entidade: componentes, grupos, eventos, filtros e os goals `minecraft:behavior.*` por prioridade; pathfinding A*, combate corpo a corpo e à distância, explosões, criação, filhotes, domar, loot tables, spawn natural pelas spawn rules (`spawn-animals`, `spawn-monsters`, `mob-griefing`) e `/summon <entidade> [x y z] [evento]`. Packs extras em `behavior_packs/` substituem ou adicionam entidades.
+- Plugins em Rust compilado para WebAssembly (`plugins/`, `/reload`): comandos, eventos canceláveis, menus de baú, formulários, scoreboard, bossbar e tarefas. Veja a [documentação de plugins](https://rede-ceresmc.github.io/Occator/pt/getting-started.html).
 - Pacotes de textura (resource packs): coloque `.zip`/`.mcpack` ou pastas com `manifest.json` em `resource_packs/`; os jogadores baixam ao entrar (obrigatório com `force-resource-packs=on`).
 - Ctrl+C ou `/stop` salvam mundos, `level.dat` e jogadores antes de desligar.
 
@@ -155,6 +156,7 @@ crates/
   ceres-server/     binário `occator`: sessões, login, envio de chunks
 data/               dados vanilla do bedrock-data (CC0)
 docs/               arquitetura, roadmap e referências
+site/               site da documentação (GitHub Pages)
 tools/              ferramentas de teste
 ```
 

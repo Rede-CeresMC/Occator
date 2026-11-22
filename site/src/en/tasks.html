@@ -1,0 +1,80 @@
+<!-- title: Tasks -->
+<p class="lead">Run code later, or every N ticks. The server ticks 20 times per second, so <strong>20 ticks = 1 second</strong>.</p>
+
+<h2 id="functions">Functions</h2>
+<div class="sig">fn schedule(delay_ticks: u32) -&gt; u32
+fn schedule_repeating(delay_ticks: u32, period_ticks: u32) -&gt; u32
+fn cancel_task(task: u32)</div>
+<table>
+  <tr><th>Function</th><th>Meaning</th></tr>
+  <tr><td><code>schedule(delay)</code></td><td>calls <code>on_task(id)</code> once, <code>delay</code> ticks from now</td></tr>
+  <tr><td><code>schedule_repeating(delay, period)</code></td><td>calls <code>on_task(id)</code> after <code>delay</code> ticks, then every <code>period</code> ticks</td></tr>
+  <tr><td><code>cancel_task(id)</code></td><td>stops a task; unknown ids are ignored</td></tr>
+</table>
+<p>Both scheduling functions return the task id right away. Keep it to recognise the task in <code>on_task</code> and to cancel it.</p>
+
+<h2 id="example">Example: a scoreboard that updates every second</h2>
+<pre><code class="language-rust">#[derive(Default)]
+struct Board {
+    tick_task: u32,
+    uptime: u32,
+}
+
+impl Plugin for Board {
+    fn on_enable(&amp;mut self) {
+        self.tick_task = schedule_repeating(20, 20);
+    }
+
+    fn on_task(&amp;mut self, task: u32) {
+        if task != self.tick_task {
+            return;
+        }
+        self.uptime += 1;
+        let players = online_players();
+        let online = format!("§fOnline: §a{}", players.len());
+        let uptime = format!("§fUptime: §e{}s", self.uptime);
+        for p in &amp;players {
+            p.set_scoreboard("§l§6CeresMC", &amp;[&amp;online, &amp;uptime]);
+        }
+    }
+}</code></pre>
+
+<h2 id="rules">Rules</h2>
+<ul>
+  <li>The minimum delay is 1 tick: <code>schedule(0)</code> runs on the next tick, never during the current event.</li>
+  <li>Delay and period are capped at 24 hours (1,728,000 ticks). A period of 0 counts as 1.</li>
+  <li>A plugin can have up to 1,000 pending tasks. Past that, <code>schedule</code> returns <code>0</code> and nothing is scheduled.</li>
+  <li>Ids start at 1 and are per plugin. After a <code>/reload</code> they start again from 1.</li>
+  <li>Tasks are checked once per tick. A repeating task never runs twice in the same tick, even if the server falls behind: its next run is counted from the tick it actually ran.</li>
+  <li>When the plugin is disabled (or fails), all its tasks are cancelled.</li>
+  <li>Each <code>on_task</code> is an event like any other: it gets the same <a href="limits.html">instruction budget</a>.</li>
+</ul>
+
+<h2 id="per-player">Per-player timers</h2>
+<p>There is one task list per plugin, not per player. For per-player timers, keep a map from task id to player name:</p>
+<pre><code class="language-rust">use std::collections::HashMap;
+
+#[derive(Default)]
+struct Teleports {
+    pending: HashMap&lt;u32, String&gt;, // task id -&gt; player
+}
+
+impl Plugin for Teleports {
+    fn on_enable(&amp;mut self) {
+        register_command("spawn", "Teleports you to spawn in 3 seconds");
+    }
+
+    fn on_command(&amp;mut self, player: &amp;Player, command: &amp;str, _args: &amp;[String]) {
+        if command == "spawn" {
+            player.send_actionbar("§eTeleporting in 3 seconds…");
+            let id = schedule(60);
+            self.pending.insert(id, player.name.clone());
+        }
+    }
+
+    fn on_task(&amp;mut self, task: u32) {
+        if let Some(name) = self.pending.remove(&amp;task) {
+            Player::new(name).teleport(0.5, 65.0, 0.5); // ignored if they left
+        }
+    }
+}</code></pre>

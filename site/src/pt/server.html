@@ -1,0 +1,71 @@
+<!-- title: Rodando o servidor -->
+<p class="lead">Compilar, configurar e rodar o Occator.</p>
+
+<h2 id="build">Compilar e rodar</h2>
+<p>Requer Rust 1.85+ (edition 2024).</p>
+<pre><code class="language-sh">cargo build --release
+cp server.properties.example server.properties
+mkdir worlds            # coloque aqui pastas de mundo com level.dat + db/
+./target/release/occator</code></pre>
+<p><code>iniciar.sh</code> (Linux/macOS) e <code>iniciar.cmd</code> (Windows) fazem o mesmo: compilam se o código mudou e ligam o servidor. Para desligar, use <code>stop</code> no console ou Ctrl+C: os dois salvam mundos, <code>level.dat</code> e jogadores antes.</p>
+<p>O servidor procura tudo na pasta de onde é executado.</p>
+
+<h2 id="folders">Arquivos e pastas</h2>
+<table>
+  <tr><th>Caminho</th><th>O que é</th></tr>
+  <tr><td><code>server.properties</code></td><td>configuração (criada com os padrões se não existir)</td></tr>
+  <tr><td><code>worlds/</code></td><td>mundos LevelDB vanilla, uma pasta cada; vários carregam ao mesmo tempo</td></tr>
+  <tr><td><code>players/</code></td><td>inventários e dados salvos dos jogadores</td></tr>
+  <tr><td><code>plugins/</code></td><td>plugins (veja <a href="getting-started.html#layout">Começando</a>); <code>plugins/.build/</code> guarda a saída do compilador</td></tr>
+  <tr><td><code>resource_packs/</code></td><td>arquivos <code>.zip</code>/<code>.mcpack</code> ou pastas com <code>manifest.json</code>, enviados aos jogadores ao entrar</td></tr>
+  <tr><td><code>behavior_packs/</code></td><td>pacotes extras que substituem ou adicionam definições de mobs</td></tr>
+  <tr><td><code>data/</code></td><td>dados vanilla (paleta de blocos, itens, receitas…); <code>data/behavior/</code> guarda o behavior pack vanilla, que fica só local</td></tr>
+  <tr><td><code>ops.txt</code></td><td>nomes dos operadores, um por linha</td></tr>
+  <tr><td><code>white-list.txt</code>, <code>banned-*.txt</code></td><td>whitelist e banimentos</td></tr>
+  <tr><td><code>nethernet.key</code></td><td>a identidade NetherNet persistente do servidor — mantenha em segredo e não apague</td></tr>
+  <tr><td><code>server.log</code></td><td>arquivo de log</td></tr>
+</table>
+
+<h2 id="properties"><code>server.properties</code></h2>
+<p>Linhas <code>chave=valor</code>; <code>#</code> começa um comentário. Os interruptores aceitam <code>on</code>/<code>off</code>, <code>true</code>/<code>false</code>, <code>1</code>/<code>0</code>, <code>yes</code>/<code>no</code>.</p>
+<table>
+  <tr><th>Chave</th><th>Padrão</th><th>Significado</th></tr>
+  <tr><td><code>motd</code></td><td><code>Occator</code></td><td>nome na lista de servidores</td></tr>
+  <tr><td><code>server-port</code></td><td><code>19132</code></td><td>porta do RakNet (UDP) e da sinalização NetherNet (TCP)</td></tr>
+  <tr><td><code>max-players</code></td><td><code>20</code></td><td>limite de jogadores</td></tr>
+  <tr><td><code>gamemode</code></td><td><code>survival</code></td><td><code>survival</code>, <code>creative</code>, <code>adventure</code>, <code>spectator</code> (ou 0–3)</td></tr>
+  <tr><td><code>difficulty</code></td><td><code>normal</code></td><td><code>peaceful</code>, <code>easy</code>, <code>normal</code>, <code>hard</code> (ou 0–3)</td></tr>
+  <tr><td><code>level-name</code></td><td><code>world</code></td><td>a pasta do mundo padrão em <code>worlds/</code></td></tr>
+  <tr><td><code>view-distance</code></td><td><code>10</code></td><td>chunks em volta de cada jogador (2–32)</td></tr>
+  <tr><td><code>white-list</code></td><td><code>off</code></td><td>só nomes da whitelist podem entrar</td></tr>
+  <tr><td><code>pvp</code></td><td><code>on</code></td><td>jogadores podem se machucar</td></tr>
+  <tr><td><code>keep-inventory</code></td><td><code>off</code></td><td>mantém os itens ao morrer</td></tr>
+  <tr><td><code>force-resource-packs</code></td><td><code>on</code></td><td>os jogadores precisam aceitar os pacotes de <code>resource_packs/</code> para entrar</td></tr>
+  <tr><td><code>spawn-animals</code></td><td><code>on</code></td><td>animais aparecem perto dos jogadores</td></tr>
+  <tr><td><code>spawn-monsters</code></td><td><code>on</code></td><td>monstros aparecem perto dos jogadores</td></tr>
+  <tr><td><code>mob-griefing</code></td><td><code>on</code></td><td>explosões quebram blocos, endermen pegam blocos</td></tr>
+  <tr><td><code>xbox-auth</code></td><td><code>on</code></td><td>verifica o login do Xbox Live e recusa os que falham</td></tr>
+  <tr><td><code>allow-unverified-ops</code></td><td><code>off</code></td><td>dá OP aos nomes do <code>ops.txt</code> mesmo sem login verificado — <strong>só para testes locais</strong></td></tr>
+  <tr><td><code>nethernet-udp-ports</code></td><td><code>19300-19399</code></td><td>faixa UDP das conexões WebRTC dos jogadores; libere no roteador para quem joga de fora</td></tr>
+  <tr><td><code>nethernet-public-ip</code></td><td>(vazio)</td><td>IP público oferecido pelo NetherNet; vazio usa o endereço que o jogador digitou</td></tr>
+  <tr><td><code>nethernet-require-identity</code></td><td><code>auto</code></td><td>recusa ofertas NetherNet sem identidade assinada (<code>auto</code> = igual ao <code>xbox-auth</code>)</td></tr>
+  <tr><td><code>max-packets-per-sec</code></td><td><code>600</code></td><td>proteção contra flood, por jogador (mínimo 50)</td></tr>
+  <tr><td><code>max-batch-bytes</code></td><td><code>2097152</code></td><td>maior lote de pacotes aceito (mínimo 65536)</td></tr>
+</table>
+
+<h2 id="network">Rede</h2>
+<ul>
+  <li><strong>RakNet</strong> (UDP, <code>server-port</code>): a conexão clássica do Bedrock, usada quando o jogador adiciona o servidor pelo endereço.</li>
+  <li><strong>NetherNet</strong> (WebRTC): sinalização por HTTP na porta TCP <code>server-port</code>, mídia na faixa UDP de <code>nethernet-udp-ports</code>.</li>
+</ul>
+<p>Os dois levam ao mesmo jogo: os plugins nunca sabem por qual o jogador entrou. Para receber jogadores de fora da sua rede, libere a porta UDP <code>server-port</code>, a porta TCP <code>server-port</code> e a faixa UDP do NetherNet.</p>
+
+<h2 id="env">Variáveis de ambiente</h2>
+<table>
+  <tr><th>Variável</th><th>Significado</th></tr>
+  <tr><td><code>CERES_DEBUG=1</code></td><td>logs detalhados de rede</td></tr>
+</table>
+
+<h2 id="tests">Testes com bots</h2>
+<pre><code class="language-sh">bash tools/run_tests.sh</code></pre>
+<p>Sobe um servidor separado na porta 19140 com uma cópia do mundo e roda bots em Python contra ele, então os testes nunca atrapalham quem está jogando no servidor principal.</p>

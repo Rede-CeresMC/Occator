@@ -1,0 +1,44 @@
+<!-- title: Limites e isolamento -->
+<p class="lead">Todos os limites que o servidor impõe aos plugins, e o que acontece quando um é atingido.</p>
+
+<h2 id="table">Todos os limites</h2>
+<table>
+  <tr><th>Limite</th><th>Valor</th><th>Quando passa</th></tr>
+  <tr><td>Instruções por evento (combustível)</td><td>200.000.000</td><td>o plugin é desligado (“took too long (endless loop?)”)</td></tr>
+  <tr><td>Memória por plugin</td><td>128 MB</td><td>a alocação falha → o plugin dá trap e é desligado</td></tr>
+  <tr><td>Eventos encadeados</td><td>64</td><td>o resto da cadeia é descartado, com aviso</td></tr>
+  <tr><td>Pedidos por evento</td><td>10.000</td><td>os pedidos a mais são descartados</td></tr>
+  <tr><td>Tamanho de um pedido</td><td>4 MB</td><td>o pedido é cortado e ignorado como inválido</td></tr>
+  <tr><td>Tarefas pendentes por plugin</td><td>1.000</td><td><code>schedule</code> devolve 0</td></tr>
+  <tr><td>Atraso / período de tarefa</td><td>1 tick – 24 h</td><td>ajustado para a faixa</td></tr>
+  <tr><td>Formulários pendentes por jogador</td><td>16</td><td>o formulário não é enviado</td></tr>
+  <tr><td>JSON do formulário</td><td>256 KB</td><td>o formulário não é enviado</td></tr>
+  <tr><td>Nome de comando</td><td>1–32 caracteres, <code>a-z 0-9 _ -</code></td><td>não é registrado</td></tr>
+  <tr><td>Menu</td><td>27 slots, título de 64 caracteres</td><td>outros slots ignorados, título cortado</td></tr>
+  <tr><td>Nome / lore do item</td><td>256 caracteres, 32 linhas de lore</td><td>cortado</td></tr>
+  <tr><td>Quantidade do item</td><td>1–64</td><td>ajustada para a faixa</td></tr>
+  <tr><td>Placar</td><td>15 linhas, 64 caracteres cada e no título</td><td>cortado</td></tr>
+  <tr><td>Título da bossbar</td><td>128 caracteres</td><td>cortado</td></tr>
+  <tr><td>Coordenadas de teleporte</td><td>finitas, |v| &lt; 30.000.000</td><td>ignorado</td></tr>
+</table>
+
+<h2 id="fuel">Sobre o limite de instruções</h2>
+<p>200 milhões de instruções WebAssembly é muito — bem mais do que qualquer tratamento de evento normal precisa — mas vale por evento e é renovado a cada um. Um tratamento que entra em loop infinito é parado em vez de travar o servidor. Trabalho pesado (varrer milhares de blocos, contas grandes) deve ser dividido entre ticks com <a href="tasks.html">tarefas</a>.</p>
+<p>Os plugins rodam num interpretador, na thread principal do servidor. São rápidos o bastante para lógica de jogo, mas cada milissegundo gasto por um plugin é um milissegundo que o tick espera. Mantenha os tratamentos curtos.</p>
+
+<h2 id="no-filesystem">O que os plugins não podem fazer</h2>
+<ul>
+  <li><strong>Sem arquivos, rede, relógio ou threads.</strong> O módulo só tem os imports <code>ceres</code>. Chamadas da biblioteca padrão que dependem do sistema operacional (<code>std::fs</code>, <code>std::net</code>, <code>std::time::SystemTime::now</code>, <code>std::thread::spawn</code>) falham ou dão panic no <code>wasm32-unknown-unknown</code>. Conte o tempo em ticks com tarefas.</li>
+  <li><strong>Sem aleatoriedade do sistema.</strong> Crates que leem entropia do sistema (como <code>getrandom</code>) não funcionam. Use um gerador pseudoaleatório simples com semente e misture algo que muda, como contagem de ticks.</li>
+  <li><strong>Sem estado entre reloads.</strong> Um reload ou reinício começa o plugin do <code>Default::default()</code>. Até existir uma API de armazenamento, guarde fora do plugin o que precisa durar.</li>
+  <li><strong>Sem acesso a outros plugins</strong>, nem à memória do servidor.</li>
+</ul>
+
+<h2 id="safety">Garantias para quem administra o servidor</h2>
+<ul>
+  <li>Um plugin quebrado não derruba o servidor nem corrompe mundos; no pior caso, é desligado.</li>
+  <li>Todo valor vindo de um plugin é validado (ids de item, coordenadas, tamanhos, slots, formato dos formulários).</li>
+  <li>Os itens de um menu nunca saem dele, então um menu com bug não duplica itens.</li>
+  <li>Os comandos do servidor não podem ser substituídos.</li>
+</ul>
+<div class="warn"><strong>O único ponto de atenção</strong><p><code>run_console_command</code> roda qualquer coisa que o console pode. Instale plugins em que você confia, como faria em qualquer servidor.</p></div>

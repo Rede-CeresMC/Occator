@@ -1,0 +1,71 @@
+<!-- title: Running the server -->
+<p class="lead">Build, configure and run Occator.</p>
+
+<h2 id="build">Build and run</h2>
+<p>Requires Rust 1.85+ (edition 2024).</p>
+<pre><code class="language-sh">cargo build --release
+cp server.properties.example server.properties
+mkdir worlds            # put world folders with level.dat + db/ here
+./target/release/occator</code></pre>
+<p><code>iniciar.sh</code> (Linux/macOS) and <code>iniciar.cmd</code> (Windows) do the same: build if the code changed, then start. Stop with <code>stop</code> in the console or Ctrl+C: both save worlds, <code>level.dat</code> and players first.</p>
+<p>The server looks for everything in the folder it runs from.</p>
+
+<h2 id="folders">Files and folders</h2>
+<table>
+  <tr><th>Path</th><th>What it is</th></tr>
+  <tr><td><code>server.properties</code></td><td>configuration (created with defaults if missing)</td></tr>
+  <tr><td><code>worlds/</code></td><td>vanilla LevelDB worlds, one folder each; several load at once</td></tr>
+  <tr><td><code>players/</code></td><td>saved inventories and player data</td></tr>
+  <tr><td><code>plugins/</code></td><td>plugins (see <a href="getting-started.html#layout">getting started</a>); <code>plugins/.build/</code> holds compiler output</td></tr>
+  <tr><td><code>resource_packs/</code></td><td><code>.zip</code>/<code>.mcpack</code> files or folders with <code>manifest.json</code>, sent to players on join</td></tr>
+  <tr><td><code>behavior_packs/</code></td><td>extra packs that replace or add mob definitions</td></tr>
+  <tr><td><code>data/</code></td><td>vanilla data (block palette, items, recipes…); <code>data/behavior/</code> holds the vanilla behaviour pack, kept local</td></tr>
+  <tr><td><code>ops.txt</code></td><td>operator names, one per line</td></tr>
+  <tr><td><code>white-list.txt</code>, <code>banned-*.txt</code></td><td>whitelist and bans</td></tr>
+  <tr><td><code>nethernet.key</code></td><td>the server's persistent NetherNet identity — keep it private and do not delete it</td></tr>
+  <tr><td><code>server.log</code></td><td>log file</td></tr>
+</table>
+
+<h2 id="properties"><code>server.properties</code></h2>
+<p><code>key=value</code> lines; <code>#</code> starts a comment. Switches accept <code>on</code>/<code>off</code>, <code>true</code>/<code>false</code>, <code>1</code>/<code>0</code>, <code>yes</code>/<code>no</code>.</p>
+<table>
+  <tr><th>Key</th><th>Default</th><th>Meaning</th></tr>
+  <tr><td><code>motd</code></td><td><code>Occator</code></td><td>name in the server list</td></tr>
+  <tr><td><code>server-port</code></td><td><code>19132</code></td><td>port for both RakNet (UDP) and NetherNet signalling (TCP)</td></tr>
+  <tr><td><code>max-players</code></td><td><code>20</code></td><td>player limit</td></tr>
+  <tr><td><code>gamemode</code></td><td><code>survival</code></td><td><code>survival</code>, <code>creative</code>, <code>adventure</code>, <code>spectator</code> (or 0–3)</td></tr>
+  <tr><td><code>difficulty</code></td><td><code>normal</code></td><td><code>peaceful</code>, <code>easy</code>, <code>normal</code>, <code>hard</code> (or 0–3)</td></tr>
+  <tr><td><code>level-name</code></td><td><code>world</code></td><td>the default world folder in <code>worlds/</code></td></tr>
+  <tr><td><code>view-distance</code></td><td><code>10</code></td><td>chunks around each player (2–32)</td></tr>
+  <tr><td><code>white-list</code></td><td><code>off</code></td><td>only names in the whitelist can join</td></tr>
+  <tr><td><code>pvp</code></td><td><code>on</code></td><td>players can hurt each other</td></tr>
+  <tr><td><code>keep-inventory</code></td><td><code>off</code></td><td>keep items on death</td></tr>
+  <tr><td><code>force-resource-packs</code></td><td><code>on</code></td><td>players must accept the packs in <code>resource_packs/</code> to join</td></tr>
+  <tr><td><code>spawn-animals</code></td><td><code>on</code></td><td>animals spawn near players</td></tr>
+  <tr><td><code>spawn-monsters</code></td><td><code>on</code></td><td>monsters spawn near players</td></tr>
+  <tr><td><code>mob-griefing</code></td><td><code>on</code></td><td>explosions break blocks, endermen pick blocks up</td></tr>
+  <tr><td><code>xbox-auth</code></td><td><code>on</code></td><td>verify Xbox Live logins and refuse the ones that fail</td></tr>
+  <tr><td><code>allow-unverified-ops</code></td><td><code>off</code></td><td>give OP to names in <code>ops.txt</code> even without verified login — <strong>local testing only</strong></td></tr>
+  <tr><td><code>nethernet-udp-ports</code></td><td><code>19300-19399</code></td><td>UDP range for players' WebRTC connections; forward it for players from outside</td></tr>
+  <tr><td><code>nethernet-public-ip</code></td><td>(empty)</td><td>public IP offered over NetherNet; empty uses the address the player typed</td></tr>
+  <tr><td><code>nethernet-require-identity</code></td><td><code>auto</code></td><td>refuse NetherNet offers without a signed identity (<code>auto</code> = same as <code>xbox-auth</code>)</td></tr>
+  <tr><td><code>max-packets-per-sec</code></td><td><code>600</code></td><td>flood protection, per player (minimum 50)</td></tr>
+  <tr><td><code>max-batch-bytes</code></td><td><code>2097152</code></td><td>largest accepted packet batch (minimum 65536)</td></tr>
+</table>
+
+<h2 id="network">Network</h2>
+<ul>
+  <li><strong>RakNet</strong> (UDP, <code>server-port</code>): the classic Bedrock connection, used when a player adds the server by address.</li>
+  <li><strong>NetherNet</strong> (WebRTC): signalling over HTTP on TCP <code>server-port</code>, media over the UDP range in <code>nethernet-udp-ports</code>.</li>
+</ul>
+<p>Both reach the same game: plugins never know which one a player used. To host for players outside your network, forward UDP <code>server-port</code>, TCP <code>server-port</code> and the NetherNet UDP range.</p>
+
+<h2 id="env">Environment variables</h2>
+<table>
+  <tr><th>Variable</th><th>Meaning</th></tr>
+  <tr><td><code>CERES_DEBUG=1</code></td><td>detailed network logs</td></tr>
+</table>
+
+<h2 id="tests">Bot tests</h2>
+<pre><code class="language-sh">bash tools/run_tests.sh</code></pre>
+<p>Starts a separate server on port 19140 with a copy of the world and runs Python bots against it, so tests never disturb players on the main server.</p>

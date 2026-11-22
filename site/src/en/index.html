@@ -1,0 +1,56 @@
+<!-- title: Occator documentation -->
+<div class="hero">
+  <img src="../assets/icon.svg" alt="">
+  <p class="lead">Occator is a <strong>Minecraft: Bedrock Edition</strong> server written in <strong>Rust</strong>. Plugins are Rust compiled to <strong>WebAssembly</strong>: each one runs isolated, so a plugin bug never takes the server down, and <code>/reload</code> swaps in new code without a restart.</p>
+</div>
+
+<div class="cards">
+  <a class="card" href="getting-started.html"><b>Getting started</b><span>Your first plugin in five minutes.</span></a>
+  <a class="card" href="events.html"><b>Events</b><span>Every hook of the <code>Plugin</code> trait, and when it fires.</span></a>
+  <a class="card" href="player.html"><b>Player</b><span>Messages, titles, teleports, scoreboard, bossbar.</span></a>
+  <a class="card" href="items-menus.html"><b>Menus</b><span>Chest menus with no chest in the world.</span></a>
+  <a class="card" href="forms.html"><b>Forms</b><span>Button lists, yes/no dialogs, input fields.</span></a>
+  <a class="card" href="internals.html"><b>How it works</b><span>The WebAssembly ABI and the JSON protocol.</span></a>
+</div>
+
+<h2 id="at-a-glance">At a glance</h2>
+<table>
+  <tr><th>Minecraft version</th><td>Bedrock 1.26.60 (protocol 2225)</td></tr>
+  <tr><th>Transports</th><td>RakNet (UDP) and NetherNet (WebRTC), on the same port</td></tr>
+  <tr><th>Worlds</th><td>Vanilla LevelDB, several worlds loaded at once</td></tr>
+  <tr><th>Plugins</th><td>Rust → <code>wasm32-unknown-unknown</code>, run by the <a href="https://github.com/wasmi-labs/wasmi">wasmi</a> interpreter</td></tr>
+  <tr><th>License</th><td>GPL-3.0</td></tr>
+</table>
+
+<h2 id="a-plugin">What a plugin looks like</h2>
+<pre><code class="language-rust">use ceres_plugin::*;
+
+#[derive(Default)]
+struct Hello;
+
+impl Plugin for Hello {
+    fn on_enable(&amp;mut self) {
+        register_command("hello", "Says hello");
+    }
+
+    fn on_command(&amp;mut self, player: &amp;Player, command: &amp;str, _args: &amp;[String]) {
+        if command == "hello" {
+            player.send_message(&amp;format!("§aHello, §f{}§a!", player.name));
+        }
+    }
+}
+
+ceres_plugin::plugin!(Hello);</code></pre>
+<p>Drop the folder in <code>plugins/</code>, start the server, and it compiles and loads the plugin by itself. The <a href="getting-started.html">getting started</a> guide walks through it.</p>
+
+<h2 id="principles">Design principles</h2>
+<ul>
+  <li><strong>Isolation first.</strong> A plugin that panics, loops forever or eats memory is switched off. The server keeps running and the players keep playing.</li>
+  <li><strong>Requests run after the event.</strong> Everything a plugin asks for (messages, teleports, menus…) is queued and carried out by the server as soon as the plugin returns. See <a href="internals.html#request-timing">request timing</a>.</li>
+  <li><strong>The server validates everything.</strong> Item ids, coordinates, form answers, command names and text lengths are checked before anything reaches a player.</li>
+  <li><strong>Small surface, plain data.</strong> The whole API is one host function that takes JSON. Any language that compiles to WebAssembly can speak it.</li>
+</ul>
+
+<h2 id="name">About the name</h2>
+<p><strong>Occator</strong> (pronounced <em>oh-KAY-tor</em>) is a crater about 92 km wide on the dwarf planet <strong>Ceres</strong>. It holds <strong>Cerealia Facula</strong>, the brightest spot on Ceres: salt left behind by brine that rose from beneath the surface. In Roman mythology, Occator was the god of harrowing, a helper of Ceres, goddess of the harvest.</p>
+<p>The network is <strong>CeresMC</strong>; <strong>Occator</strong> is the software that runs it — the bright spot at the heart of Ceres. The internal crates keep the <code>ceres-</code> prefix, which is why plugins depend on <code>ceres-plugin</code>.</p>

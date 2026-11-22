@@ -1,0 +1,72 @@
+<!-- title: Commands -->
+<p class="lead">Built-in commands. They autocomplete in game and accept the selectors <code>@s</code> (yourself), <code>@p</code> (nearest player), <code>@a</code> (everyone) and <code>@r</code> (random player).</p>
+
+<h2 id="permissions">Who can use what</h2>
+<ul>
+  <li><strong>Everyone:</strong> <code>/help</code> (<code>/?</code>), <code>/list</code>, <code>/worlds</code>, <code>/tps</code> (<code>/status</code>), <code>/plugins</code>, and every plugin command.</li>
+  <li><strong>Operators and the console:</strong> everything else.</li>
+  <li>A built-in command always wins over a plugin command with the same name.</li>
+</ul>
+
+<h2 id="info">Information</h2>
+<table>
+  <tr><th>Command</th><th>What it does</th></tr>
+  <tr><td><code>/help</code></td><td>lists the commands you can use</td></tr>
+  <tr><td><code>/list</code></td><td>who is online</td></tr>
+  <tr><td><code>/worlds</code></td><td>loaded worlds</td></tr>
+  <tr><td><code>/tps</code></td><td>ticks per second and server statistics</td></tr>
+</table>
+
+<h2 id="players">Players</h2>
+<table>
+  <tr><th>Command</th><th>What it does</th></tr>
+  <tr><td><code>/gamemode &lt;mode&gt; [player]</code></td><td>changes game mode</td></tr>
+  <tr><td><code>/tp &lt;destination&gt;</code>, <code>/tp &lt;player&gt; &lt;destination&gt;</code></td><td>teleports to a player or coordinates</td></tr>
+  <tr><td><code>/give &lt;player&gt; &lt;item&gt; [count] [meta]</code></td><td>gives an item</td></tr>
+  <tr><td><code>/clear [player]</code></td><td>empties the inventory</td></tr>
+  <tr><td><code>/kill [player]</code></td><td>kills a player</td></tr>
+  <tr><td><code>/enchant &lt;player&gt; &lt;enchantment&gt; [level]</code></td><td>enchants the held item</td></tr>
+  <tr><td><code>/xp &lt;amount&gt; [player]</code></td><td>gives experience; <code>5L</code> gives levels</td></tr>
+  <tr><td><code>/effect &lt;player&gt; &lt;effect&gt; [seconds] [level] [hideParticles]</code>, <code>/effect &lt;player&gt; clear</code></td><td>gives or removes effects</td></tr>
+  <tr><td><code>/noclip [state] [player]</code></td><td>fly through blocks without leaving the game mode</td></tr>
+  <tr><td><code>/spawnpoint [player] [pos]</code></td><td>sets a player's personal spawn</td></tr>
+  <tr><td><code>/title &lt;player&gt; &lt;title|subtitle|actionbar|clear&gt; [text]</code></td><td>title or actionbar on screen</td></tr>
+  <tr><td><code>/toast &lt;player&gt; &lt;title&gt; &lt;message&gt;</code></td><td>a toast notification</td></tr>
+  <tr><td><code>/transfer &lt;player&gt; &lt;address&gt; [port]</code></td><td>sends a player to another server</td></tr>
+</table>
+
+<h2 id="world">Worlds</h2>
+<table>
+  <tr><th>Command</th><th>What it does</th></tr>
+  <tr><td><code>/world &lt;world&gt; [player]</code></td><td>goes to another loaded world</td></tr>
+  <tr><td><code>/world create &lt;name&gt; [flat|void]</code></td><td>creates a world</td></tr>
+  <tr><td><code>/time &lt;day|noon|night|midnight&gt;</code>, <code>/time &lt;ticks&gt;</code></td><td>changes the time of day</td></tr>
+  <tr><td><code>/weather &lt;clear|rain|thunder&gt; [seconds]</code></td><td>changes the weather</td></tr>
+  <tr><td><code>/difficulty &lt;difficulty&gt;</code></td><td>changes the difficulty</td></tr>
+  <tr><td><code>/setworldspawn [pos]</code></td><td>sets the world spawn</td></tr>
+  <tr><td><code>/gamerule &lt;rule&gt; [value]</code></td><td>reads or changes a game rule: <code>dodaylightcycle</code>, <code>keepinventory</code>, <code>pvp</code></td></tr>
+  <tr><td><code>/summon &lt;mob&gt; [x y z] [event]</code></td><td>spawns a mob</td></tr>
+  <tr><td><code>/say &lt;message&gt;</code></td><td>message to everyone</td></tr>
+  <tr><td><code>/save-all</code></td><td>saves every world</td></tr>
+  <tr><td><code>/stop</code></td><td>saves and shuts down</td></tr>
+</table>
+
+<h2 id="moderation">Moderation</h2>
+<table>
+  <tr><th>Command</th><th>What it does</th></tr>
+  <tr><td><code>/kick &lt;player&gt; [reason]</code></td><td>kicks a player</td></tr>
+  <tr><td><code>/ban &lt;player&gt; [reason]</code>, <code>/pardon &lt;player&gt;</code></td><td>bans and unbans</td></tr>
+  <tr><td><code>/banlist</code></td><td>lists bans</td></tr>
+  <tr><td><code>/whitelist &lt;on|off|add|remove|list&gt; [player]</code></td><td>manages the whitelist</td></tr>
+  <tr><td><code>/op &lt;player&gt;</code>, <code>/deop &lt;player&gt;</code></td><td>gives or removes operator rights</td></tr>
+</table>
+
+<h2 id="plugins">Plugins</h2>
+<table>
+  <tr><th>Command</th><th>Who</th><th>What it does</th></tr>
+  <tr><td><code>/plugins</code></td><td>everyone</td><td>lists plugins (green = enabled, red = disabled)</td></tr>
+  <tr><td><code>/reload</code></td><td>OP</td><td>recompiles and reloads every plugin without restarting</td></tr>
+  <tr><td><code>/plugin enable &lt;name&gt;</code></td><td>OP</td><td>enables a plugin</td></tr>
+  <tr><td><code>/plugin disable &lt;name&gt;</code></td><td>OP</td><td>disables a plugin; its commands disappear and its menus close</td></tr>
+</table>
+<p>From a plugin, any of these can be run with <a href="functions.html#run_console_command"><code>run_console_command</code></a>.</p>

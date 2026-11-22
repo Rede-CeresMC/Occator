@@ -1,6 +1,8 @@
 # Plugins
 
-Os plugins do CeresMC são escritos em **Rust** e compilados para **WebAssembly**. O servidor roda cada um isolado:
+> A documentação completa (em português e inglês) está em https://rede-ceresmc.github.io/Occator/pt/
+
+Os plugins do Occator são escritos em **Rust** e compilados para **WebAssembly**. O servidor roda cada um isolado:
 
 - Um plugin que dá erro, entra em loop infinito ou gasta memória demais é desligado. O servidor continua rodando.
 - `/reload` carrega a versão nova sem desligar o servidor.
@@ -118,10 +120,13 @@ Retornam `bool`: `true` deixa acontecer e `false` cancela. Se qualquer plugin ca
 | `on_chat(player, mensagem)` | a mensagem no chat |
 | `on_block_break(player, bloco)` | quebrar o bloco (ele volta para o jogador) |
 | `on_block_place(player, bloco)` | colocar o bloco |
+| `on_block_interact(player, bloco)` | usar a mão ou um item num bloco mudando-o ou o mundo em volta (acender vela, comer bolo, pincelar, amarrar laço na cerca, pôr barco...) |
 | `on_damage(player, dano)` | o dano (queda, fogo, golpe...) |
 | `on_attack(atacante, alvo)` | um jogador bater em outro |
 
 `Block` tem `name` (`"minecraft:stone"`), `world`, `x`, `y` e `z`.
+
+Os eventos de bloco também vêm sem jogador (`player.name` vazio) quando não foi um jogador que agiu: um distribuidor pondo água, lava, fogo, TNT ou um mob na frente (`on_block_place`), recolhendo líquido (`on_block_break`), usando farinha de osso ou um liberador pondo item num recipiente (`on_block_interact`); o bloco é o da frente. Proteções de área devem negar esses também quando o bloco está dentro da área.
 
 ### O que o plugin pode fazer
 

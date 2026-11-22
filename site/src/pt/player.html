@@ -1,0 +1,89 @@
+<!-- title: Jogador -->
+<p class="lead">Um <code>Player</code> é um jogador online, identificado pelo nome. Os métodos dele mandam pedidos ao servidor, que executa logo depois do evento atual.</p>
+
+<pre><code class="language-rust">pub struct Player {
+    pub name: String,
+}</code></pre>
+
+<h2 id="identity">Identidade</h2>
+<ul>
+  <li>Os jogadores são encontrados pelo nome, <strong>sem diferenciar maiúsculas</strong>, entre os que já nasceram no mundo.</li>
+  <li>Se nenhum jogador online tem esse nome, o pedido é ignorado em silêncio. Não há erro para tratar.</li>
+  <li><code>Player::new("Steve")</code> cria um jogador para qualquer nome, por exemplo para mandar mensagem a alguém que você guardou antes.</li>
+  <li>O nome vazio (<code>""</code>) significa “nenhum jogador”: aparece em <a href="events.html#no-player">eventos de bloco causados por máquinas</a>.</li>
+</ul>
+<pre><code class="language-rust">// manda mensagem para um jogador pelo nome, se ele estiver online
+Player::new("Steve").send_message("§eOi do console!");</code></pre>
+
+<h2 id="text">Texto na tela</h2>
+<p>Todo texto aceita códigos de cor e formato <code>§</code> (<code>§a</code> verde, <code>§l</code> negrito, <code>§r</code> reseta…).</p>
+
+<h3 id="send_message"><code>send_message</code></h3>
+<div class="sig">fn send_message(&amp;self, text: &amp;str)</div>
+<p>Uma mensagem no chat que só esse jogador vê.</p>
+
+<h3 id="send_title"><code>send_title</code></h3>
+<div class="sig">fn send_title(&amp;self, title: &amp;str, subtitle: &amp;str)</div>
+<p>Texto grande no meio da tela. Um <code>subtitle</code> vazio mostra só o título. Tempo: 0,5 s aparecendo, 3,5 s na tela, 1 s sumindo.</p>
+
+<h3 id="send_actionbar"><code>send_actionbar</code></h3>
+<div class="sig">fn send_actionbar(&amp;self, text: &amp;str)</div>
+<p>Uma linha logo acima da hotbar, por uns 2 segundos. Bom para avisos frequentes (“§cVocê não pode construir aqui”) que não devem encher o chat.</p>
+
+<h2 id="movement">Movimento</h2>
+
+<h3 id="teleport"><code>teleport</code></h3>
+<div class="sig">fn teleport(&amp;self, x: f64, y: f64, z: f64)</div>
+<p>Move o jogador para uma posição <strong>no mundo em que ele está</strong>. As coordenadas são a posição dos <strong>pés</strong> (use <code>y + 1.0</code> para ficar em cima do bloco <code>y</code>, e <code>x + 0.5</code>, <code>z + 0.5</code> para o centro do bloco). Valores que não são finitos ou que passam de 30.000.000 são ignorados. Um menu aberto acompanha o jogador e continua aberto.</p>
+<p>Para mandar o jogador para outro mundo, rode o comando <code>/world</code> com <a href="functions.html#run_console_command"><code>run_console_command</code></a>: <code>run_console_command(&amp;format!("world lobby {}", player.name))</code>.</p>
+
+<h3 id="teleport_by"><code>teleport_by</code></h3>
+<div class="sig">fn teleport_by(&amp;self, dx: f64, dy: f64, dz: f64)</div>
+<p>Move o jogador por um deslocamento a partir da posição dos pés no momento em que o pedido roda. <code>teleport_by(0.0, 10.0, 0.0)</code> sobe ele 10 blocos.</p>
+
+<h2 id="inventory">Inventário</h2>
+
+<h3 id="give"><code>give</code></h3>
+<div class="sig">fn give(&amp;self, item: &amp;Item)</div>
+<p>Coloca um <a href="items-menus.html#item"><code>Item</code></a> no inventário, juntando com o que já existe. O que não couber cai nos pés do jogador. Um id de item desconhecido não faz nada.</p>
+<pre><code class="language-rust">player.give(&amp;Item::new("diamond_sword").name("§6Excalibur").lore(&amp;["§7Lendária"]));
+player.give(&amp;Item::new("minecraft:cooked_beef").count(16));</code></pre>
+
+<h2 id="hud">Placar e bossbar</h2>
+
+<h3 id="set_scoreboard"><code>set_scoreboard</code> / <code>clear_scoreboard</code></h3>
+<div class="sig">fn set_scoreboard(&amp;self, title: &amp;str, lines: &amp;[&amp;str])
+fn clear_scoreboard(&amp;self)</div>
+<p>O placar na lateral direita da tela. As linhas aparecem de cima para baixo, na ordem dada.</p>
+<ul>
+  <li>Até <strong>15 linhas</strong>; o resto é descartado. O título e cada linha são cortados em 64 caracteres.</li>
+  <li>Chamar de novo substitui o placar inteiro. Chame de uma <a href="tasks.html">tarefa repetida</a> para manter atualizado.</li>
+  <li>Linhas iguais funcionam (o servidor separa com códigos invisíveis), então linhas em branco (<code>""</code>) servem de espaçador.</li>
+  <li>Cada jogador tem um placar de plugin. Dois plugins mexendo nele vão sobrescrever um ao outro.</li>
+</ul>
+<pre><code class="language-rust">player.set_scoreboard("§l§6CeresMC", &amp;[
+    "",
+    &amp;format!("§fJogadores: §a{}", online_players().len()),
+    &amp;format!("§fMoedas: §e{}", moedas),
+    "",
+    "§7ceresmc.net",
+]);</code></pre>
+
+<h3 id="set_bossbar"><code>set_bossbar</code> / <code>clear_bossbar</code></h3>
+<div class="sig">fn set_bossbar(&amp;self, title: &amp;str, progress: f32, color: BossBarColor)
+fn clear_bossbar(&amp;self)</div>
+<p>Uma barra no topo da tela. <code>progress</code> vai de <code>0.0</code> (vazia) a <code>1.0</code> (cheia). O título é cortado em 128 caracteres. Chamar de novo atualiza a barra.</p>
+<pre><code class="language-rust">pub enum BossBarColor { Pink, Blue, Red, Green, Yellow, Purple, White }</code></pre>
+<pre><code class="language-rust">// contagem regressiva, atualizada a cada segundo por uma tarefa
+let resta = self.segundos as f32 / 60.0;
+player.set_bossbar(&amp;format!("§eO evento começa em {}s", self.segundos), resta, BossBarColor::Yellow);</code></pre>
+
+<h2 id="ui">Menus e formulários</h2>
+<p>Têm páginas próprias:</p>
+<table>
+  <tr><th>Método</th><th>Veja</th></tr>
+  <tr><td><code>open_menu(&amp;Menu)</code></td><td><a href="items-menus.html#open_menu">Menus</a></td></tr>
+  <tr><td><code>set_menu_item(slot, Option&lt;&amp;Item&gt;)</code></td><td><a href="items-menus.html#set_menu_item">Menus</a></td></tr>
+  <tr><td><code>close_menu()</code></td><td><a href="items-menus.html#close_menu">Menus</a></td></tr>
+  <tr><td><code>send_form(id, &amp;Form)</code></td><td><a href="forms.html">Formulários</a></td></tr>
+</table>

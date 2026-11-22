@@ -1,0 +1,110 @@
+<!-- title: Começando -->
+<p class="lead">De uma pasta vazia até um plugin rodando no jogo.</p>
+
+<h2 id="requirements">Requisitos</h2>
+<ul>
+  <li><strong>Rust 1.85+</strong> (edition 2024), instalado com o <a href="https://rustup.rs">rustup</a>.</li>
+  <li>O alvo WebAssembly, instalado uma vez:</li>
+</ul>
+<pre><code class="language-sh">rustup target add wasm32-unknown-unknown</code></pre>
+<p>Um servidor de produção que só roda plugins já compilados (<code>plugin.wasm</code>) não precisa de Rust.</p>
+
+<h2 id="run-the-example">Rode o exemplo</h2>
+<ol>
+  <li>Copie <code>plugins-exemplo/MenuExemplo</code> para <code>plugins/MenuExemplo</code>.</li>
+  <li>Ligue o servidor. Ele compila o plugin e mostra <code>[Plugins] MenuExemplo v1.0.0 enabled</code>.</li>
+  <li>No jogo, use <code>/menu</code> ou <code>/menupaginas</code>.</li>
+</ol>
+
+<h2 id="layout">Estrutura da pasta do plugin</h2>
+<pre><code>plugins/
+  MeuPlugin/
+    plugin.yml
+    Cargo.toml
+    src/
+      lib.rs</code></pre>
+
+<h3 id="plugin-yml"><code>plugin.yml</code></h3>
+<pre><code class="language-yaml">name: MeuPlugin
+version: 1.0.0
+description: O que o plugin faz</code></pre>
+<p>Só linhas <code>chave: valor</code> são lidas; linhas que começam com <code>#</code> são ignoradas. Sem <code>name</code>, vale o nome da pasta; sem <code>version</code>, aparece <code>?</code>. Os nomes dos plugins precisam ser únicos (sem diferenciar maiúsculas): um segundo plugin com o mesmo nome é pulado.</p>
+
+<h3 id="cargo-toml"><code>Cargo.toml</code></h3>
+<pre><code class="language-toml">[package]
+name = "meu-plugin"
+version = "1.0.0"
+edition = "2024"
+
+[lib]
+crate-type = ["cdylib"]          # obrigatório: gera o .wasm
+
+[dependencies]
+ceres-plugin = { path = "../../crates/ceres-plugin" }
+
+# o plugin fica dentro da pasta do servidor: mantenha fora do workspace dele
+[workspace]
+
+[profile.release]
+opt-level = "s"                  # opcional: .wasm menor
+lto = true</code></pre>
+
+<div class="warn"><strong>Não esqueça</strong><p>O <code>crate-type = ["cdylib"]</code> e a tabela <code>[workspace]</code> vazia. Sem o primeiro não sai <code>.wasm</code>; sem o segundo o Cargo reclama que o plugin está dentro do workspace do servidor.</p></div>
+
+<h2 id="first-plugin">Seu primeiro plugin</h2>
+<p><code>src/lib.rs</code>:</p>
+<pre><code class="language-rust">use ceres_plugin::*;
+
+#[derive(Default)]
+struct Loja;
+
+impl Plugin for Loja {
+    fn on_enable(&amp;mut self) {
+        register_command("loja", "Abre a loja");
+        log("Loja pronta");
+    }
+
+    fn on_command(&amp;mut self, player: &amp;Player, command: &amp;str, _args: &amp;[String]) {
+        if command == "loja" {
+            let mut menu = Menu::new("loja", "§6Loja", MenuSize::Chest);
+            menu.set(13, Item::new("minecraft:diamond").name("§bDiamante").lore(&amp;["§7Clique para comprar"]));
+            player.open_menu(&amp;menu);
+        }
+    }
+
+    fn on_menu_click(&amp;mut self, player: &amp;Player, menu: &amp;str, slot: u32) {
+        if menu == "loja" &amp;&amp; slot == 13 {
+            player.give(&amp;Item::new("minecraft:diamond"));
+            player.close_menu();
+        }
+    }
+}
+
+ceres_plugin::plugin!(Loja);</code></pre>
+
+<p>Três regras que todo plugin segue:</p>
+<ol>
+  <li>O tipo do plugin implementa <a href="events.html"><code>Plugin</code></a> e <code>Default</code>. O servidor cria ele com <code>Default::default()</code> na primeira vez que entrega um evento.</li>
+  <li><code>ceres_plugin::plugin!(Tipo);</code> aparece exatamente uma vez. Ele exporta as funções que o servidor chama (<a href="internals.html#abi">ABI</a>).</li>
+  <li>Os comandos são registrados no <code>on_enable</code>.</li>
+</ol>
+
+<h2 id="develop">Editar, recarregar, repetir</h2>
+<p>Depois de mudar o código, use <code>/reload</code> no jogo (ou no console). O servidor compila em segundo plano enquanto os jogadores continuam jogando, depois desliga todos os plugins, carrega as versões novas e liga de novo. Os operadores recebem um resumo no chat; os erros de compilação vão para o console.</p>
+<pre><code>[Plugins] compiling meu-plugin...
+[Plugins] MeuPlugin v1.0.0 enabled</code></pre>
+<p>O estado do plugin fica só na memória: um reload começa cada plugin de novo a partir do <code>Default::default()</code>. O que precisa sobreviver você mesmo tem que guardar (veja os <a href="limits.html#no-filesystem">limites</a>).</p>
+
+<h2 id="ship">Distribuindo um plugin compilado</h2>
+<p>Servidores sem Rust podem carregar um plugin já compilado. Compile uma vez:</p>
+<pre><code class="language-sh">cargo build --release --target wasm32-unknown-unknown
+# saída: target/wasm32-unknown-unknown/release/meu_plugin.wasm</code></pre>
+<p>Depois use um dos formatos:</p>
+<ul>
+  <li><code>plugins/MeuPlugin/plugin.yml</code> + <code>plugins/MeuPlugin/plugin.wasm</code> (mantém nome e versão), ou</li>
+  <li>um arquivo solto <code>plugins/MeuPlugin.wasm</code> (nome vem do arquivo, versão <code>?</code>).</li>
+</ul>
+<p>Se uma pasta tem <code>Cargo.toml</code> e <code>plugin.wasm</code>, o código-fonte vence e é compilado.</p>
+
+<h2 id="testing">Testes unitários</h2>
+<p>Fora do WebAssembly, os pedidos não vão para lugar nenhum e retornam <code>null</code>, então a lógica do plugin pode ser testada com <code>cargo test</code> normal: <code>online_players()</code> retorna uma lista vazia e <code>schedule()</code> retorna <code>0</code>.</p>

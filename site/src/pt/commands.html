@@ -1,0 +1,72 @@
+<!-- title: Comandos -->
+<p class="lead">Comandos do servidor. Têm autocompletar no jogo e aceitam os seletores <code>@s</code> (você), <code>@p</code> (jogador mais perto), <code>@a</code> (todos) e <code>@r</code> (jogador aleatório).</p>
+
+<h2 id="permissions">Quem pode usar o quê</h2>
+<ul>
+  <li><strong>Todos:</strong> <code>/help</code> (<code>/?</code>), <code>/list</code>, <code>/worlds</code>, <code>/tps</code> (<code>/status</code>), <code>/plugins</code> e todos os comandos de plugin.</li>
+  <li><strong>Operadores e o console:</strong> todo o resto.</li>
+  <li>Um comando do servidor sempre vence um comando de plugin com o mesmo nome.</li>
+</ul>
+
+<h2 id="info">Informação</h2>
+<table>
+  <tr><th>Comando</th><th>O que faz</th></tr>
+  <tr><td><code>/help</code></td><td>lista os comandos que você pode usar</td></tr>
+  <tr><td><code>/list</code></td><td>quem está online</td></tr>
+  <tr><td><code>/worlds</code></td><td>mundos carregados</td></tr>
+  <tr><td><code>/tps</code></td><td>ticks por segundo e estatísticas do servidor</td></tr>
+</table>
+
+<h2 id="players">Jogadores</h2>
+<table>
+  <tr><th>Comando</th><th>O que faz</th></tr>
+  <tr><td><code>/gamemode &lt;modo&gt; [jogador]</code></td><td>muda o modo de jogo</td></tr>
+  <tr><td><code>/tp &lt;destino&gt;</code>, <code>/tp &lt;jogador&gt; &lt;destino&gt;</code></td><td>teleporta para um jogador ou coordenadas</td></tr>
+  <tr><td><code>/give &lt;jogador&gt; &lt;item&gt; [quantidade] [meta]</code></td><td>dá um item</td></tr>
+  <tr><td><code>/clear [jogador]</code></td><td>limpa o inventário</td></tr>
+  <tr><td><code>/kill [jogador]</code></td><td>mata um jogador</td></tr>
+  <tr><td><code>/enchant &lt;jogador&gt; &lt;encantamento&gt; [nível]</code></td><td>encanta o item na mão</td></tr>
+  <tr><td><code>/xp &lt;quantidade&gt; [jogador]</code></td><td>dá experiência; <code>5L</code> dá níveis</td></tr>
+  <tr><td><code>/effect &lt;jogador&gt; &lt;efeito&gt; [segundos] [nível] [esconderParticulas]</code>, <code>/effect &lt;jogador&gt; clear</code></td><td>dá ou remove efeitos</td></tr>
+  <tr><td><code>/noclip [estado] [jogador]</code></td><td>atravessa blocos e voa sem sair do modo de jogo</td></tr>
+  <tr><td><code>/spawnpoint [jogador] [pos]</code></td><td>define o spawn pessoal de um jogador</td></tr>
+  <tr><td><code>/title &lt;jogador&gt; &lt;title|subtitle|actionbar|clear&gt; [texto]</code></td><td>título ou actionbar na tela</td></tr>
+  <tr><td><code>/toast &lt;jogador&gt; &lt;título&gt; &lt;mensagem&gt;</code></td><td>uma notificação toast</td></tr>
+  <tr><td><code>/transfer &lt;jogador&gt; &lt;endereço&gt; [porta]</code></td><td>manda o jogador para outro servidor</td></tr>
+</table>
+
+<h2 id="world">Mundos</h2>
+<table>
+  <tr><th>Comando</th><th>O que faz</th></tr>
+  <tr><td><code>/world &lt;mundo&gt; [jogador]</code></td><td>vai para outro mundo carregado</td></tr>
+  <tr><td><code>/world create &lt;nome&gt; [flat|void]</code></td><td>cria um mundo</td></tr>
+  <tr><td><code>/time &lt;day|noon|night|midnight&gt;</code>, <code>/time &lt;ticks&gt;</code></td><td>muda a hora do mundo</td></tr>
+  <tr><td><code>/weather &lt;clear|rain|thunder&gt; [segundos]</code></td><td>muda o clima</td></tr>
+  <tr><td><code>/difficulty &lt;dificuldade&gt;</code></td><td>muda a dificuldade</td></tr>
+  <tr><td><code>/setworldspawn [pos]</code></td><td>define o spawn do mundo</td></tr>
+  <tr><td><code>/gamerule &lt;regra&gt; [valor]</code></td><td>lê ou muda uma regra: <code>dodaylightcycle</code>, <code>keepinventory</code>, <code>pvp</code></td></tr>
+  <tr><td><code>/summon &lt;mob&gt; [x y z] [evento]</code></td><td>cria um mob</td></tr>
+  <tr><td><code>/say &lt;mensagem&gt;</code></td><td>mensagem para todos</td></tr>
+  <tr><td><code>/save-all</code></td><td>salva todos os mundos</td></tr>
+  <tr><td><code>/stop</code></td><td>salva e desliga</td></tr>
+</table>
+
+<h2 id="moderation">Moderação</h2>
+<table>
+  <tr><th>Comando</th><th>O que faz</th></tr>
+  <tr><td><code>/kick &lt;jogador&gt; [motivo]</code></td><td>expulsa um jogador</td></tr>
+  <tr><td><code>/ban &lt;jogador&gt; [motivo]</code>, <code>/pardon &lt;jogador&gt;</code></td><td>bane e desbane</td></tr>
+  <tr><td><code>/banlist</code></td><td>lista os banidos</td></tr>
+  <tr><td><code>/whitelist &lt;on|off|add|remove|list&gt; [jogador]</code></td><td>gerencia a whitelist</td></tr>
+  <tr><td><code>/op &lt;jogador&gt;</code>, <code>/deop &lt;jogador&gt;</code></td><td>dá ou tira a permissão de operador</td></tr>
+</table>
+
+<h2 id="plugins">Plugins</h2>
+<table>
+  <tr><th>Comando</th><th>Quem</th><th>O que faz</th></tr>
+  <tr><td><code>/plugins</code></td><td>todos</td><td>lista os plugins (verde = ligado, vermelho = desligado)</td></tr>
+  <tr><td><code>/reload</code></td><td>OP</td><td>recompila e recarrega todos os plugins sem reiniciar</td></tr>
+  <tr><td><code>/plugin enable &lt;nome&gt;</code></td><td>OP</td><td>liga um plugin</td></tr>
+  <tr><td><code>/plugin disable &lt;nome&gt;</code></td><td>OP</td><td>desliga um plugin; os comandos dele somem e os menus fecham</td></tr>
+</table>
+<p>De dentro de um plugin, qualquer um deles pode ser rodado com <a href="functions.html#run_console_command"><code>run_console_command</code></a>.</p>

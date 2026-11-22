@@ -1,0 +1,62 @@
+<!-- title: Global functions -->
+<p class="lead">Free functions of <code>ceres_plugin</code> that are not tied to one player.</p>
+
+<table>
+  <tr><th>Function</th><th>What it does</th><th>Answer</th></tr>
+  <tr><td><a href="#register_command"><code>register_command</code></a></td><td>adds a command for players</td><td><span class="badge now">immediate</span></td></tr>
+  <tr><td><a href="#log"><code>log</code></a></td><td>writes to the console</td><td>after the event</td></tr>
+  <tr><td><a href="#broadcast"><code>broadcast</code></a></td><td>message to every player</td><td>after the event</td></tr>
+  <tr><td><a href="#run_console_command"><code>run_console_command</code></a></td><td>runs a command as the console</td><td>after the event</td></tr>
+  <tr><td><a href="#online_players"><code>online_players</code></a></td><td>lists who is online</td><td><span class="badge now">immediate</span></td></tr>
+  <tr><td><a href="tasks.html"><code>schedule</code>, <code>schedule_repeating</code>, <code>cancel_task</code></a></td><td>timers</td><td><span class="badge now">immediate</span></td></tr>
+  <tr><td><a href="#call"><code>call</code></a></td><td>raw JSON request</td><td>depends on the op</td></tr>
+</table>
+<p>“Immediate” functions are answered by the server while your code runs. The others are queued and carried out right after the event returns (see <a href="internals.html#request-timing">request timing</a>).</p>
+
+<h2 id="register_command"><code>register_command</code></h2>
+<div class="sig">fn register_command(name: &amp;str, description: &amp;str)</div>
+<p>Adds a command that every player can use. It appears in the in-game command list with autocompletion and arrives in <a href="events.html#on_command"><code>on_command</code></a>.</p>
+<ul>
+  <li>The name is trimmed and lowercased. It must be 1–32 characters of <code>a-z</code>, <code>0-9</code>, <code>_</code> or <code>-</code>; anything else is silently ignored.</li>
+  <li>Registering the same name again only updates the description.</li>
+  <li>Built-in commands always win: a plugin command named <code>give</code> never runs.</li>
+  <li>If two plugins register the same name, the first one in load order (alphabetical) gets it.</li>
+  <li>Call it in <a href="events.html#on_enable"><code>on_enable</code></a>. The command list players see is refreshed when plugins are enabled or disabled, so a command registered later works but may not show in autocompletion until then.</li>
+  <li>When the plugin is disabled, its commands disappear.</li>
+</ul>
+<pre><code class="language-rust">fn on_enable(&amp;mut self) {
+    register_command("spawn", "Teleports you to spawn");
+    register_command("coins", "Shows your coins");
+}</code></pre>
+
+<h2 id="log"><code>log</code></h2>
+<div class="sig">fn log(text: &amp;str)</div>
+<p>Prints a line to the server console, prefixed with the plugin name: <code>[MyPlugin] text</code>.</p>
+
+<h2 id="broadcast"><code>broadcast</code></h2>
+<div class="sig">fn broadcast(text: &amp;str)</div>
+<p>A system message to every player online, in every world.</p>
+
+<h2 id="run_console_command"><code>run_console_command</code></h2>
+<div class="sig">fn run_console_command(line: &amp;str)</div>
+<p>Runs a command as if typed in the console, with full operator rights. The leading <code>/</code> is optional. This is how a plugin reaches features that have no dedicated function yet:</p>
+<pre><code class="language-rust">run_console_command(&amp;format!("gamemode creative {}", player.name));
+run_console_command(&amp;format!("world lobby {}", player.name));      // change world
+run_console_command(&amp;format!("effect {} speed 30 1", player.name));
+run_console_command("time day");</code></pre>
+<div class="warn"><strong>Careful with player input</strong><p>Never paste raw text from chat or forms into a console command: the console can do anything. Validate names and numbers first.</p></div>
+<p>Plugin commands cannot be run this way (the console cannot use plugin commands). Actions caused by these commands do not fire cancellable events — see <a href="events.html#cancellable">cancellable events</a>.</p>
+
+<h2 id="online_players"><code>online_players</code></h2>
+<div class="sig">fn online_players() -&gt; Vec&lt;Player&gt;</div>
+<p>The players that had spawned when the current event started. Players still logging in are not included. The list does not change during the event, even if your own requests kick someone.</p>
+<pre><code class="language-rust">for p in online_players() {
+    p.send_actionbar("§aDouble XP is on!");
+}</code></pre>
+
+<h2 id="call"><code>call</code></h2>
+<div class="sig">fn call(request: Value) -&gt; Value</div>
+<p>Sends a raw JSON request to the server and returns the JSON answer. Every other function is a thin wrapper over it. Useful only for requests that have no wrapper yet; the full list of operations is in <a href="internals.html#ops">How it works</a>.</p>
+<pre><code class="language-rust">let answer = call(json!({"op": "players"}));
+// {"players": ["Steve", "Alex"]}</code></pre>
+<p><code>Value</code> and <code>json!</code> are re-exported from <code>serde_json</code>.</p>

@@ -1,0 +1,110 @@
+<!-- title: Getting started -->
+<p class="lead">From an empty folder to a plugin running in game.</p>
+
+<h2 id="requirements">Requirements</h2>
+<ul>
+  <li><strong>Rust 1.85+</strong> (edition 2024), installed with <a href="https://rustup.rs">rustup</a>.</li>
+  <li>The WebAssembly target, installed once:</li>
+</ul>
+<pre><code class="language-sh">rustup target add wasm32-unknown-unknown</code></pre>
+<p>A production server that only runs already-compiled plugins (<code>plugin.wasm</code>) does not need Rust at all.</p>
+
+<h2 id="run-the-example">Run the example</h2>
+<ol>
+  <li>Copy <code>plugins-exemplo/MenuExemplo</code> to <code>plugins/MenuExemplo</code>.</li>
+  <li>Start the server. It compiles the plugin and prints <code>[Plugins] MenuExemplo v1.0.0 enabled</code>.</li>
+  <li>In game, run <code>/menu</code> or <code>/menupaginas</code>.</li>
+</ol>
+
+<h2 id="layout">Plugin folder layout</h2>
+<pre><code>plugins/
+  MyPlugin/
+    plugin.yml
+    Cargo.toml
+    src/
+      lib.rs</code></pre>
+
+<h3 id="plugin-yml"><code>plugin.yml</code></h3>
+<pre><code class="language-yaml">name: MyPlugin
+version: 1.0.0
+description: What the plugin does</code></pre>
+<p>Only <code>key: value</code> lines are read; lines starting with <code>#</code> are ignored. Without <code>name</code>, the folder name is used; without <code>version</code>, it shows as <code>?</code>. Plugin names must be unique (case-insensitive): a second plugin with the same name is skipped.</p>
+
+<h3 id="cargo-toml"><code>Cargo.toml</code></h3>
+<pre><code class="language-toml">[package]
+name = "my-plugin"
+version = "1.0.0"
+edition = "2024"
+
+[lib]
+crate-type = ["cdylib"]          # required: produces the .wasm
+
+[dependencies]
+ceres-plugin = { path = "../../crates/ceres-plugin" }
+
+# the plugin lives inside the server folder: keep it out of the server's workspace
+[workspace]
+
+[profile.release]
+opt-level = "s"                  # optional: smaller .wasm
+lto = true</code></pre>
+
+<div class="warn"><strong>Do not forget</strong><p><code>crate-type = ["cdylib"]</code> and the empty <code>[workspace]</code> table. Without the first there is no <code>.wasm</code>; without the second Cargo complains that the plugin is inside the server's workspace.</p></div>
+
+<h2 id="first-plugin">Your first plugin</h2>
+<p><code>src/lib.rs</code>:</p>
+<pre><code class="language-rust">use ceres_plugin::*;
+
+#[derive(Default)]
+struct Shop;
+
+impl Plugin for Shop {
+    fn on_enable(&amp;mut self) {
+        register_command("shop", "Opens the shop");
+        log("Shop ready");
+    }
+
+    fn on_command(&amp;mut self, player: &amp;Player, command: &amp;str, _args: &amp;[String]) {
+        if command == "shop" {
+            let mut menu = Menu::new("shop", "§6Shop", MenuSize::Chest);
+            menu.set(13, Item::new("minecraft:diamond").name("§bDiamond").lore(&amp;["§7Click to buy"]));
+            player.open_menu(&amp;menu);
+        }
+    }
+
+    fn on_menu_click(&amp;mut self, player: &amp;Player, menu: &amp;str, slot: u32) {
+        if menu == "shop" &amp;&amp; slot == 13 {
+            player.give(&amp;Item::new("minecraft:diamond"));
+            player.close_menu();
+        }
+    }
+}
+
+ceres_plugin::plugin!(Shop);</code></pre>
+
+<p>Three rules every plugin follows:</p>
+<ol>
+  <li>The plugin type implements <a href="events.html"><code>Plugin</code></a> and <code>Default</code>. The server creates it with <code>Default::default()</code> the first time it delivers an event.</li>
+  <li><code>ceres_plugin::plugin!(Type);</code> appears exactly once. It exports the functions the server calls (<a href="internals.html#abi">ABI</a>).</li>
+  <li>Commands are registered in <code>on_enable</code>.</li>
+</ol>
+
+<h2 id="develop">Edit, reload, repeat</h2>
+<p>After changing the code, run <code>/reload</code> in game (or in the console). The server compiles in the background while players keep playing, then disables every plugin, loads the new builds and enables them. Operators get a summary in chat; compile errors go to the console.</p>
+<pre><code>[Plugins] compiling my-plugin...
+[Plugins] MyPlugin v1.0.0 enabled</code></pre>
+<p>Plugin state lives in memory only: a reload starts each plugin from <code>Default::default()</code> again. Save what must survive yourself (see <a href="limits.html#no-filesystem">limits</a>).</p>
+
+<h2 id="ship">Shipping a compiled plugin</h2>
+<p>Servers without Rust can load a prebuilt plugin. Build it once:</p>
+<pre><code class="language-sh">cargo build --release --target wasm32-unknown-unknown
+# output: target/wasm32-unknown-unknown/release/my_plugin.wasm</code></pre>
+<p>Then use either format:</p>
+<ul>
+  <li><code>plugins/MyPlugin/plugin.yml</code> + <code>plugins/MyPlugin/plugin.wasm</code> (keeps name and version), or</li>
+  <li>a loose <code>plugins/MyPlugin.wasm</code> (name from the file, version <code>?</code>).</li>
+</ul>
+<p>If a folder has both <code>Cargo.toml</code> and <code>plugin.wasm</code>, the source wins and is compiled.</p>
+
+<h2 id="testing">Unit tests</h2>
+<p>Outside WebAssembly, every request goes nowhere and returns <code>null</code>, so plugin logic can be tested with plain <code>cargo test</code>: <code>online_players()</code> returns an empty list and <code>schedule()</code> returns <code>0</code>.</p>

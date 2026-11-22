@@ -1,0 +1,88 @@
+<!-- title: Forms -->
+<p class="lead">Native Bedrock windows: a list of buttons, a yes/no dialog, or a set of input fields. The answer comes back in <code>on_form</code>.</p>
+
+<h2 id="send">Sending a form</h2>
+<div class="sig">fn send_form(&amp;self, id: &amp;str, form: &amp;Form)   // on Player</div>
+<p><code>id</code> is yours: it comes back in <a href="events.html#on_form"><code>on_form</code></a> so you know which form was answered. Use a different id per form (<code>"shop"</code>, <code>"confirm-reset"</code>…).</p>
+
+<h2 id="simple">Simple form: buttons</h2>
+<pre><code class="language-rust">let form = Form::simple("Warps", "Where do you want to go?")
+    .button("Spawn")
+    .button_image("Arena", "textures/items/diamond_sword")
+    .button_image("Website", "https://example.com/icon.png");
+player.send_form("warps", &amp;form);</code></pre>
+<table>
+  <tr><th>Method</th><th>Meaning</th></tr>
+  <tr><td><code>Form::simple(title, content)</code></td><td>title and a text above the buttons</td></tr>
+  <tr><td><code>.button(text)</code></td><td>a button</td></tr>
+  <tr><td><code>.button_image(text, image)</code></td><td>a button with an icon: a resource-pack texture path, or an <code>http(s)</code> URL</td></tr>
+</table>
+<p>Answer: <code>FormResponse::Button(index)</code>, counting from 0 in the order the buttons were added.</p>
+
+<h2 id="modal">Modal form: yes / no</h2>
+<pre><code class="language-rust">player.send_form("confirm-reset", &amp;Form::modal(
+    "Reset island",
+    "This deletes everything on your island. Are you sure?",
+    "§cYes, reset",
+    "Cancel",
+));</code></pre>
+<p>Answer: <code>FormResponse::Modal(true)</code> for the first button, <code>Modal(false)</code> for the second.</p>
+
+<h2 id="custom">Custom form: fields</h2>
+<pre><code class="language-rust">let form = Form::custom("Profile")
+    .label("§7Tell us about yourself")                     // 0: label   -&gt; null
+    .input("Nickname", "your nickname", "")                // 1: input   -&gt; "text"
+    .toggle("Private profile", false)                      // 2: toggle  -&gt; true/false
+    .slider("Age", 10.0, 99.0, 1.0, 18.0)                  // 3: slider  -&gt; number
+    .dropdown("Favourite colour", &amp;["Blue", "Green"], 0); // 4: dropdown -&gt; index
+player.send_form("profile", &amp;form);</code></pre>
+<table>
+  <tr><th>Field</th><th>Arguments</th><th>Value in the answer</th></tr>
+  <tr><td><code>.label(text)</code></td><td>text only</td><td><code>null</code></td></tr>
+  <tr><td><code>.input(text, placeholder, default)</code></td><td>a text box</td><td>string</td></tr>
+  <tr><td><code>.toggle(text, default)</code></td><td>a switch</td><td>bool</td></tr>
+  <tr><td><code>.slider(text, min, max, step, default)</code></td><td>a slider</td><td>number</td></tr>
+  <tr><td><code>.dropdown(text, options, default)</code></td><td>a list; <code>default</code> is an index</td><td>index (number)</td></tr>
+</table>
+<p>Answer: <code>FormResponse::Custom(values)</code>, <strong>one value per field, in order</strong> — labels included (as <code>null</code>).</p>
+
+<h2 id="responses">Handling the answer</h2>
+<pre><code class="language-rust">pub enum FormResponse {
+    Closed,             // closed without answering (or an invalid answer)
+    Button(u32),        // simple form
+    Modal(bool),        // modal form
+    Custom(Vec&lt;Value&gt;), // custom form
+}</code></pre>
+<pre><code class="language-rust">fn on_form(&amp;mut self, player: &amp;Player, form: &amp;str, response: FormResponse) {
+    match (form, response) {
+        ("warps", FormResponse::Button(0)) =&gt; player.teleport(0.5, 65.0, 0.5),
+        ("confirm-reset", FormResponse::Modal(true)) =&gt; self.reset_island(player),
+        ("profile", FormResponse::Custom(v)) =&gt; {
+            let nick = v[1].as_str().unwrap_or_default();
+            let private = v[2].as_bool().unwrap_or(false);
+            let age = v[3].as_f64().unwrap_or(18.0) as u32;
+            let colour = v[4].as_u64().unwrap_or(0);
+            // ...
+        }
+        (_, FormResponse::Closed) =&gt; {}
+        _ =&gt; {}
+    }
+}</code></pre>
+
+<h2 id="validation">What the server checks</h2>
+<p>The answer comes from the player's client, so the server checks it against the form it sent before giving it to you:</p>
+<ul>
+  <li>a button index that does not exist → <code>Closed</code>;</li>
+  <li>a modal answer that is not a boolean → <code>Closed</code>;</li>
+  <li>a custom answer with fewer values than fields → <code>Closed</code>; extra values at the end are cut off;</li>
+  <li>an answer to a form that was never sent, or already answered → ignored (each form is answered once).</li>
+</ul>
+<div class="warn"><strong>Still validate the values</strong><p>The server checks the <em>shape</em> of the answer, not its contents. An input can hold any text and a slider value is a number a modified client chose. Check ranges and lengths before using them.</p></div>
+
+<h2 id="limits">Limits</h2>
+<ul>
+  <li>A form's JSON can be at most 256 KB; bigger forms are not sent.</li>
+  <li>At most 16 forms can wait for an answer per player; more are not sent. The client shows one at a time.</li>
+  <li>Forms still open when the plugin is disabled are forgotten: their answers are ignored.</li>
+  <li>The answer goes back to the plugin that sent the form, even if another plugin opened a form later.</li>
+</ul>

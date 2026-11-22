@@ -1,0 +1,144 @@
+<!-- title: Events -->
+<p class="lead">A plugin reacts to the server through the <code>Plugin</code> trait. Every method has an empty default, so implement only the ones you need.</p>
+
+<pre><code class="language-rust">pub trait Plugin {
+    fn on_enable(&amp;mut self) {}
+    fn on_disable(&amp;mut self) {}
+    fn on_join(&amp;mut self, player: &amp;Player) {}
+    fn on_quit(&amp;mut self, player: &amp;Player) {}
+    fn on_command(&amp;mut self, player: &amp;Player, command: &amp;str, args: &amp;[String]) {}
+    fn on_menu_click(&amp;mut self, player: &amp;Player, menu: &amp;str, slot: u32) {}
+    fn on_menu_close(&amp;mut self, player: &amp;Player, menu: &amp;str) {}
+    fn on_form(&amp;mut self, player: &amp;Player, form: &amp;str, response: FormResponse) {}
+    fn on_task(&amp;mut self, task: u32) {}
+    // cancellable: return false to stop the action
+    fn on_chat(&amp;mut self, player: &amp;Player, message: &amp;str) -&gt; bool { true }
+    fn on_block_break(&amp;mut self, player: &amp;Player, block: &amp;Block) -&gt; bool { true }
+    fn on_block_place(&amp;mut self, player: &amp;Player, block: &amp;Block) -&gt; bool { true }
+    fn on_block_interact(&amp;mut self, player: &amp;Player, block: &amp;Block) -&gt; bool { true }
+    fn on_damage(&amp;mut self, player: &amp;Player, amount: f32) -&gt; bool { true }
+    fn on_attack(&amp;mut self, attacker: &amp;Player, target: &amp;Player) -&gt; bool { true }
+}</code></pre>
+
+<h2 id="lifecycle">Lifecycle</h2>
+
+<h3 id="on_enable"><code>on_enable</code></h3>
+<p>The plugin was loaded: at server start, after <code>/reload</code>, or with <code>/plugin enable</code>. Register commands and start repeating tasks here. Right after <code>on_enable</code>, the plugin receives an <code>on_join</code> for <strong>every player already online</strong>, so per-player setup can live in <code>on_join</code> alone.</p>
+
+<h3 id="on_disable"><code>on_disable</code></h3>
+<p>The plugin is being switched off: <code>/reload</code>, <code>/plugin disable</code>, or the server stopping (<code>/stop</code>, Ctrl+C). Requests made here still run (a goodbye message, a final log line). Afterwards the server:</p>
+<ul>
+  <li>closes every menu the plugin opened (no <code>on_menu_close</code> is sent),</li>
+  <li>removes its commands and cancels all its tasks,</li>
+  <li>discards forms still waiting for an answer.</li>
+</ul>
+<p>A plugin that fails inside <code>on_disable</code> is not disabled “again”: the error is only logged.</p>
+
+<h2 id="players">Players</h2>
+
+<h3 id="on_join"><code>on_join(player)</code></h3>
+<p>A player finished logging in and spawned. Also delivered for players already online when the plugin is enabled.</p>
+
+<h3 id="on_quit"><code>on_quit(player)</code></h3>
+<p>A player left. If they had one of the plugin's menus open, <code>on_menu_close</code> comes first. Requests that target this player are ignored from now on — they are no longer online.</p>
+
+<h3 id="on_command"><code>on_command(player, command, args)</code></h3>
+<p>A player ran a command this plugin <a href="functions.html#register_command">registered</a>.</p>
+<ul>
+  <li><code>command</code> is always lowercase, without the <code>/</code>.</li>
+  <li><code>args</code> are the words after the command, split on whitespace. Quotes have no special meaning: <code>/say "a b"</code> gives <code>["\"a", "b\""]</code>. Join them back with <code>args.join(" ")</code> for free text.</li>
+  <li>Plugin commands can be used by <strong>every player</strong>, not only operators. Check permissions yourself if you need them.</li>
+  <li>The console cannot run plugin commands; it gets “plugin commands can only be used by players”.</li>
+  <li>A built-in command always wins over a plugin command with the same name.</li>
+</ul>
+
+<h2 id="ui">Menus, forms and tasks</h2>
+
+<h3 id="on_menu_click"><code>on_menu_click(player, menu, slot)</code></h3>
+<p>The player clicked slot <code>slot</code> (0–26) of a menu opened by this plugin. <code>menu</code> is the id given to <code>Menu::new</code>. The click is always refused on the client — nothing is taken or placed — and the window stays open. See <a href="items-menus.html#menus">menus</a>.</p>
+
+<h3 id="on_menu_close"><code>on_menu_close(player, menu)</code></h3>
+<p>A menu of this plugin closed: the player closed it, the plugin called <code>close_menu</code>, another menu replaced it, or the player died, changed world or left.</p>
+
+<h3 id="on_form"><code>on_form(player, form, response)</code></h3>
+<p>The player answered or closed a form this plugin sent with <code>send_form</code>. <code>form</code> is the id passed to <code>send_form</code>. See <a href="forms.html#responses">form responses</a>.</p>
+
+<h3 id="on_task"><code>on_task(task)</code></h3>
+<p>A task from <code>schedule</code> or <code>schedule_repeating</code> is due. <code>task</code> is the id those functions returned. See <a href="tasks.html">tasks</a>.</p>
+
+<h2 id="cancellable">Cancellable events</h2>
+<p>These methods return <code>bool</code>: <code>true</code> lets the action happen, <code>false</code> cancels it.</p>
+<ul>
+  <li><strong>Every enabled plugin sees the event</strong>, in load order, even after one of them has already cancelled it. That way a logging plugin still sees everything.</li>
+  <li>If <strong>any</strong> plugin returns <code>false</code>, the action does not happen.</li>
+  <li>Requests a plugin makes while handling the event still run, cancelled or not (for example a “you can't build here” message).</li>
+  <li>Actions caused <em>by a plugin request</em> (a teleport, a console command run by a plugin…) do not ask the plugins again: they are allowed automatically. This prevents loops.</li>
+</ul>
+
+<h3 id="on_chat"><code>on_chat(player, message)</code> <span class="badge cancel">cancellable</span></h3>
+<p>A player sent a chat message. Control characters are already stripped, the text is at most 512 characters and never blank. Cancelled: nobody sees it and it is not printed to the console. Commands (<code>/…</code>) do not go through <code>on_chat</code>.</p>
+
+<h3 id="on_block_break"><code>on_block_break(player, block)</code> <span class="badge cancel">cancellable</span></h3>
+<p>A block is about to be removed. <code>block.name</code> is the block that is there now. Fired for:</p>
+<ul>
+  <li>a player breaking a block;</li>
+  <li>blocks that pop off because their support went away (torches on the wall, plants on top, hanging vines below…) — once per block, with the player who caused it;</li>
+  <li>finishing brushing suspicious sand or gravel;</li>
+  <li>a dispenser picking up a liquid with a bucket (with no player — see below).</li>
+</ul>
+<p>Cancelled: the block stays, and the player's client is corrected.</p>
+
+<h3 id="on_block_place"><code>on_block_place(player, block)</code> <span class="badge cancel">cancellable</span></h3>
+<p>A block is about to be placed. <code>block.name</code> is the <strong>new</strong> block (with its final orientation already decided); the coordinates are where it goes. Also fired, with no player, when a dispenser places water, lava, fire, TNT or a mob from a spawn egg. Cancelled: nothing is placed and, in survival, the item goes back to the player's hand.</p>
+
+<h3 id="on_block_interact"><code>on_block_interact(player, block)</code> <span class="badge cancel">cancellable</span></h3>
+<p>A player uses (right-clicks) a block with their hand or an item. <code>block</code> is the block that was clicked. It fires <strong>before</strong> the server decides what the use does, so it covers everything a use can do: opening a chest or furnace, opening doors and gates, flipping levers, sleeping in a bed, lighting candles, eating cake, brushing, tying a lead to a fence, placing a boat — and also placing a block against the clicked one.</p>
+<p>Cancelled: nothing happens at all (no container opens, no block is placed, and <code>on_block_place</code> is not fired). Note blocks and jukeboxes are the only uses that skip this event.</p>
+<p>Also fired with no player when a dispenser uses bone meal or a dropper pushes an item into a container.</p>
+<div class="tip"><p>Because a placement starts with an interaction, a protection plugin that cancels <code>on_block_interact</code> inside its area already blocks building there. Keep <code>on_block_place</code> too, for dispensers.</p></div>
+
+<h3 id="on_damage"><code>on_damage(player, amount)</code> <span class="badge cancel">cancellable</span></h3>
+<p>A player is about to take damage from any cause (fall, fire, void, mob, player…). <code>amount</code> is the <strong>raw</strong> damage, before armour and effects. Not fired while the player is dead or still in the hurt cooldown that follows a hit. Cancelled: no damage, no knockback.</p>
+
+<h3 id="on_attack"><code>on_attack(attacker, target)</code> <span class="badge cancel">cancellable</span></h3>
+<p>A player hits another player: a melee hit (within 6 blocks, same world) or a spear thrust. Only fired when the hit is possible at all: <code>pvp=on</code>, neither player is dead, both are in the same world, and the target is not in creative or spectator. Cancelled: the hit does nothing. If it goes through, <code>on_damage</code> follows for the target.</p>
+<p>Arrows, tridents and other projectiles do not fire <code>on_attack</code>; the target still gets <code>on_damage</code>, so cancel there to protect a player from everything.</p>
+
+<h2 id="block">The <code>Block</code> type</h2>
+<pre><code class="language-rust">pub struct Block {
+    pub name: String,   // "minecraft:stone"
+    pub world: String,  // world folder name, e.g. "world"
+    pub x: i32,
+    pub y: i32,
+    pub z: i32,
+}</code></pre>
+
+<h2 id="no-player">Block events with no player</h2>
+<p>When no player caused the action, block events arrive with an <strong>empty</strong> <code>player.name</code>. Today that happens with dispensers and droppers acting on the block in front of them:</p>
+<table>
+  <tr><th>Dispenser / dropper action</th><th>Event</th></tr>
+  <tr><td>water bucket, lava bucket, TNT, flint and steel, spawn egg</td><td><code>on_block_place</code></td></tr>
+  <tr><td>empty bucket picking up a liquid</td><td><code>on_block_break</code></td></tr>
+  <tr><td>bone meal; dropper putting an item into a container</td><td><code>on_block_interact</code></td></tr>
+</table>
+<div class="tip"><p><strong>Area protection:</strong> deny these too when the block is inside the protected area, otherwise a dispenser outside can pour lava inside.</p></div>
+<pre><code class="language-rust">fn on_block_place(&amp;mut self, player: &amp;Player, block: &amp;Block) -&gt; bool {
+    if !self.in_spawn(block) {
+        return true;
+    }
+    if player.name.is_empty() {
+        return false; // machines never build at spawn
+    }
+    if !self.builders.contains(&amp;player.name) {
+        player.send_actionbar("§cYou can't build at spawn");
+        return false;
+    }
+    true
+}</code></pre>
+
+<h2 id="order">Order and chaining</h2>
+<ul>
+  <li>Events are delivered one at a time, never in parallel. A plugin never sees two events at once.</li>
+  <li>A request can cause new events (opening a menu over another one closes the first → <code>on_menu_close</code>). Those are queued and delivered right after the current one, up to 64 events in a chain; the rest are dropped with a warning.</li>
+  <li>Non-cancellable events (join, quit, command…) go to plugins in load order: alphabetical by folder name.</li>
+</ul>

@@ -1,0 +1,88 @@
+<!-- title: Formulários -->
+<p class="lead">Janelas nativas do Bedrock: uma lista de botões, um sim/não ou um conjunto de campos. A resposta volta no <code>on_form</code>.</p>
+
+<h2 id="send">Mandando um formulário</h2>
+<div class="sig">fn send_form(&amp;self, id: &amp;str, form: &amp;Form)   // no Player</div>
+<p>O <code>id</code> é seu: ele volta no <a href="events.html#on_form"><code>on_form</code></a> para você saber qual formulário foi respondido. Use um id diferente para cada formulário (<code>"loja"</code>, <code>"confirmar-reset"</code>…).</p>
+
+<h2 id="simple">Formulário simples: botões</h2>
+<pre><code class="language-rust">let form = Form::simple("Warps", "Para onde você quer ir?")
+    .button("Spawn")
+    .button_image("Arena", "textures/items/diamond_sword")
+    .button_image("Site", "https://example.com/icone.png");
+player.send_form("warps", &amp;form);</code></pre>
+<table>
+  <tr><th>Método</th><th>Significado</th></tr>
+  <tr><td><code>Form::simple(título, conteúdo)</code></td><td>título e um texto acima dos botões</td></tr>
+  <tr><td><code>.button(texto)</code></td><td>um botão</td></tr>
+  <tr><td><code>.button_image(texto, imagem)</code></td><td>um botão com ícone: um caminho de textura do pacote, ou uma URL <code>http(s)</code></td></tr>
+</table>
+<p>Resposta: <code>FormResponse::Button(índice)</code>, contando de 0 na ordem em que os botões foram adicionados.</p>
+
+<h2 id="modal">Formulário modal: sim / não</h2>
+<pre><code class="language-rust">player.send_form("confirmar-reset", &amp;Form::modal(
+    "Resetar ilha",
+    "Isso apaga tudo na sua ilha. Tem certeza?",
+    "§cSim, resetar",
+    "Cancelar",
+));</code></pre>
+<p>Resposta: <code>FormResponse::Modal(true)</code> para o primeiro botão, <code>Modal(false)</code> para o segundo.</p>
+
+<h2 id="custom">Formulário personalizado: campos</h2>
+<pre><code class="language-rust">let form = Form::custom("Perfil")
+    .label("§7Conte um pouco sobre você")              // 0: label    -&gt; null
+    .input("Apelido", "seu apelido", "")                // 1: input    -&gt; "texto"
+    .toggle("Perfil privado", false)                    // 2: toggle   -&gt; true/false
+    .slider("Idade", 10.0, 99.0, 1.0, 18.0)             // 3: slider   -&gt; número
+    .dropdown("Cor favorita", &amp;["Azul", "Verde"], 0);  // 4: dropdown -&gt; índice
+player.send_form("perfil", &amp;form);</code></pre>
+<table>
+  <tr><th>Campo</th><th>Argumentos</th><th>Valor na resposta</th></tr>
+  <tr><td><code>.label(texto)</code></td><td>só texto</td><td><code>null</code></td></tr>
+  <tr><td><code>.input(texto, placeholder, padrão)</code></td><td>uma caixa de texto</td><td>string</td></tr>
+  <tr><td><code>.toggle(texto, padrão)</code></td><td>um interruptor</td><td>bool</td></tr>
+  <tr><td><code>.slider(texto, mín, máx, passo, padrão)</code></td><td>um controle deslizante</td><td>número</td></tr>
+  <tr><td><code>.dropdown(texto, opções, padrão)</code></td><td>uma lista; <code>padrão</code> é um índice</td><td>índice (número)</td></tr>
+</table>
+<p>Resposta: <code>FormResponse::Custom(valores)</code>, <strong>um valor por campo, na ordem</strong> — labels incluídos (como <code>null</code>).</p>
+
+<h2 id="responses">Tratando a resposta</h2>
+<pre><code class="language-rust">pub enum FormResponse {
+    Closed,             // fechado sem responder (ou resposta inválida)
+    Button(u32),        // formulário simples
+    Modal(bool),        // formulário modal
+    Custom(Vec&lt;Value&gt;), // formulário personalizado
+}</code></pre>
+<pre><code class="language-rust">fn on_form(&amp;mut self, player: &amp;Player, form: &amp;str, response: FormResponse) {
+    match (form, response) {
+        ("warps", FormResponse::Button(0)) =&gt; player.teleport(0.5, 65.0, 0.5),
+        ("confirmar-reset", FormResponse::Modal(true)) =&gt; self.resetar_ilha(player),
+        ("perfil", FormResponse::Custom(v)) =&gt; {
+            let apelido = v[1].as_str().unwrap_or_default();
+            let privado = v[2].as_bool().unwrap_or(false);
+            let idade = v[3].as_f64().unwrap_or(18.0) as u32;
+            let cor = v[4].as_u64().unwrap_or(0);
+            // ...
+        }
+        (_, FormResponse::Closed) =&gt; {}
+        _ =&gt; {}
+    }
+}</code></pre>
+
+<h2 id="validation">O que o servidor confere</h2>
+<p>A resposta vem do cliente do jogador, então o servidor confere com o formulário que mandou antes de entregar para você:</p>
+<ul>
+  <li>um índice de botão que não existe → <code>Closed</code>;</li>
+  <li>uma resposta de modal que não é booleana → <code>Closed</code>;</li>
+  <li>uma resposta personalizada com menos valores que campos → <code>Closed</code>; valores a mais no fim são cortados;</li>
+  <li>uma resposta a um formulário que nunca foi mandado, ou já respondido → ignorada (cada formulário é respondido uma vez).</li>
+</ul>
+<div class="warn"><strong>Ainda valide os valores</strong><p>O servidor confere o <em>formato</em> da resposta, não o conteúdo. Uma caixa de texto pode ter qualquer texto, e o valor de um slider é um número escolhido por um cliente modificado. Confira faixas e tamanhos antes de usar.</p></div>
+
+<h2 id="limits">Limites</h2>
+<ul>
+  <li>O JSON de um formulário pode ter no máximo 256 KB; formulários maiores não são enviados.</li>
+  <li>No máximo 16 formulários esperando resposta por jogador; os seguintes não são enviados. O cliente mostra um de cada vez.</li>
+  <li>Formulários ainda abertos quando o plugin é desligado são esquecidos: as respostas são ignoradas.</li>
+  <li>A resposta volta para o plugin que mandou o formulário, mesmo que outro plugin tenha aberto um formulário depois.</li>
+</ul>

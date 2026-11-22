@@ -1,0 +1,44 @@
+<!-- title: Limits and sandbox -->
+<p class="lead">Every limit the server puts on plugins, and what happens when one is reached.</p>
+
+<h2 id="table">All limits</h2>
+<table>
+  <tr><th>Limit</th><th>Value</th><th>When exceeded</th></tr>
+  <tr><td>Instructions per event (fuel)</td><td>200,000,000</td><td>the plugin is disabled (“took too long (endless loop?)”)</td></tr>
+  <tr><td>Memory per plugin</td><td>128 MB</td><td>allocation fails → the plugin traps and is disabled</td></tr>
+  <tr><td>Events in one chain</td><td>64</td><td>the rest of the chain is dropped, with a warning</td></tr>
+  <tr><td>Requests per event</td><td>10,000</td><td>extra requests are dropped</td></tr>
+  <tr><td>Request size</td><td>4 MB</td><td>the request is cut and ignored as invalid</td></tr>
+  <tr><td>Pending tasks per plugin</td><td>1,000</td><td><code>schedule</code> returns 0</td></tr>
+  <tr><td>Task delay / period</td><td>1 tick – 24 h</td><td>clamped</td></tr>
+  <tr><td>Pending forms per player</td><td>16</td><td>the form is not sent</td></tr>
+  <tr><td>Form JSON</td><td>256 KB</td><td>the form is not sent</td></tr>
+  <tr><td>Command name</td><td>1–32 chars, <code>a-z 0-9 _ -</code></td><td>not registered</td></tr>
+  <tr><td>Menu</td><td>27 slots, title 64 chars</td><td>other slots ignored, title cut</td></tr>
+  <tr><td>Item name / lore</td><td>256 chars, 32 lore lines</td><td>cut</td></tr>
+  <tr><td>Item count</td><td>1–64</td><td>clamped</td></tr>
+  <tr><td>Scoreboard</td><td>15 lines, 64 chars each and title</td><td>cut</td></tr>
+  <tr><td>Bossbar title</td><td>128 chars</td><td>cut</td></tr>
+  <tr><td>Teleport coordinates</td><td>finite, |v| &lt; 30,000,000</td><td>ignored</td></tr>
+</table>
+
+<h2 id="fuel">About the instruction budget</h2>
+<p>200 million WebAssembly instructions is a lot — far more than any normal event handler needs — but it is per event, and it is refilled for each one. A handler that loops forever is stopped instead of freezing the server. Heavy work (scanning thousands of blocks, big calculations) should be split across ticks with <a href="tasks.html">tasks</a>.</p>
+<p>Plugins run in an interpreter, on the server's main thread. They are fast enough for game logic, but every millisecond a plugin spends is a millisecond the tick waits for. Keep handlers short.</p>
+
+<h2 id="no-filesystem">What plugins cannot do</h2>
+<ul>
+  <li><strong>No files, network, clock or threads.</strong> The module only has the <code>ceres</code> imports. Standard library calls that need the operating system (<code>std::fs</code>, <code>std::net</code>, <code>std::time::SystemTime::now</code>, <code>std::thread::spawn</code>) fail or panic on <code>wasm32-unknown-unknown</code>. Count time in ticks with tasks instead.</li>
+  <li><strong>No randomness from the OS.</strong> Crates that read OS entropy (such as <code>getrandom</code>) will not work. Use a small seeded PRNG and mix in something that changes, such as tick counts.</li>
+  <li><strong>No state across reloads.</strong> A reload or restart starts the plugin from <code>Default::default()</code>. Until a storage API exists, keep anything that must last outside the plugin.</li>
+  <li><strong>No access to other plugins</strong>, nor to the server's memory.</li>
+</ul>
+
+<h2 id="safety">Safety guarantees for server owners</h2>
+<ul>
+  <li>A broken plugin cannot crash the server or corrupt worlds; at worst it is disabled.</li>
+  <li>Every value from a plugin is validated (item ids, coordinates, lengths, slots, form shapes).</li>
+  <li>Menu items can never be taken out, so a buggy menu cannot duplicate items.</li>
+  <li>Built-in commands cannot be overridden.</li>
+</ul>
+<div class="warn"><strong>The one sharp edge</strong><p><code>run_console_command</code> runs anything the console can. Install plugins you trust, the same way you would on any server.</p></div>

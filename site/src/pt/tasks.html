@@ -1,0 +1,80 @@
+<!-- title: Tarefas -->
+<p class="lead">Rode código mais tarde, ou a cada N ticks. O servidor roda 20 ticks por segundo, então <strong>20 ticks = 1 segundo</strong>.</p>
+
+<h2 id="functions">Funções</h2>
+<div class="sig">fn schedule(delay_ticks: u32) -&gt; u32
+fn schedule_repeating(delay_ticks: u32, period_ticks: u32) -&gt; u32
+fn cancel_task(task: u32)</div>
+<table>
+  <tr><th>Função</th><th>Significado</th></tr>
+  <tr><td><code>schedule(atraso)</code></td><td>chama <code>on_task(id)</code> uma vez, daqui a <code>atraso</code> ticks</td></tr>
+  <tr><td><code>schedule_repeating(atraso, período)</code></td><td>chama <code>on_task(id)</code> depois de <code>atraso</code> ticks, e então a cada <code>período</code> ticks</td></tr>
+  <tr><td><code>cancel_task(id)</code></td><td>para uma tarefa; ids desconhecidos são ignorados</td></tr>
+</table>
+<p>As duas funções de agendar devolvem o id da tarefa na hora. Guarde ele para reconhecer a tarefa no <code>on_task</code> e para cancelar.</p>
+
+<h2 id="example">Exemplo: um placar que atualiza a cada segundo</h2>
+<pre><code class="language-rust">#[derive(Default)]
+struct Placar {
+    tarefa: u32,
+    tempo: u32,
+}
+
+impl Plugin for Placar {
+    fn on_enable(&amp;mut self) {
+        self.tarefa = schedule_repeating(20, 20);
+    }
+
+    fn on_task(&amp;mut self, task: u32) {
+        if task != self.tarefa {
+            return;
+        }
+        self.tempo += 1;
+        let jogadores = online_players();
+        let online = format!("§fOnline: §a{}", jogadores.len());
+        let tempo = format!("§fLigado há: §e{}s", self.tempo);
+        for p in &amp;jogadores {
+            p.set_scoreboard("§l§6CeresMC", &amp;[&amp;online, &amp;tempo]);
+        }
+    }
+}</code></pre>
+
+<h2 id="rules">Regras</h2>
+<ul>
+  <li>O atraso mínimo é 1 tick: <code>schedule(0)</code> roda no próximo tick, nunca durante o evento atual.</li>
+  <li>Atraso e período vão até no máximo 24 horas (1.728.000 ticks). Um período 0 conta como 1.</li>
+  <li>Um plugin pode ter até 1.000 tarefas pendentes. Passando disso, <code>schedule</code> devolve <code>0</code> e nada é agendado.</li>
+  <li>Os ids começam em 1 e são por plugin. Depois de um <code>/reload</code> voltam a começar do 1.</li>
+  <li>As tarefas são conferidas uma vez por tick. Uma tarefa repetida nunca roda duas vezes no mesmo tick, mesmo que o servidor atrase: a próxima execução conta a partir do tick em que ela realmente rodou.</li>
+  <li>Quando o plugin é desligado (ou falha), todas as tarefas dele são canceladas.</li>
+  <li>Cada <code>on_task</code> é um evento como outro qualquer: recebe o mesmo <a href="limits.html">limite de instruções</a>.</li>
+</ul>
+
+<h2 id="per-player">Temporizadores por jogador</h2>
+<p>Existe uma lista de tarefas por plugin, não por jogador. Para temporizadores por jogador, guarde um mapa de id da tarefa para nome do jogador:</p>
+<pre><code class="language-rust">use std::collections::HashMap;
+
+#[derive(Default)]
+struct Teleportes {
+    pendentes: HashMap&lt;u32, String&gt;, // id da tarefa -&gt; jogador
+}
+
+impl Plugin for Teleportes {
+    fn on_enable(&amp;mut self) {
+        register_command("spawn", "Teleporta você para o spawn em 3 segundos");
+    }
+
+    fn on_command(&amp;mut self, player: &amp;Player, command: &amp;str, _args: &amp;[String]) {
+        if command == "spawn" {
+            player.send_actionbar("§eTeleportando em 3 segundos…");
+            let id = schedule(60);
+            self.pendentes.insert(id, player.name.clone());
+        }
+    }
+
+    fn on_task(&amp;mut self, task: u32) {
+        if let Some(nome) = self.pendentes.remove(&amp;task) {
+            Player::new(nome).teleport(0.5, 65.0, 0.5); // ignorado se ele saiu
+        }
+    }
+}</code></pre>

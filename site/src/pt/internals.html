@@ -1,0 +1,136 @@
+<!-- title: Como funciona -->
+<p class="lead">O que acontece entre o servidor e um plugin. Você não precisa desta página para escrever plugins em Rust, mas ela explica as regras das outras páginas — e é tudo o que você precisa para escrever um plugin em outra linguagem.</p>
+
+<h2 id="overview">Visão geral</h2>
+<div class="diagram">
+<svg viewBox="0 0 720 250" role="img" aria-label="O servidor manda o JSON do evento para o plugin por ceres_event; o plugin manda o JSON do pedido de volta pela função ceres.call">
+  <rect class="box" x="10" y="20" width="250" height="210" rx="10"/>
+  <text x="135" y="46" text-anchor="middle" font-weight="700">Servidor Occator</text>
+  <rect class="boxa" x="30" y="66" width="210" height="42" rx="8"/>
+  <text x="135" y="92" text-anchor="middle">fila de eventos</text>
+  <rect class="boxa" x="30" y="124" width="210" height="42" rx="8"/>
+  <text x="135" y="150" text-anchor="middle">host: ceres.call / take_answer</text>
+  <rect class="boxa" x="30" y="182" width="210" height="36" rx="8"/>
+  <text x="135" y="205" text-anchor="middle">executa pedidos após o evento</text>
+
+  <rect class="box" x="460" y="20" width="250" height="210" rx="10"/>
+  <text x="585" y="46" text-anchor="middle" font-weight="700">Plugin (.wasm, wasmi)</text>
+  <rect class="boxa" x="480" y="66" width="210" height="42" rx="8"/>
+  <text x="585" y="92" text-anchor="middle">ceres_alloc + ceres_event</text>
+  <rect class="boxa" x="480" y="124" width="210" height="42" rx="8"/>
+  <text x="585" y="150" text-anchor="middle">dispatch → impl Plugin</text>
+  <rect class="boxa" x="480" y="182" width="210" height="36" rx="8"/>
+  <text x="585" y="205" text-anchor="middle">player.send_message(…) → call()</text>
+
+  <path class="line" d="M240 87 H480" marker-end="url(#arr)"/>
+  <text class="soft" x="360" y="80" text-anchor="middle">JSON do evento</text>
+  <path class="line" d="M480 200 C400 200 330 160 240 145" marker-end="url(#arr)"/>
+  <text class="soft" x="360" y="190" text-anchor="middle">JSON do pedido</text>
+  <defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="currentColor" class="soft"/></marker></defs>
+</svg>
+</div>
+<ol>
+  <li>Algo acontece no jogo. O servidor monta um <strong>evento</strong> em JSON e põe na fila do plugin.</li>
+  <li>O servidor pede memória ao plugin (<code>ceres_alloc</code>), escreve o JSON lá e chama <code>ceres_event</code>.</li>
+  <li>O <code>dispatch</code> do plugin lê o JSON e chama o método certo de <code>Plugin</code>.</li>
+  <li>Cada chamada da API dentro do plugin vira um <strong>pedido</strong>: JSON passado para a função do servidor <code>ceres.call</code>.</li>
+  <li>Quando <code>ceres_event</code> retorna, o servidor executa os pedidos da fila, na ordem.</li>
+</ol>
+<p>Cada plugin roda na própria instância do <a href="https://github.com/wasmi-labs/wasmi">wasmi</a>, com memória própria. Os plugins não veem uns aos outros, nem a memória do servidor, arquivos ou a rede.</p>
+
+<h2 id="abi">A ABI WebAssembly</h2>
+<p>Um plugin é um módulo WebAssembly (compilado para <code>wasm32-unknown-unknown</code>) com esta interface:</p>
+<h3 id="exports">Exports (plugin → servidor)</h3>
+<table>
+  <tr><th>Export</th><th>Assinatura</th><th>Para quê</th></tr>
+  <tr><td><code>memory</code></td><td>memória</td><td>a memória linear do plugin</td></tr>
+  <tr><td><code>ceres_alloc</code></td><td><code>(len: i32) -&gt; i32</code></td><td>devolve um ponteiro para <code>len</code> bytes livres para o próximo evento</td></tr>
+  <tr><td><code>ceres_event</code></td><td><code>(ptr: i32, len: i32)</code></td><td>trata o evento JSON UTF-8 em <code>ptr</code>; passa a ser dono dessa memória</td></tr>
+</table>
+<h3 id="imports">Imports (servidor → plugin), módulo <code>"ceres"</code></h3>
+<table>
+  <tr><th>Import</th><th>Assinatura</th><th>Para quê</th></tr>
+  <tr><td><code>call</code></td><td><code>(ptr: i32, len: i32) -&gt; i32</code></td><td>manda o pedido JSON em <code>ptr</code>; devolve o tamanho da resposta JSON</td></tr>
+  <tr><td><code>take_answer</code></td><td><code>(ptr: i32)</code></td><td>copia essa resposta para <code>ptr</code> (que precisa ter espaço)</td></tr>
+</table>
+<p>A macro <code>ceres_plugin::plugin!</code> escreve os dois exports para você, e <code>ceres_plugin::call</code> embrulha os dois imports. Um módulo sem <code>memory</code>, <code>ceres_alloc</code> ou <code>ceres_event</code> não carrega e mostra uma mensagem como “no ceres_alloc: is ceres_plugin::plugin!(...) missing?”.</p>
+<p>Pedidos maiores que 4 MB são cortados em 4 MB (e viram JSON inválido).</p>
+
+<h2 id="events-json">JSON dos eventos</h2>
+<p>Todo evento tem um campo <code>"event"</code>. Os outros dependem do tipo:</p>
+<table>
+  <tr><th><code>event</code></th><th>Campos</th><th>Método</th></tr>
+  <tr><td><code>enable</code> / <code>disable</code></td><td>—</td><td><code>on_enable</code> / <code>on_disable</code></td></tr>
+  <tr><td><code>join</code> / <code>quit</code></td><td><code>player</code></td><td><code>on_join</code> / <code>on_quit</code></td></tr>
+  <tr><td><code>command</code></td><td><code>player</code>, <code>command</code>, <code>args</code> (lista de strings)</td><td><code>on_command</code></td></tr>
+  <tr><td><code>menu_click</code></td><td><code>player</code>, <code>menu</code>, <code>slot</code></td><td><code>on_menu_click</code></td></tr>
+  <tr><td><code>menu_close</code></td><td><code>player</code>, <code>menu</code></td><td><code>on_menu_close</code></td></tr>
+  <tr><td><code>form</code></td><td><code>player</code>, <code>form</code>, <code>kind</code> (<code>"form"</code>, <code>"modal"</code>, <code>"custom_form"</code>), <code>response</code> (número, bool, lista ou <code>null</code>)</td><td><code>on_form</code></td></tr>
+  <tr><td><code>task</code></td><td><code>task</code></td><td><code>on_task</code></td></tr>
+  <tr><td><code>chat</code></td><td><code>player</code>, <code>message</code></td><td><code>on_chat</code></td></tr>
+  <tr><td><code>block_break</code> / <code>block_place</code> / <code>block_interact</code></td><td><code>player</code> (pode ser vazio), <code>block</code>, <code>world</code>, <code>x</code>, <code>y</code>, <code>z</code>; <code>source: "dispenser"</code> quando um distribuidor causou</td><td><code>on_block_*</code></td></tr>
+  <tr><td><code>damage</code></td><td><code>player</code>, <code>amount</code></td><td><code>on_damage</code></td></tr>
+  <tr><td><code>attack</code></td><td><code>player</code> (atacante), <code>target</code></td><td><code>on_attack</code></td></tr>
+</table>
+<pre><code class="language-json">{"event":"block_place","player":"Steve","block":"minecraft:oak_stairs","world":"world","x":12,"y":64,"z":-3}</code></pre>
+<p>Campos novos podem aparecer com o tempo; ignore os que você não conhece.</p>
+
+<h2 id="ops">JSON dos pedidos (ops)</h2>
+<p>Todo pedido tem um campo <code>"op"</code>. Quatro são respondidos na hora; o resto entra na fila e responde <code>{"ok": true}</code>.</p>
+<h3 id="immediate">Respondidos na hora</h3>
+<table>
+  <tr><th><code>op</code></th><th>Campos</th><th>Resposta</th></tr>
+  <tr><td><code>players</code></td><td>—</td><td><code>{"players": ["Steve", …]}</code></td></tr>
+  <tr><td><code>register_command</code></td><td><code>name</code>, <code>description</code></td><td><code>{"ok": true}</code> (mesmo se o nome foi recusado)</td></tr>
+  <tr><td><code>schedule</code></td><td><code>delay</code>, <code>period</code> opcional</td><td><code>{"task": id}</code> ou <code>{"error": "too many tasks"}</code></td></tr>
+  <tr><td><code>cancel_task</code></td><td><code>task</code></td><td><code>{"ok": true}</code></td></tr>
+</table>
+<h3 id="queued">Na fila até o evento retornar</h3>
+<table>
+  <tr><th><code>op</code></th><th>Campos</th></tr>
+  <tr><td><code>log</code></td><td><code>text</code></td></tr>
+  <tr><td><code>broadcast</code></td><td><code>text</code></td></tr>
+  <tr><td><code>console_command</code></td><td><code>line</code></td></tr>
+  <tr><td><code>message</code></td><td><code>player</code>, <code>text</code></td></tr>
+  <tr><td><code>title</code></td><td><code>player</code>, <code>title</code>, <code>subtitle</code></td></tr>
+  <tr><td><code>actionbar</code></td><td><code>player</code>, <code>text</code></td></tr>
+  <tr><td><code>teleport</code></td><td><code>player</code>, <code>x</code>, <code>y</code>, <code>z</code>, <code>relative: true</code> opcional</td></tr>
+  <tr><td><code>give</code></td><td><code>player</code>, <code>item</code></td></tr>
+  <tr><td><code>scoreboard</code></td><td><code>player</code>, <code>title</code>, <code>lines</code> — ou <code>clear: true</code></td></tr>
+  <tr><td><code>bossbar</code></td><td><code>player</code>, <code>title</code>, <code>progress</code>, <code>color</code> (0–6) — ou <code>clear: true</code></td></tr>
+  <tr><td><code>menu_open</code></td><td><code>player</code>, <code>id</code>, <code>title</code>, <code>size</code>, <code>items</code> (lista de itens com <code>slot</code>)</td></tr>
+  <tr><td><code>menu_set</code></td><td><code>player</code>, <code>slot</code>, <code>item</code> (ou <code>null</code>)</td></tr>
+  <tr><td><code>menu_close</code></td><td><code>player</code></td></tr>
+  <tr><td><code>form</code></td><td><code>player</code>, <code>id</code>, <code>form</code> (JSON de formulário do Bedrock)</td></tr>
+  <tr><td><code>cancel</code></td><td>— (cancela o evento cancelável atual)</td></tr>
+</table>
+<p>Um item é <code>{"id": "minecraft:diamond", "count": 1, "meta": 0, "name": null, "lore": []}</code>; só o <code>id</code> é obrigatório. Um <code>op</code> desconhecido aparece no console como “unknown request” e é ignorado.</p>
+
+<h2 id="request-timing">Quando os pedidos rodam</h2>
+<p>Os pedidos da fila rodam <strong>depois</strong> que o plugin retorna do evento, na ordem em que foram feitos. Na prática:</p>
+<ul>
+  <li><code>player.teleport(…)</code> seguido de <code>player.send_message(…)</code> chegam nessa ordem, mas nenhum dos dois aconteceu ainda enquanto seu código está rodando.</li>
+  <li>Nada do que você pede muda o estado que você está olhando durante o evento (<code>online_players()</code> continua igual).</li>
+  <li>Um evento cancelável é cancelado se houve <em>qualquer</em> pedido <code>cancel</code> — a ordem não importa.</li>
+  <li>Até 10.000 pedidos por evento são guardados; os seguintes são descartados.</li>
+</ul>
+
+<h2 id="loading">Carregamento e compilação</h2>
+<ol>
+  <li>Ao ligar e no <code>/reload</code>, o servidor lista <code>plugins/</code> em ordem alfabética, pulando entradas ocultas (<code>.build</code>…).</li>
+  <li>Uma pasta com <code>Cargo.toml</code> é compilada com <code>cargo build --release --target wasm32-unknown-unknown</code>, com <code>CARGO_TARGET_DIR=plugins/.build</code>. O <code>.wasm</code> é lido de <code>plugins/.build/wasm32-unknown-unknown/release/&lt;nome_do_crate&gt;.wasm</code> (hífens viram sublinhados). Se falhar, as primeiras 25 linhas úteis do compilador vão para o console.</li>
+  <li>Senão, o <code>plugin.wasm</code> da pasta, ou um <code>Nome.wasm</code> solto, é usado como está.</li>
+  <li>Cada módulo é instanciado e ligado: <code>enable</code>, depois <code>join</code> para cada jogador online.</li>
+  <li>A lista de comandos é reenviada para todos os jogadores.</li>
+</ol>
+<p>O <code>/reload</code> compila numa thread separada. Só quando termina os plugins antigos são desligados e os novos carregados, então o servidor nunca fica sem plugins enquanto compila.</p>
+
+<h2 id="failures">Quando um plugin falha</h2>
+<p>Se <code>ceres_event</code> dá trap (um panic do Rust, acesso fora da memória, fim do combustível ou da memória), o servidor:</p>
+<ol>
+  <li>escreve <code>[Plugins] Nome failed during &lt;evento&gt;: &lt;motivo&gt;</code> e <code>[Plugins] Nome was disabled</code>;</li>
+  <li>descarta os eventos do plugin na fila, cancela as tarefas e remove os comandos;</li>
+  <li>fecha os menus que ele tinha aberto;</li>
+  <li>num evento cancelável, conta o plugin que falhou como “permitir”.</li>
+</ol>
+<p>O plugin continua carregado, mas desligado. Corrija e use <code>/reload</code>, que começa todos os plugins do zero. <code>/plugin enable Nome</code> também liga de novo, mas mantém a mesma instância, com a memória como estava quando falhou.</p>
