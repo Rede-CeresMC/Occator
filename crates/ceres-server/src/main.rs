@@ -1,4 +1,4 @@
-//! CeresMC Server: entry point.
+//! Occator: entry point.
 
 // println!/eprintln! of this crate go through the shared console (colours, log file)
 #[allow(unused_macros)]
@@ -37,7 +37,7 @@ fn main() {
     let cfg = Config::load(&root.join("server.properties"));
 
     println!(
-        "CeresMC Server {} for Minecraft: Bedrock Edition {} (protocol {})",
+        "Occator {} for Minecraft: Bedrock Edition {} (protocol {})",
         env!("CARGO_PKG_VERSION"),
         ceres_protocol::VERSION,
         ceres_protocol::PROTOCOL

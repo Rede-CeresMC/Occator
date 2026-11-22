@@ -1,4 +1,4 @@
-//! API for CeresMC Server plugins.
+//! API for Occator plugins.
 //!
 //! A plugin is a Rust library compiled to WebAssembly (`wasm32-unknown-unknown`). The server runs
 //! it isolated: a bug in a plugin cannot crash the server, and `/reload` loads a new version

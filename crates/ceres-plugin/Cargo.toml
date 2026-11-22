@@ -1,6 +1,6 @@
 [package]
 name = "ceres-plugin"
-description = "CeresMC Server plugin API (plugins are Rust compiled to WebAssembly)"
+description = "Occator plugin API (plugins are Rust compiled to WebAssembly)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

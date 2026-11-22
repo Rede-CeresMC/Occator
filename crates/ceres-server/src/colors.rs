@@ -81,7 +81,7 @@ fn tag_colour(line: &str, error: bool) -> &'static str {
         "[Data" => "\x1b[90m",
         t if t.starts_with("[World") => "\x1b[34m",
         _ if line.starts_with("Done (") => "\x1b[1;92m",
-        _ if line.starts_with("CeresMC Server") => "\x1b[1;96m",
+        _ if line.starts_with("Occator") => "\x1b[1;96m",
         _ if error => "\x1b[33m",
         _ => "",
     }

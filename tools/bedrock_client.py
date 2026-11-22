@@ -1,4 +1,4 @@
-"""Minimal Bedrock client over RakNet, for testing CeresMC Server without the game.
+"""Minimal Bedrock client over RakNet, for testing Occator without the game.
 
     from bedrock_client import Client
     c = Client("Bot1"); c.join()          # login -> chunks -> spawned

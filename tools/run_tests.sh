@@ -17,12 +17,12 @@ rm -rf "$RUN"
 mkdir -p "$RUN"
 # CERES_BUILD=<folder> forces a build folder (e.g. target/work while target/release is locked by a running server)
 if [ -n "${CERES_BUILD:-}" ]; then
-    if [ -f "$CERES_BUILD/ceres.exe" ]; then cp "$CERES_BUILD/ceres.exe" "$RUN/ceres-test.exe"; EXE=./ceres-test.exe
-    else cp "$CERES_BUILD/ceres" "$RUN/ceres-test"; EXE=./ceres-test; fi
-elif [ -f target/debug/ceres.exe ] && { [ ! -f target/release/ceres.exe ] || [ target/debug/ceres.exe -nt target/release/ceres.exe ]; }; then cp target/debug/ceres.exe "$RUN/ceres-test.exe"; EXE=./ceres-test.exe
-elif [ -f target/release/ceres.exe ]; then cp target/release/ceres.exe "$RUN/ceres-test.exe"; EXE=./ceres-test.exe
-elif [ -f target/debug/ceres ] && { [ ! -f target/release/ceres ] || [ target/debug/ceres -nt target/release/ceres ]; }; then cp target/debug/ceres "$RUN/ceres-test"; EXE=./ceres-test
-else cp target/release/ceres "$RUN/ceres-test"; EXE=./ceres-test; fi
+    if [ -f "$CERES_BUILD/occator.exe" ]; then cp "$CERES_BUILD/occator.exe" "$RUN/ceres-test.exe"; EXE=./ceres-test.exe
+    else cp "$CERES_BUILD/occator" "$RUN/ceres-test"; EXE=./ceres-test; fi
+elif [ -f target/debug/occator.exe ] && { [ ! -f target/release/occator.exe ] || [ target/debug/occator.exe -nt target/release/occator.exe ]; }; then cp target/debug/occator.exe "$RUN/ceres-test.exe"; EXE=./ceres-test.exe
+elif [ -f target/release/occator.exe ]; then cp target/release/occator.exe "$RUN/ceres-test.exe"; EXE=./ceres-test.exe
+elif [ -f target/debug/occator ] && { [ ! -f target/release/occator ] || [ target/debug/occator -nt target/release/occator ]; }; then cp target/debug/occator "$RUN/ceres-test"; EXE=./ceres-test
+else cp target/release/occator "$RUN/ceres-test"; EXE=./ceres-test; fi
 cp -r data "$RUN/data"
 # a resource pack (a folder, zipped by the server) big enough to need several chunks
 mkdir -p "$RUN/resource_packs/TestPack/textures"

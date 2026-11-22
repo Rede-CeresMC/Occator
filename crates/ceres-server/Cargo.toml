@@ -1,13 +1,13 @@
 [package]
 name = "ceres-server"
-description = "CeresMC Server: Minecraft Bedrock server"
+description = "Occator: Minecraft Bedrock server"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
 
 [[bin]]
-name = "ceres"
+name = "occator"
 path = "src/main.rs"
 
 [dependencies]

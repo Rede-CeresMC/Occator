@@ -1,8 +1,8 @@
 @echo off
-rem Compila (se o codigo mudou) e inicia o CeresMC Server a partir desta pasta.
+rem Compila (se o codigo mudou) e inicia o Occator a partir desta pasta.
 rem server.properties, ops.txt, data\ e worlds\ ficam aqui.
 cd /d "%~dp0"
-title CeresMC Server
+title Occator
 echo Compilando (leva poucos segundos se nada mudou)...
 cargo build --release
 if errorlevel 1 (
@@ -14,7 +14,7 @@ if errorlevel 1 (
 echo.
 echo Para desligar salvando tudo: digite stop ou aperte Ctrl+C
 echo.
-"target\release\ceres.exe"
+"target\release\occator.exe"
 echo.
 echo Servidor desligado.
 pause

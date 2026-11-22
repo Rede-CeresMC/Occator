@@ -1,8 +1,94 @@
-# CeresMC Server
+# Occator
 
-Servidor de **Minecraft: Bedrock Edition** escrito em **Rust**, da Rede CeresMC.
+**English** · [Português](#português)
 
-> A Minecraft: Bedrock Edition server written in Rust, aiming for vanilla behaviour with a plugin API.
+A **Minecraft: Bedrock Edition** server written in **Rust**, aiming for vanilla behaviour with a plugin API. Made by the CeresMC Network.
+
+**Status:** early development. You can already join the server and walk around the world; gameplay is still being implemented (see the [roadmap](docs/ROADMAP.md)).
+
+| | |
+|---|---|
+| Minecraft version | Bedrock 1.26.60 (protocol 2225) |
+| Transports | RakNet (UDP) and NetherNet (WebRTC), on the same port |
+| Worlds | Vanilla LevelDB, several worlds loaded at once |
+| License | [GPL-3.0](LICENSE) |
+
+## About the name
+
+**Occator** (pronounced *oh-KAY-tor*) is a crater about 92 km wide on the dwarf planet **Ceres**, the largest object in the asteroid belt between Mars and Jupiter. It holds **Cerealia Facula**, the brightest spot on Ceres: salt left behind by brine that rose from beneath the surface. NASA's Dawn probe photographed it from 2015 on, and it became the best-known image of the planet.
+
+In Roman mythology, Occator was the god of harrowing, one of the helpers of Ceres, goddess of the harvest. Every crater on Ceres is named after a harvest deity.
+
+The network is **CeresMC**, and **Occator** is the software that runs it: the bright spot at the heart of Ceres.
+
+## What already works
+
+- Shows up in the server list (RakNet and NetherNet, with a persistent identity in `nethernet.key`).
+- Full login up to spawn on both transports, with flood protection, bans and whitelist.
+- Reads vanilla worlds (LevelDB) with block entities (`0x31`: signs etc.) and sends the chunks; each compressed chunk is cached and shared between players.
+- Several worlds loaded from `worlds/`, automatic or on-demand creation of flat and void worlds (`/world create`), day/night cycle, weather and `level.dat` saving.
+- Full multiplayer: player list with skins (and in-game skin changes), arm swing, sneaking/sprinting/swimming/gliding, emotes, `[OP]` nametag, held item (`MobEquipment`) and armour (`MobArmorEquipment`).
+- Blocks: breaking and placing with orientation (stairs, logs, slabs, double slabs, furnaces/chests, trapdoors, torches, editable signs), replaceable blocks, interaction (doors/trapdoors/gates/levers), collision with players, particles/sounds, middle click (`BlockPickRequest`) and saving to LevelDB.
+- Real inventory and item entities: IDs, meta, NBT, max stack size, survival rules, armour and offhand, persistence in `players/`, dropping items (`Q` or dragging) with physics, stack merging and automatic pickup.
+- Health, damage and PvP: melee combat with weapon damage, armour reduction, critical hits, knockback, fall/void damage, natural regeneration, death and respawn.
+- Commands with autocompletion and selectors (`@s`, `@p`, `@a`, `@r`): `/help`, `/list`, `/worlds`, `/tps`, `/say`, `/gamemode`, `/tp`, `/give`, `/clear`, `/kill`, `/world`, `/time`, `/weather`, `/difficulty`, `/setworldspawn`, `/spawnpoint`, `/gamerule`, `/title`, `/toast`, `/transfer`, `/kick`, `/ban`, `/pardon`, `/banlist`, `/whitelist`, `/save-all`, `/stop`, `/op`, `/deop`.
+- Mobs: cow, pig, sheep, chicken and zombie, with physics, simple AI, damage, drops, XP, shearing and milking; they spawn on their own near players (`spawn-animals`, `spawn-monsters`) or with `/summon`.
+- Plugins in Rust compiled to WebAssembly (`plugins/`, `/reload`): commands, cancellable events, chest menus, forms, scoreboard, bossbar and tasks. See [docs/PLUGINS.md](docs/PLUGINS.md).
+- Resource packs: put `.zip`/`.mcpack` files or folders with a `manifest.json` in `resource_packs/`; players download them on join (required with `force-resource-packs=on`).
+- Ctrl+C or `/stop` save worlds, `level.dat` and players before shutting down.
+
+## Build and run
+
+Requires Rust 1.85+ (edition 2024).
+
+```sh
+cargo build --release
+cp server.properties.example server.properties
+mkdir worlds            # put world folders with level.dat + db/ here
+./target/release/occator
+```
+
+The server looks for `data/`, `worlds/` and `server.properties` in the folder it runs from.
+`CERES_DEBUG=1` turns on detailed network logs.
+
+Bot tests, without opening the game. They start a separate server (port 19140, a copy of the world) and don't disturb anyone playing:
+
+```sh
+bash tools/run_tests.sh
+```
+
+## Layout
+
+```
+crates/
+  ceres-codec/      binary buffers, varints and NBT (BE / LE / network)
+  ceres-protocol/   Bedrock packets and batch codec
+  ceres-net/        transports: RakNet and NetherNet (WebRTC + HTTP signalling)
+  ceres-world/      vanilla data (blocks, items, biomes) and LevelDB worlds
+  ceres-plugin/     plugin API (Rust compiled to WebAssembly)
+  ceres-server/     `occator` binary: sessions, login, chunk sending
+data/               vanilla data from bedrock-data (CC0)
+docs/               architecture, roadmap and references
+tools/              test tools
+```
+
+The internal crates keep the `ceres-` prefix. Details in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+## References
+
+The packet format and many decisions come from other open-source servers. See [docs/REFERENCES.md](docs/REFERENCES.md).
+
+## License
+
+[GNU GPL v3.0](LICENSE). The files in `data/` come from [bedrock-data](https://github.com/pmmp/BedrockData) and are CC0.
+
+---
+
+## Português
+
+[English](#occator) · **Português**
+
+Servidor de **Minecraft: Bedrock Edition** escrito em **Rust**, buscando comportamento vanilla com uma API de plugins. Feito pela Rede CeresMC.
 
 **Estado:** em desenvolvimento inicial. Já dá para entrar no servidor e andar pelo mundo; o gameplay ainda está sendo implementado (veja o [roadmap](docs/ROADMAP.md)).
 
@@ -13,7 +99,15 @@ Servidor de **Minecraft: Bedrock Edition** escrito em **Rust**, da Rede CeresMC.
 | Mundos | LevelDB vanilla, vários mundos carregados ao mesmo tempo |
 | Licença | [GPL-3.0](LICENSE) |
 
-## O que já funciona
+### Sobre o nome
+
+**Occator** (pronuncia-se *o-CA-tor*) é uma cratera de cerca de 92 km de diâmetro no planeta anão **Ceres**, o maior objeto do cinturão de asteroides entre Marte e Júpiter. Dentro dela fica a **Cerealia Facula**, o ponto mais brilhante de Ceres: sal deixado por uma salmoura que subiu de baixo da superfície. A sonda Dawn, da NASA, fotografou a cratera a partir de 2015, e ela virou a imagem mais conhecida do planeta.
+
+Na mitologia romana, Occator era o deus da gradagem da terra, um dos ajudantes de Ceres, a deusa da colheita. Todas as crateras de Ceres têm nomes de divindades da colheita.
+
+A rede é a **CeresMC**, e o **Occator** é o software que faz ela funcionar: o ponto brilhante no coração de Ceres.
+
+### O que já funciona
 
 - Aparece na lista de servidores (RakNet e NetherNet, com identidade persistente em `nethernet.key`).
 - Login completo até o spawn, pelos dois transportes, com proteção contra flood, bans e whitelist.
@@ -29,7 +123,7 @@ Servidor de **Minecraft: Bedrock Edition** escrito em **Rust**, da Rede CeresMC.
 - Pacotes de textura (resource packs): coloque `.zip`/`.mcpack` ou pastas com `manifest.json` em `resource_packs/`; os jogadores baixam ao entrar (obrigatório com `force-resource-packs=on`).
 - Ctrl+C ou `/stop` salvam mundos, `level.dat` e jogadores antes de desligar.
 
-## Compilar e rodar
+### Compilar e rodar
 
 Requer Rust 1.85+ (edition 2024).
 
@@ -37,7 +131,7 @@ Requer Rust 1.85+ (edition 2024).
 cargo build --release
 cp server.properties.example server.properties
 mkdir worlds            # coloque aqui pastas de mundo com level.dat + db/
-./target/release/ceres
+./target/release/occator
 ```
 
 O servidor procura `data/`, `worlds/` e `server.properties` na pasta onde é executado.
@@ -49,7 +143,7 @@ Testes com bots, sem abrir o jogo. Eles sobem um servidor separado (porta 19140,
 bash tools/run_tests.sh
 ```
 
-## Estrutura
+### Estrutura
 
 ```
 crates/
@@ -57,18 +151,19 @@ crates/
   ceres-protocol/   pacotes do Bedrock e codec de batch
   ceres-net/        transportes: RakNet e NetherNet (WebRTC + sinalização HTTP)
   ceres-world/      dados vanilla (blocos, itens, biomas) e mundos LevelDB
-  ceres-server/     binário `ceres`: sessões, login, envio de chunks
+  ceres-plugin/     API de plugins (Rust compilado para WebAssembly)
+  ceres-server/     binário `occator`: sessões, login, envio de chunks
 data/               dados vanilla do bedrock-data (CC0)
 docs/               arquitetura, roadmap e referências
 tools/              ferramentas de teste
 ```
 
-Detalhes em [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+Os crates internos mantêm o prefixo `ceres-`. Detalhes em [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
-## Referências
+### Referências
 
 O formato dos pacotes e várias decisões vêm de outros servidores open source. Veja [docs/REFERENCES.md](docs/REFERENCES.md).
 
-## Licença
+### Licença
 
 [GNU GPL v3.0](LICENSE). Os arquivos em `data/` vêm do [bedrock-data](https://github.com/pmmp/BedrockData) e são CC0.
