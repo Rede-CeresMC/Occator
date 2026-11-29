@@ -121,6 +121,7 @@ Retornam `bool`: `true` deixa acontecer e `false` cancela. Se qualquer plugin ca
 | `on_block_break(player, bloco)` | quebrar o bloco (ele volta para o jogador) |
 | `on_block_place(player, bloco)` | colocar o bloco |
 | `on_block_interact(player, bloco)` | usar a mão ou um item num bloco mudando-o ou o mundo em volta (acender vela, comer bolo, pincelar, amarrar laço na cerca, pôr barco...) |
+| `on_item_use(player, item)` | usar o item da mão, no ar ou num bloco (`"minecraft:compass"`); a mão vazia não chama |
 | `on_damage(player, dano)` | o dano (queda, fogo, golpe...) |
 | `on_attack(atacante, alvo)` | um jogador bater em outro |
 
@@ -139,7 +140,8 @@ Os eventos de bloco também vêm sem jogador (`player.name` vazio) quando não f
 - **Jogador (`Player`):**
   - `send_message`, `send_title`, `send_actionbar`;
   - `teleport(x, y, z)`, `teleport_by(dx, dy, dz)`;
-  - `give(item)`;
+  - `give(item)` e `clear_inventory()`;
+  - `transfer(endereço, porta)`: manda para outro servidor (atrás da proxy, o endereço pode ser o nome do servidor);
   - `open_menu(menu)`, `set_menu_item(slot, item)`, `close_menu()`;
   - `send_form(id, form)`;
   - `set_scoreboard(título, &[linhas])` e `clear_scoreboard()`: placar na lateral, até 15 linhas, de cima para baixo;

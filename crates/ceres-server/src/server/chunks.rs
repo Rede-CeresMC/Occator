@@ -109,6 +109,14 @@ impl Server {
             }
             // anything queued before the chunks must reach the client first (publisher update)
             if !p.out.is_empty() {
+                if p.protocol == protocol::compat::PROTOCOL_2193 {
+                    // packets are built for 1.26.60: rewrite the ones whose layout changed
+                    for pk in p.out.iter_mut() {
+                        if let Some(old) = protocol::compat::to_2193(pk) {
+                            *pk = old;
+                        }
+                    }
+                }
                 let batch = protocol::encode_batch(&p.out, p.compression);
                 p.out.clear();
                 if let Some(ti) = self.owner.get(&sid) {
@@ -119,9 +127,10 @@ impl Server {
             let budget = if p.spawn_sent { self.cfg.chunks_per_tick } else { self.cfg.chunks_per_tick * 4 };
             let world = &mut self.worlds.worlds[p.world];
             let ti = self.owner.get(&sid).copied();
+            let legacy = p.protocol == protocol::compat::PROTOCOL_2193;
             for _ in 0..budget {
                 let Some((x, z)) = p.queue.pop_front() else { break };
-                let batch = world.chunk_batch(x, z, &self.gd);
+                let batch = world.chunk_batch(x, z, &self.gd, legacy);
                 p.sent.insert((x, z));
                 if let Some(ti) = ti {
                     self.transports[ti].send(sid, &batch);
@@ -158,6 +167,14 @@ impl Server {
                     let ids: Vec<String> =
                         p.out.iter().map(|pk| format!("0x{:02x}", R::new(pk).uvarint().unwrap_or(0))).collect();
                     println!("[Debug] {sid} -> {}", ids.join(" "));
+                }
+                if p.protocol == protocol::compat::PROTOCOL_2193 {
+                    // packets are built for 1.26.60: rewrite the ones whose layout changed
+                    for pk in p.out.iter_mut() {
+                        if let Some(old) = protocol::compat::to_2193(pk) {
+                            *pk = old;
+                        }
+                    }
                 }
                 let batch = protocol::encode_batch(&p.out, p.compression);
                 p.out.clear();

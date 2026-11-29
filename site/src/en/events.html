@@ -16,6 +16,8 @@
     fn on_block_break(&amp;mut self, player: &amp;Player, block: &amp;Block) -&gt; bool { true }
     fn on_block_place(&amp;mut self, player: &amp;Player, block: &amp;Block) -&gt; bool { true }
     fn on_block_interact(&amp;mut self, player: &amp;Player, block: &amp;Block) -&gt; bool { true }
+    fn on_item_use(&amp;mut self, player: &amp;Player, item: &amp;str) -&gt; bool { true }
+    fn on_item_drop(&amp;mut self, player: &amp;Player, item: &amp;str) -&gt; bool { true }
     fn on_damage(&amp;mut self, player: &amp;Player, amount: f32) -&gt; bool { true }
     fn on_attack(&amp;mut self, attacker: &amp;Player, target: &amp;Player) -&gt; bool { true }
 }</code></pre>
@@ -96,6 +98,14 @@
 <p>Cancelled: nothing happens at all (no container opens, no block is placed, and <code>on_block_place</code> is not fired). Note blocks and jukeboxes are the only uses that skip this event.</p>
 <p>Also fired with no player when a dispenser uses bone meal or a dropper pushes an item into a container.</p>
 <div class="tip"><p>Because a placement starts with an interaction, a protection plugin that cancels <code>on_block_interact</code> inside its area already blocks building there. Keep <code>on_block_place</code> too, for dispensers.</p></div>
+
+<h3 id="on_item_use"><code>on_item_use(player, item)</code> <span class="badge cancel">cancellable</span></h3>
+<p>A player uses (right click / tap) the item in hand, in the air or aiming at a block. <code>item</code> is its identifier (<code>"minecraft:compass"</code>); an empty hand does not call this event. Good for menu items, like a compass that opens a server list.</p>
+<p>Cancelled: the use does not happen (nothing is placed or used on the block, and <code>on_block_interact</code> is not called).</p>
+
+<h3 id="on_item_drop"><code>on_item_drop(player, item)</code> <span class="badge cancel">cancellable</span></h3>
+<p>A player throws an item on the ground: with the drop key or by dragging it out of the inventory. <code>item</code> is its identifier (<code>"minecraft:compass"</code>).</p>
+<p>Cancelled: the item goes back to the inventory. Good for menu items the player should not lose.</p>
 
 <h3 id="on_damage"><code>on_damage(player, amount)</code> <span class="badge cancel">cancellable</span></h3>
 <p>A player is about to take damage from any cause (fall, fire, void, mob, player…). <code>amount</code> is the <strong>raw</strong> damage, before armour and effects. Not fired while the player is dead or still in the hurt cooldown that follows a hit. Cancelled: no damage, no knockback.</p>

@@ -8,6 +8,7 @@
   <tr><td><a href="#broadcast"><code>broadcast</code></a></td><td>message to every player</td><td>after the event</td></tr>
   <tr><td><a href="#run_console_command"><code>run_console_command</code></a></td><td>runs a command as the console</td><td>after the event</td></tr>
   <tr><td><a href="#online_players"><code>online_players</code></a></td><td>lists who is online</td><td><span class="badge now">immediate</span></td></tr>
+  <tr><td><a href="#proxy_value"><code>proxy_value</code></a></td><td>reads a value the proxy sent</td><td><span class="badge now">immediate</span></td></tr>
   <tr><td><a href="tasks.html"><code>schedule</code>, <code>schedule_repeating</code>, <code>cancel_task</code></a></td><td>timers</td><td><span class="badge now">immediate</span></td></tr>
   <tr><td><a href="#call"><code>call</code></a></td><td>raw JSON request</td><td>depends on the op</td></tr>
 </table>
@@ -46,6 +47,14 @@ run_console_command(&amp;format!("effect {} speed 30 1", player.name));
 run_console_command("time day");</code></pre>
 <div class="warn"><strong>Careful with player input</strong><p>Never paste raw text from chat or forms into a console command: the console can do anything. Validate names and numbers first.</p></div>
 <p>Plugin commands cannot be run this way (the console cannot use plugin commands). Actions caused by these commands do not fire cancellable events — see <a href="events.html#cancellable">cancellable events</a>.</p>
+
+<h2 id="proxy_value"><code>proxy_value</code></h2>
+<div class="sig">fn proxy_value(channel: &amp;str) -&gt; Option&lt;String&gt;</div>
+<p>The latest value the proxy (WaterdogPE with the CeresTroca plugin) sent on a <code>ceres:*</code> channel. Today it sends <code>ceres:online</code> to the lobby every 2 seconds: the players on each server of the proxy as JSON, e.g. <code>{"lobby":3,"minigames":12}</code>. <code>None</code> outside the proxy or before the first message.</p>
+<pre><code class="language-rust">if let Some(json) = proxy_value("ceres:online") {
+    let online: Value = json.parse().unwrap_or_default();
+    log(&amp;format!("minigames: {}", online["minigames"]));
+}</code></pre>
 
 <h2 id="online_players"><code>online_players</code></h2>
 <div class="sig">fn online_players() -&gt; Vec&lt;Player&gt;</div>

@@ -613,6 +613,24 @@ impl Inventory {
         Some(self.main[idx].clone())
     }
 
+    /// Ids of the items `req` would throw on the ground (its Drop actions), read before applying it,
+    /// so plugins can refuse the drop (`item_drop`).
+    pub(crate) fn drop_ids(&self, req: &StackRequest) -> Vec<i16> {
+        req.actions
+            .iter()
+            .filter_map(|a| match a {
+                StackAction::Drop { src, .. } => {
+                    if src.container == container::CREATED_OUTPUT {
+                        return self.crafted.as_ref().or(self.created.as_ref()).map(|c| c.id);
+                    }
+                    let s = self.slot_ref(locate(src, self.container.as_ref())?);
+                    (!s.is_empty()).then_some(s.id)
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
     /// Applies an ItemStackRequest transactionally: rolls back completely if any action is invalid.
     /// Returns `(slot_results, dropped_items)`.
     pub(crate) fn apply(
@@ -1343,6 +1361,15 @@ impl Server {
         }
         if !self.container_still_valid(sid) {
             self.close_container(sid, true);
+        }
+        // a plugin may refuse throwing these items (item_drop): the whole request is refused
+        let drops = self.players.get(&sid).map(|p| p.inventory.drop_ids(&req)).unwrap_or_default();
+        if !drops.is_empty() && !drops.iter().all(|&id| self.item_drop_allowed(sid, id)) {
+            if let Some(p) = self.players.get_mut(&sid) {
+                p.out.push(protocol::item_stack_response(req.id, false, &[]));
+            }
+            self.sync_full_inventory(sid);
+            return;
         }
         let Some(p) = self.players.get_mut(&sid) else { return };
         let creative = p.gamemode == 1;

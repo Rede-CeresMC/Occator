@@ -778,7 +778,10 @@ pub fn read_animate(r: &mut R) -> Res<(u8, i64)> {
     if r.bool()? {
         r.string()?;
     }
-    let _hand = r.u8()?;
+    // hand slot: only 1.26.60+ (2225) sends it
+    if r.remaining() > 0 {
+        let _hand = r.u8()?;
+    }
     Ok((action, eid))
 }
 
@@ -807,6 +810,15 @@ pub fn read_emote(r: &mut R) -> Res<(String, u32, u8)> {
 /// Advances `r` past one CommonTypes::getSkin() payload and returns its exact wire bytes.
 pub fn read_skin_bytes<'a>(r: &mut R<'a>) -> Res<&'a [u8]> {
     let start = r.p;
+    let n = r.uvarint()? as usize;
+    r.take(n)?; // skinId
+    read_skin_rest(r)?;
+    Ok(&r.b[start..r.p])
+}
+
+/// Advances `r` past a skin whose skin id was already read and returns the bytes after the skin id.
+pub fn read_skin_rest<'a>(r: &mut R<'a>) -> Res<&'a [u8]> {
+    let start = r.p;
     let skip_str = |r: &mut R<'a>| -> Res<()> {
         let n = r.uvarint()? as usize;
         r.take(n)?;
@@ -817,7 +829,6 @@ pub fn read_skin_bytes<'a>(r: &mut R<'a>) -> Res<&'a [u8]> {
         r.u32_le()?;
         skip_str(r)
     };
-    skip_str(r)?; // skinId
     skip_str(r)?; // resourcePatch
     skip_img(r)?; // skinImage
     let anims = r.uvarint()?.min(128);

@@ -78,6 +78,8 @@ pub struct World {
     columns: HashMap<(i32, i32), Column>,
     /// compressed LevelChunk batch per chunk
     cache: HashMap<(i32, i32), Rc<Vec<u8>>>,
+    /// same as `cache`, in the 1.26.50/52 layout (protocol 2193)
+    cache_2193: HashMap<(i32, i32), Rc<Vec<u8>>>,
     /// for flat worlds: what an ungenerated chunk looks like
     flat_template: Option<Column>,
 }
@@ -120,6 +122,7 @@ impl World {
             db,
             columns: HashMap::new(),
             cache: HashMap::new(),
+            cache_2193: HashMap::new(),
             flat_template: None,
         })
     }
@@ -264,14 +267,25 @@ impl World {
     }
 
     /// Ready-to-send batch payload (compression prefix included) for one chunk.
-    pub fn chunk_batch(&mut self, x: i32, z: i32, gd: &GameData) -> Rc<Vec<u8>> {
-        if let Some(b) = self.cache.get(&(x, z)) {
+    /// `legacy`: for a 1.26.50/52 client (protocol 2193).
+    pub fn chunk_batch(&mut self, x: i32, z: i32, gd: &GameData, legacy: bool) -> Rc<Vec<u8>> {
+        let cached = if legacy { self.cache_2193.get(&(x, z)) } else { self.cache.get(&(x, z)) };
+        if let Some(b) = cached {
             return b.clone();
         }
         let (count, payload) = self.column(x, z, gd).network_payload(gd);
-        let pk = protocol::level_chunk(x, z, count, &payload);
+        let mut pk = protocol::level_chunk(x, z, count, &payload);
+        if legacy {
+            if let Some(old) = protocol::compat::to_2193(&pk) {
+                pk = old;
+            }
+        }
         let batch = Rc::new(protocol::encode_batch(&[pk], true));
-        self.cache.insert((x, z), batch.clone());
+        if legacy {
+            self.cache_2193.insert((x, z), batch.clone());
+        } else {
+            self.cache.insert((x, z), batch.clone());
+        }
         batch
     }
 
@@ -299,6 +313,7 @@ impl World {
         let changed = self.column(key.0, key.1, gd).set_layer(pos[0], pos[1], pos[2], layer, id, gd);
         if changed {
             self.cache.remove(&key);
+            self.cache_2193.remove(&key);
         }
         changed
     }
@@ -319,6 +334,7 @@ impl World {
         let changed = self.column(key.0, key.1, gd).set(pos[0], pos[1], pos[2], id, gd);
         if changed {
             self.cache.remove(&key);
+            self.cache_2193.remove(&key);
         }
         changed
     }
@@ -342,6 +358,7 @@ impl World {
         col.block_entities.insert(pos, tag);
         col.block_entities_dirty = true;
         self.cache.remove(&key);
+            self.cache_2193.remove(&key);
     }
 
     /// Writes every changed chunk and dirty level.dat to disk. Returns how many chunks were written.
@@ -367,6 +384,7 @@ impl World {
     /// Forgets chunks nobody is near. Changed chunks stay until they have been saved.
     pub fn evict_except(&mut self, keep: impl Fn(i32, i32) -> bool) {
         self.cache.retain(|(x, z), _| keep(*x, *z));
+        self.cache_2193.retain(|(x, z), _| keep(*x, *z));
         self.columns.retain(|(x, z), c| c.is_dirty() || keep(*x, *z));
     }
 }

@@ -83,6 +83,8 @@ pub(crate) struct Player {
     transport_key: Option<String>,
     state: State,
     compression: bool,
+    /// network protocol of the client (2225 = 1.26.60, 2193 = 1.26.50/1.26.52; see ceres_protocol::compat)
+    protocol: u32,
     name: String,
     entity_id: i64,
     world: usize,
@@ -170,6 +172,9 @@ pub(crate) struct Player {
 }
 
 pub struct Server {
+    /// values the proxy (WaterdogPE + CeresTroca) sends as ScriptMessage "ceres:*" (e.g. ceres:online, players
+    /// per server), read by plugins with ceres_plugin::proxy_value
+    proxy_values: std::collections::HashMap<String, String>,
     /// logins waiting for Mojang's keys: (session, Login packet, since)
     pending_logins: Vec<(SessionId, Vec<u8>, Instant)>,
     /// Mojang's login keys, filled in by a background thread
@@ -242,6 +247,7 @@ impl Server {
     ) -> Self {
         Server {
             auth_keys,
+            proxy_values: std::collections::HashMap::new(),
             pending_logins: Vec::new(),
             cfg,
             gd,
@@ -334,6 +340,7 @@ impl Server {
                             transport_key,
                             state: State::AwaitNetworkSettings,
                             compression: false,
+                            protocol: protocol::PROTOCOL,
                             name: String::new(),
                             entity_id: 0,
                             world: self.worlds.default,

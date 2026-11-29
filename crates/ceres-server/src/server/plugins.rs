@@ -55,6 +55,10 @@ struct HostState {
     now: u64,
     answer: Vec<u8>,
     players: Vec<String>,
+    /// network protocol of each online player, same order as `players`
+    protocols: Vec<u32>,
+    /// what the proxy sent ("ceres:online" -> JSON...)
+    proxy: std::collections::HashMap<String, String>,
     commands: Vec<(String, String)>,
     limits: StoreLimits,
 }
@@ -103,6 +107,8 @@ impl LoadedPlugin {
             actions: Vec::new(),
             answer: Vec::new(),
             players: Vec::new(),
+            protocols: Vec::new(),
+            proxy: std::collections::HashMap::new(),
             commands: Vec::new(),
             tasks: Vec::new(),
             next_task: 1,
@@ -124,6 +130,15 @@ impl LoadedPlugin {
                 let state = caller.data_mut();
                 let answer = match request["op"].as_str().unwrap_or_default() {
                     "players" => json!({"players": state.players}),
+                    "proxy_value" => {
+                        let key = request["key"].as_str().unwrap_or_default();
+                        json!({"value": state.proxy.get(key)})
+                    }
+                    "protocol" => {
+                        let who = request["player"].as_str().unwrap_or_default();
+                        let i = state.players.iter().position(|n| n.eq_ignore_ascii_case(who));
+                        json!({"protocol": i.and_then(|i| state.protocols.get(i).copied()).unwrap_or(0)})
+                    }
                     "register_command" => {
                         let name = request["name"].as_str().unwrap_or_default().trim().to_ascii_lowercase();
                         let desc = request["description"].as_str().unwrap_or_default().to_string();
@@ -180,11 +195,21 @@ impl LoadedPlugin {
     }
 
     /// Delivers one event; returns the requests the plugin made (or why it failed).
-    fn deliver(&mut self, event: &Value, players: &[String], now: u64) -> Result<Vec<Value>, String> {
+    fn deliver(
+        &mut self,
+        event: &Value,
+        players: &[(String, u32)],
+        proxy: &std::collections::HashMap<String, String>,
+        now: u64,
+    ) -> Result<Vec<Value>, String> {
         let bytes = event.to_string().into_bytes();
         let state = self.store.data_mut();
+        if state.proxy != *proxy {
+            state.proxy = proxy.clone();
+        }
         state.now = now;
-        state.players = players.to_vec();
+        state.players = players.iter().map(|(n, _)| n.clone()).collect();
+        state.protocols = players.iter().map(|(_, p)| *p).collect();
         state.actions.clear();
         self.store.set_fuel(FUEL_PER_EVENT).map_err(|e| e.to_string())?;
         let ptr = self.alloc.call(&mut self.store, bytes.len() as u32).map_err(|e| e.to_string())?;
@@ -402,15 +427,15 @@ impl Server {
 
     /// Delivers one event and carries out the plugin's requests. Returns true if it cancelled it.
     fn deliver_now(&mut self, idx: usize, event: &Value) -> bool {
-        let players: Vec<String> =
-            self.players.values().filter(|p| p.state == State::Spawned).map(|p| p.name.clone()).collect();
+        let players: Vec<(String, u32)> =
+            self.players.values().filter(|p| p.state == State::Spawned).map(|p| (p.name.clone(), p.protocol)).collect();
         let is_disable = event["event"] == "disable";
         let Some(p) = self.plugins.list.get_mut(idx) else { return false };
         if !p.enabled && !is_disable {
             return false;
         }
         let name = p.name.clone();
-        match p.deliver(event, &players, self.ticks) {
+        match p.deliver(event, &players, &self.proxy_values, self.ticks) {
             Ok(actions) => {
                 let cancelled = actions.iter().any(|a| a["op"] == "cancel");
                 for a in actions.iter().filter(|a| a["op"] != "cancel") {
@@ -464,6 +489,26 @@ impl Server {
             self.close_menu(sid, true, false);
         }
         self.broadcast_available_commands();
+    }
+
+    /// "item_use": the player uses the item in hand (air or block). False if a plugin cancelled it.
+    pub(crate) fn item_use_allowed(&mut self, sid: SessionId) -> bool {
+        let Some(p) = self.players.get(&sid) else { return true };
+        let held = p.inventory.held_item();
+        if held.is_empty() {
+            return true;
+        }
+        let item = self.gd.items_by_id.get(&held.id).map(|i| i.name.clone()).unwrap_or_default();
+        let name = p.name.clone();
+        self.plugins_allow(json!({"event": "item_use", "player": name, "item": item}))
+    }
+
+    /// "item_drop": the player throws item `id` on the ground. False if a plugin cancelled it.
+    pub(crate) fn item_drop_allowed(&mut self, sid: SessionId, id: i16) -> bool {
+        let Some(p) = self.players.get(&sid) else { return true };
+        let item = self.gd.items_by_id.get(&id).map(|i| i.name.clone()).unwrap_or_default();
+        let name = p.name.clone();
+        self.plugins_allow(json!({"event": "item_drop", "player": name, "item": item}))
     }
 
     /// Event for every enabled plugin.
@@ -521,6 +566,21 @@ impl Server {
                 }
             }
             "console_command" => self.run_command(commands::Sender::Console, &text("line")),
+            "transfer" => {
+                if let Some(p) = target.and_then(|s| self.players.get_mut(&s)) {
+                    let port = a["port"].as_u64().filter(|&v| (1..=65535).contains(&v)).unwrap_or(19132) as u16;
+                    p.out.push(protocol::transfer(&text("address"), port));
+                }
+            }
+            "clear_inventory" => {
+                if let Some(sid) = target {
+                    if let Some(p) = self.players.get_mut(&sid) {
+                        p.inventory.clear();
+                    }
+                    self.sync_full_inventory(sid);
+                    self.broadcast_equipment(sid);
+                }
+            }
             "menu_open" => {
                 if let Some(sid) = target {
                     let size = 27; // entity menus show 27 slots (no entity tried showed 54)

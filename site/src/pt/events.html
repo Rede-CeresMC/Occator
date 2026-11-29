@@ -16,6 +16,8 @@
     fn on_block_break(&amp;mut self, player: &amp;Player, block: &amp;Block) -&gt; bool { true }
     fn on_block_place(&amp;mut self, player: &amp;Player, block: &amp;Block) -&gt; bool { true }
     fn on_block_interact(&amp;mut self, player: &amp;Player, block: &amp;Block) -&gt; bool { true }
+    fn on_item_use(&amp;mut self, player: &amp;Player, item: &amp;str) -&gt; bool { true }
+    fn on_item_drop(&amp;mut self, player: &amp;Player, item: &amp;str) -&gt; bool { true }
     fn on_damage(&amp;mut self, player: &amp;Player, amount: f32) -&gt; bool { true }
     fn on_attack(&amp;mut self, attacker: &amp;Player, target: &amp;Player) -&gt; bool { true }
 }</code></pre>
@@ -96,6 +98,14 @@
 <p>Cancelado: nada acontece (nenhum recipiente abre, nenhum bloco é colocado e o <code>on_block_place</code> não é chamado). Blocos musicais e jukebox são os únicos usos que pulam este evento.</p>
 <p>Também é chamado sem jogador quando um distribuidor usa farinha de osso ou um liberador empurra um item para um recipiente.</p>
 <div class="tip"><p>Como toda colocação começa com uma interação, um plugin de proteção que cancela o <code>on_block_interact</code> dentro da área já impede construir ali. Mantenha o <code>on_block_place</code> também, por causa dos distribuidores.</p></div>
+
+<h3 id="on_item_use"><code>on_item_use(player, item)</code> <span class="badge cancel">cancelável</span></h3>
+<p>Um jogador usa (clique direito / toque) o item da mão, no ar ou mirando um bloco. <code>item</code> é o identificador (<code>"minecraft:compass"</code>); a mão vazia não chama este evento. Bom para itens de menu, como uma bússola que abre a lista de servidores.</p>
+<p>Cancelado: o uso não acontece (nada é colocado nem usado no bloco, e o <code>on_block_interact</code> não é chamado).</p>
+
+<h3 id="on_item_drop"><code>on_item_drop(player, item)</code> <span class="badge cancel">cancelável</span></h3>
+<p>Um jogador joga um item no chão: com a tecla de soltar ou arrastando o item para fora do inventário. <code>item</code> é o identificador (<code>"minecraft:compass"</code>).</p>
+<p>Cancelado: o item volta para o inventário. Bom para itens de menu que o jogador não deve perder.</p>
 
 <h3 id="on_damage"><code>on_damage(player, amount)</code> <span class="badge cancel">cancelável</span></h3>
 <p>Um jogador vai levar dano de qualquer causa (queda, fogo, void, mob, jogador…). <code>amount</code> é o dano <strong>bruto</strong>, antes de armadura e efeitos. Não é chamado enquanto o jogador está morto ou ainda no tempo de invencibilidade depois de um golpe. Cancelado: sem dano e sem knockback.</p>

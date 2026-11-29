@@ -264,9 +264,11 @@ fn read_net_actions(r: &mut R) -> Res<Vec<NetInvAction>> {
 }
 
 /// TransactionData::decode() for UseItemTransactionData: inventory actions, then the use data.
-fn read_use_item_body(r: &mut R) -> Res<UseItem> {
+/// `legacy`: a 1.26.50/52 client (protocol 2193), which writes the action type as an unsigned varint
+/// (1.26.60 writes it zigzag). Every other field is the same.
+fn read_use_item_body(r: &mut R, legacy: bool) -> Res<UseItem> {
     let _ = read_net_actions(r)?;
-    let action = r.varint()?;
+    let action = if legacy { r.uvarint()? as i32 } else { r.varint()? };
     r.u8()?; // trigger type
     let block_pos = read_block_pos(r)?;
     let face = r.u8()?;
@@ -291,7 +293,8 @@ fn skip_changed_slots(r: &mut R) -> Res<()> {
 }
 
 /// InventoryTransactionPacket: handles UseItem, Q-key drops, entity attacks/interactions and resyncs.
-pub fn read_inventory_transaction(r: &mut R) -> Res<Option<InvTransaction>> {
+/// `hand_slot`: the client is 1.26.60 (protocol 2225), which added the hand slot byte to UseItemOnEntity.
+pub fn read_inventory_transaction(r: &mut R, hand_slot: bool) -> Res<Option<InvTransaction>> {
     r.varint()?; // legacy request id
     if r.bool()? {
         skip_changed_slots(r)?;
@@ -318,13 +321,15 @@ pub fn read_inventory_transaction(r: &mut R) -> Res<Option<InvTransaction>> {
             }
         }
         1 => Ok(Some(InvTransaction::Mismatch)),
-        2 => Ok(Some(InvTransaction::UseItem(read_use_item_body(r)?))),
+        2 => Ok(Some(InvTransaction::UseItem(read_use_item_body(r, !hand_slot)?))),
         3 => {
             let _ = read_net_actions(r)?;
             let target_eid = r.uvarlong()? as i64;
             let action = r.uvarint()?;
             let hotbar_slot = r.varint()?;
-            r.u8()?; // hand slot
+            if hand_slot {
+                r.u8()?; // hand slot (2225+)
+            }
             let _item = read_item(r)?;
             let _player_pos = read_vec3(r)?;
             let _click_pos = read_vec3(r)?;
@@ -352,7 +357,8 @@ impl AuthInputTail {
 }
 
 /// Reads PlayerAuthInput from the field right after the head yaw.
-pub fn read_auth_input_tail(r: &mut R) -> Res<AuthInputTail> {
+/// `legacy`: a 1.26.50/52 client (protocol 2193; see read_use_item_body).
+pub fn read_auth_input_tail(r: &mut R, legacy: bool) -> Res<AuthInputTail> {
     let mut tail = AuthInputTail::default();
     let flag_count = r.uvarint()?.min(128);
     for _ in 0..flag_count {
@@ -370,7 +376,7 @@ pub fn read_auth_input_tail(r: &mut R) -> Res<AuthInputTail> {
         if r.bool()? && request_id < -1 && request_id & 1 == 0 {
             skip_changed_slots(r)?;
         }
-        tail.use_item = Some(read_use_item_body(r)?);
+        tail.use_item = Some(read_use_item_body(r, legacy)?);
     }
     if r.bool()? {
         let req = read_single_stack_request(r)?;

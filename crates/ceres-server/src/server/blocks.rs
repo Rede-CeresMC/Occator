@@ -729,8 +729,18 @@ impl Server {
                     self.resync(sid, u.block_pos);
                 }
             }
-            use_item_action::CLICK_BLOCK => self.place_block(sid, u),
-            use_item_action::CLICK_AIR => self.on_click_air(sid),
+            use_item_action::CLICK_BLOCK => {
+                if self.item_use_allowed(sid) {
+                    self.place_block(sid, u);
+                } else {
+                    self.resync(sid, u.block_pos);
+                }
+            }
+            use_item_action::CLICK_AIR => {
+                if self.item_use_allowed(sid) {
+                    self.on_click_air(sid);
+                }
+            }
             3 => self.spear_stab(sid), // use as attack
             _ => {}
         }

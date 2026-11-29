@@ -32,8 +32,8 @@ impl Server {
         match (p.state, pid) {
             (State::AwaitNetworkSettings, id::REQUEST_NETWORK_SETTINGS) => {
                 let proto = r.u32_be()?;
-                if proto != protocol::PROTOCOL {
-                    println!("[Net] {} uses protocol {proto}, we speak {}", p.addr, protocol::PROTOCOL);
+                if !protocol::compat::supported(proto) {
+                    println!("[Net] {} uses protocol {proto}, we speak {} and {}", p.addr, protocol::PROTOCOL, protocol::compat::PROTOCOL_2193);
                     let status = if proto < protocol::PROTOCOL {
                         play_status::LOGIN_FAILED_CLIENT
                     } else {
@@ -50,6 +50,7 @@ impl Server {
                 }
                 let p = self.players.get_mut(&sid).unwrap();
                 p.compression = true;
+                p.protocol = proto;
                 p.state = State::AwaitLogin;
             }
             (State::AwaitLogin, id::LOGIN) => {
@@ -203,7 +204,26 @@ impl Server {
             (State::Spawned, 0x61) => self.on_book_edit(sid, &mut r)?, // BookEdit
             (State::Spawned, 0x7d) => self.on_lectern_update(sid, &mut r)?, // LecternUpdate
             (State::Spawned, protocol::mp::EMOTE) => self.on_emote(sid, &mut r)?,
-            (State::Spawned, protocol::mp::PLAYER_SKIN) => self.on_player_skin(sid, &mut r)?,
+            (State::Spawned, 0xb1) => {
+                // ScriptMessage: the proxy talks to the server through the player's connection ("ceres:*")
+                let channel = r.string()?;
+                let value = r.string()?;
+                if channel.starts_with("ceres:") && channel != "ceres:ping" && self.proxy_values.len() < 64 && value.len() <= 4096 {
+                    self.proxy_values.insert(channel, value);
+                }
+            }
+            (State::Spawned, protocol::mp::PLAYER_SKIN) => {
+                // 1.26.50/52 keeps the PlayFab id inside the skin: read it in the 1.26.60 layout
+                let old = self.players.get(&sid).is_some_and(|p| p.protocol == protocol::compat::PROTOCOL_2193);
+                match old.then(|| protocol::compat::player_skin_from_2193(buf)).flatten() {
+                    Some(fixed) => {
+                        let mut r2 = R::new(&fixed);
+                        r2.uvarint()?;
+                        self.on_player_skin(sid, &mut r2)?
+                    }
+                    None => self.on_player_skin(sid, &mut r)?,
+                }
+            }
             (State::Spawned, protocol::mp::RESPAWN) => self.on_respawn(sid, &mut r)?,
             (State::Spawned, protocol::COMMAND_REQUEST) => {
                 let line = protocol::read_command_request(&mut r)?;
@@ -247,11 +267,16 @@ impl Server {
                 }
             }
             (State::Spawned, protocol::INVENTORY_TRANSACTION) => {
-                if let Some(tx) = protocol::read_inventory_transaction(&mut r)? {
+                let hand_slot = self.players.get(&sid).is_none_or(|p| p.protocol >= protocol::PROTOCOL);
+                if let Some(tx) = protocol::read_inventory_transaction(&mut r, hand_slot)? {
                     match tx {
                         InvTransaction::UseItem(u) => self.on_use_item(sid, u),
                         InvTransaction::Release => self.on_release_item(sid),
                         InvTransaction::Drop { slot, count, expected } => {
+                            if !self.item_drop_allowed(sid, expected.id) {
+                                self.sync_full_inventory(sid);
+                                return Ok(());
+                            }
                             let drop_opt = self.players.get_mut(&sid).and_then(|p| {
                                 let cur = p.inventory.main.get(slot as usize)?;
                                 if cur.id != expected.id || cur.count < count {

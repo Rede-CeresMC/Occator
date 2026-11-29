@@ -19,6 +19,7 @@ impl WorldManager {
             .filter(|p| p.join("level.dat").is_file() && p.join("db").is_dir())
             .collect();
         dirs.sort();
+        let mut failed = Vec::new();
         for d in dirs {
             match World::open(&d) {
                 Ok(w) => {
@@ -32,8 +33,19 @@ impl WorldManager {
                     );
                     worlds.push(w);
                 }
-                Err(e) => eprintln!("[Worlds] failed to load {}: {e}", d.display()),
+                Err(e) => {
+                    eprintln!("[Worlds] failed to load {}: {e}", d.display());
+                    failed.push(format!("{}: {e}", d.display()));
+                }
             }
+        }
+        // a world that exists but did not open (locked by another server, damaged...) must never be
+        // replaced by a new one with the same name: stop instead
+        if !failed.is_empty() && (worlds.is_empty() || !worlds.iter().any(|w| w.folder == default_name)) {
+            return Err(format!(
+                "could not open {} (is another server using this folder?); not creating a new world over it",
+                failed.join("; ")
+            ));
         }
         if worlds.is_empty() {
             println!("[Worlds] no worlds found in {}, creating flat world \"{default_name}\"...", root.display());

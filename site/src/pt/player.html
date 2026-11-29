@@ -18,6 +18,10 @@ Player::new("Steve").send_message("§eOi do console!");</code></pre>
 <h2 id="text">Texto na tela</h2>
 <p>Todo texto aceita códigos de cor e formato <code>§</code> (<code>§a</code> verde, <code>§l</code> negrito, <code>§r</code> reseta…).</p>
 
+<h3 id="protocol"><code>protocol</code></h3>
+<div class="sig">fn protocol(&amp;self) -&gt; u32</div>
+<p>Protocolo do jogo do jogador: <code>2225</code> = 1.26.60, <code>2193</code> = 1.26.50/1.26.52, <code>0</code> se não estiver online. Serve para avisar quem está numa versão que outro servidor da rede não aceita.</p>
+
 <h3 id="send_message"><code>send_message</code></h3>
 <div class="sig">fn send_message(&amp;self, text: &amp;str)</div>
 <p>Uma mensagem no chat que só esse jogador vê.</p>
@@ -29,6 +33,14 @@ Player::new("Steve").send_message("§eOi do console!");</code></pre>
 <h3 id="send_actionbar"><code>send_actionbar</code></h3>
 <div class="sig">fn send_actionbar(&amp;self, text: &amp;str)</div>
 <p>Uma linha logo acima da hotbar, por uns 2 segundos. Bom para avisos frequentes (“§cVocê não pode construir aqui”) que não devem encher o chat.</p>
+
+<h3 id="transfer"><code>transfer</code></h3>
+<div class="sig">fn transfer(&amp;self, address: &amp;str, port: u16)</div>
+<p>Manda o jogador para outro servidor. Atrás de uma proxy (WaterdogPE), <code>address</code> pode ser o nome do servidor no config da proxy (<code>"rankup"</code>) e <code>port</code> a porta da proxy.</p>
+
+<h3 id="clear_inventory"><code>clear_inventory</code></h3>
+<div class="sig">fn clear_inventory(&amp;self)</div>
+<p>Esvazia o inventário inteiro (principal, armadura e mão secundária).</p>
 
 <h2 id="movement">Movimento</h2>
 

@@ -40,6 +40,11 @@ impl Player {
         Player { name: name.into() }
     }
 
+    /// Network protocol of the player's game: 2225 = 1.26.60, 2193 = 1.26.50/1.26.52 (0 if offline).
+    pub fn protocol(&self) -> u32 {
+        call(json!({"op": "protocol", "player": self.name}))["protocol"].as_u64().unwrap_or(0) as u32
+    }
+
     /// Chat message to this player (§ colour codes work).
     pub fn send_message(&self, text: &str) {
         call(json!({"op": "message", "player": self.name, "text": text}));
@@ -53,6 +58,16 @@ impl Player {
     /// Moves the player in its world (feet position). An open menu goes along.
     pub fn teleport(&self, x: f64, y: f64, z: f64) {
         call(json!({"op": "teleport", "player": self.name, "x": x, "y": y, "z": z}));
+    }
+
+    /// Sends the player to another server (`address` can be a server name of the proxy).
+    pub fn transfer(&self, address: &str, port: u16) {
+        call(json!({"op": "transfer", "player": self.name, "address": address, "port": port}));
+    }
+
+    /// Empties the whole inventory (main, armour and offhand).
+    pub fn clear_inventory(&self) {
+        call(json!({"op": "clear_inventory", "player": self.name}));
     }
 
     /// Text above the hotbar.
@@ -347,6 +362,16 @@ pub trait Plugin {
     fn on_block_interact(&mut self, player: &Player, block: &Block) -> bool {
         true
     }
+    /// A player uses the item in hand (in the air or on a block), e.g. a compass that opens a
+    /// menu. `item` is its identifier (`minecraft:compass`). Return false to cancel the use.
+    fn on_item_use(&mut self, player: &Player, item: &str) -> bool {
+        true
+    }
+    /// A player throws an item on the ground (the drop key, or dragging it out of the inventory).
+    /// `item` is its identifier. Return false to keep it in the inventory.
+    fn on_item_drop(&mut self, player: &Player, item: &str) -> bool {
+        true
+    }
     /// A player is about to take damage. Return false to cancel it.
     fn on_damage(&mut self, player: &Player, amount: f32) -> bool {
         true
@@ -404,6 +429,13 @@ pub fn online_players() -> Vec<Player> {
         .unwrap_or_default()
 }
 
+/// Latest value the proxy sent on a "ceres:*" channel (WaterdogPE with the CeresTroca plugin), e.g.
+/// `proxy_value("ceres:online")` = players per server as JSON (`{"minigames":12,"lobby":3}`).
+/// None while the proxy has not sent it (or the server is not behind the proxy).
+pub fn proxy_value(channel: &str) -> Option<String> {
+    call(json!({"op": "proxy_value", "key": channel}))["value"].as_str().map(String::from)
+}
+
 /// Sends a request to the server and returns its answer.
 pub fn call(request: Value) -> Value {
     let bytes = request.to_string().into_bytes();
@@ -458,7 +490,7 @@ pub fn dispatch(plugin: &mut dyn Plugin, event: &[u8]) {
         "menu_click" => plugin.on_menu_click(&player(), e["menu"].as_str().unwrap_or_default(), e["slot"].as_u64().unwrap_or(0) as u32),
         "menu_close" => plugin.on_menu_close(&player(), e["menu"].as_str().unwrap_or_default()),
         "task" => plugin.on_task(e["task"].as_u64().unwrap_or(0) as u32),
-        "chat" | "block_break" | "block_place" | "block_interact" | "damage" | "attack" => {
+        "chat" | "block_break" | "block_place" | "block_interact" | "item_use" | "item_drop" | "damage" | "attack" => {
             let block = || Block {
                 name: e["block"].as_str().unwrap_or_default().to_string(),
                 world: e["world"].as_str().unwrap_or_default().to_string(),
@@ -471,6 +503,8 @@ pub fn dispatch(plugin: &mut dyn Plugin, event: &[u8]) {
                 "block_break" => plugin.on_block_break(&player(), &block()),
                 "block_place" => plugin.on_block_place(&player(), &block()),
                 "block_interact" => plugin.on_block_interact(&player(), &block()),
+                "item_use" => plugin.on_item_use(&player(), e["item"].as_str().unwrap_or_default()),
+                "item_drop" => plugin.on_item_drop(&player(), e["item"].as_str().unwrap_or_default()),
                 "damage" => plugin.on_damage(&player(), e["amount"].as_f64().unwrap_or(0.0) as f32),
                 _ => plugin.on_attack(&player(), &Player::new(e["target"].as_str().unwrap_or_default())),
             };

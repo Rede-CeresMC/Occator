@@ -38,6 +38,7 @@ pub mod play_status {
 }
 
 mod batch;
+pub mod compat;
 pub mod packets;
 
 pub use batch::{COMPRESSION_NONE, COMPRESSION_ZLIB, decode_batch, encode_batch, packet};

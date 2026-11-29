@@ -254,7 +254,8 @@ impl Server {
         if !spawned {
             return Ok(());
         }
-        match protocol::read_auth_input_tail(r) {
+        let legacy = self.players.get(&sid).is_some_and(|p| p.protocol == protocol::compat::PROTOCOL_2193);
+        match protocol::read_auth_input_tail(r, legacy) {
             Ok(tail) => {
                 self.apply_input_flags(sid, &tail);
                 if let Some(u) = tail.use_item {
