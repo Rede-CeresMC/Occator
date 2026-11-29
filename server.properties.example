@@ -1,5 +1,7 @@
 motd=Occator
 server-port=19132
+# address to listen on: 0.0.0.0 = everyone; 127.0.0.1 = only this machine (behind a proxy)
+server-ip=0.0.0.0
 max-players=20
 gamemode=creative
 difficulty=peaceful
@@ -16,6 +18,8 @@ spawn-monsters=on
 # creeper and ghast explosions break blocks, endermen pick blocks up
 mob-griefing=on
 xbox-auth=on
+# NetherNet (how current Bedrock connects): off = RakNet only, enough behind a proxy such as WaterdogPE
+nethernet=on
 # NetherNet: UDP ports for players' connections (forward them on the router for players from outside)
 nethernet-udp-ports=19300-19399
 # NetherNet: public IP to offer (empty = the address the player typed)

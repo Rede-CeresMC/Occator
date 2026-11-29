@@ -23,6 +23,10 @@ mob-griefing=on
 pub struct Config {
     pub motd: String,
     pub port: u16,
+    /// address to listen on (0.0.0.0 = every interface; 127.0.0.1 = only this machine, e.g. behind a proxy)
+    pub server_ip: String,
+    /// NetherNet on/off (off: RakNet only, enough behind a proxy such as WaterdogPE)
+    pub nethernet: bool,
     pub max_players: usize,
     pub view_distance: i32,
     pub gamemode: i32,
@@ -78,6 +82,11 @@ impl Config {
         Config {
             motd: get("motd", "Occator"),
             port: get("server-port", "19132").parse().unwrap_or(19132),
+            server_ip: {
+                let ip = get("server-ip", "0.0.0.0");
+                if ip.parse::<std::net::IpAddr>().is_ok() { ip } else { "0.0.0.0".to_string() }
+            },
+            nethernet: flag(&get("nethernet", "on")),
             max_players: get("max-players", "20").parse().unwrap_or(20),
             view_distance: get("view-distance", "10").parse().unwrap_or(10).clamp(2, 32),
             gamemode: match get("gamemode", "survival").as_str() {

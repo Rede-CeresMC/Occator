@@ -61,7 +61,7 @@ fn main() {
     let worlds = WorldManager::load_all(&root.join("worlds"), &cfg.level_name, &gd)
         .unwrap_or_else(|e| fail("Failed to load worlds", e));
 
-    let addr = format!("0.0.0.0:{}", cfg.port).parse().unwrap();
+    let addr: std::net::SocketAddr = format!("{}:{}", cfg.server_ip, cfg.port).parse().unwrap();
     let rak = RakNetServer::bind(addr, 1).unwrap_or_else(|e| fail(&format!("Failed to bind {addr}/udp"), e));
     println!("[Net] RakNet listening on {addr} (UDP)");
     let mut transports: Vec<Box<dyn Transport>> = vec![Box::new(rak)];
@@ -70,12 +70,13 @@ fn main() {
     ceres_net::nethernet::set_udp_ports(cfg.nethernet_udp_ports.0, cfg.nethernet_udp_ports.1);
     ceres_net::nethernet::set_public_ip(&cfg.nethernet_public_ip);
     ceres_net::set_log_sink(logfile::log);
-    match NetherNetServer::start(addr, 1 << 40, &worlds.worlds[worlds.default].display_name, cfg.gamemode) {
-        Ok(n) => {
+    match cfg.nethernet.then(|| NetherNetServer::start(addr, 1 << 40, &worlds.worlds[worlds.default].display_name, cfg.gamemode)) {
+        None => println!("[Net] NetherNet off (nethernet=off in server.properties)"),
+        Some(Ok(n)) => {
             println!("[Net] NetherNet signalling on {addr} (TCP/HTTP), media on UDP {}-{}", cfg.nethernet_udp_ports.0, cfg.nethernet_udp_ports.1);
             transports.push(Box::new(n));
         }
-        Err(e) => eprintln!("[Net] NetherNet disabled: failed to bind {addr}/tcp: {e}"),
+        Some(Err(e)) => eprintln!("[Net] NetherNet disabled: failed to bind {addr}/tcp: {e}"),
     }
     ctrlc::set_handler(|| server::SHUTDOWN.store(true, std::sync::atomic::Ordering::SeqCst))
         .unwrap_or_else(|e| eprintln!("[Server] Ctrl+C handler not installed: {e}"));
