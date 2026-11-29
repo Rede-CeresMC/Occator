@@ -22,6 +22,13 @@ Player::new("Steve").send_message("§eOi do console!");</code></pre>
 <div class="sig">fn protocol(&amp;self) -&gt; u32</div>
 <p>Protocolo do jogo do jogador: <code>2225</code> = 1.26.60, <code>2193</code> = 1.26.50/1.26.52, <code>0</code> se não estiver online. Serve para avisar quem está numa versão que outro servidor da rede não aceita.</p>
 
+<h3 id="proxy_value"><code>proxy_value</code></h3>
+<div class="sig">fn proxy_value(&amp;self, channel: &amp;str) -&gt; Option&lt;String&gt;</div>
+<p>O último valor que a proxy (WaterdogPE com o plugin CeresTroca) mandou num canal <code>ceres:*</code> pela conexão <strong>deste jogador</strong>: o que a proxy sabe sobre ele. Hoje ela manda <code>ceres:beta</code> ao lobby (<code>"1"</code> = comprou o beta do Semi-Anarquia, <code>"0"</code> = não comprou). <code>None</code> fora da proxy ou antes da primeira mensagem. Para valores da rede toda, veja a função solta <a href="functions.html#proxy_value"><code>proxy_value</code></a>.</p>
+<pre><code class="language-rust">if player.proxy_value("ceres:beta").as_deref() == Some("1") {
+    player.transfer("anarquia", 19132);
+}</code></pre>
+
 <h3 id="send_message"><code>send_message</code></h3>
 <div class="sig">fn send_message(&amp;self, text: &amp;str)</div>
 <p>Uma mensagem no chat que só esse jogador vê.</p>

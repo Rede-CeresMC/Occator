@@ -57,6 +57,8 @@ struct HostState {
     players: Vec<String>,
     /// network protocol of each online player, same order as `players`
     protocols: Vec<u32>,
+    /// what the proxy sent on each player's connection, same order as `players`
+    player_proxy: Vec<std::collections::HashMap<String, String>>,
     /// what the proxy sent ("ceres:online" -> JSON...)
     proxy: std::collections::HashMap<String, String>,
     commands: Vec<(String, String)>,
@@ -108,6 +110,7 @@ impl LoadedPlugin {
             answer: Vec::new(),
             players: Vec::new(),
             protocols: Vec::new(),
+            player_proxy: Vec::new(),
             proxy: std::collections::HashMap::new(),
             commands: Vec::new(),
             tasks: Vec::new(),
@@ -133,6 +136,12 @@ impl LoadedPlugin {
                     "proxy_value" => {
                         let key = request["key"].as_str().unwrap_or_default();
                         json!({"value": state.proxy.get(key)})
+                    }
+                    "player_proxy_value" => {
+                        let who = request["player"].as_str().unwrap_or_default();
+                        let key = request["key"].as_str().unwrap_or_default();
+                        let i = state.players.iter().position(|n| n.eq_ignore_ascii_case(who));
+                        json!({"value": i.and_then(|i| state.player_proxy.get(i)).and_then(|m| m.get(key))})
                     }
                     "protocol" => {
                         let who = request["player"].as_str().unwrap_or_default();
@@ -198,7 +207,7 @@ impl LoadedPlugin {
     fn deliver(
         &mut self,
         event: &Value,
-        players: &[(String, u32)],
+        players: &[(String, u32, std::collections::HashMap<String, String>)],
         proxy: &std::collections::HashMap<String, String>,
         now: u64,
     ) -> Result<Vec<Value>, String> {
@@ -208,8 +217,9 @@ impl LoadedPlugin {
             state.proxy = proxy.clone();
         }
         state.now = now;
-        state.players = players.iter().map(|(n, _)| n.clone()).collect();
-        state.protocols = players.iter().map(|(_, p)| *p).collect();
+        state.players = players.iter().map(|(n, _, _)| n.clone()).collect();
+        state.protocols = players.iter().map(|(_, p, _)| *p).collect();
+        state.player_proxy = players.iter().map(|(_, _, v)| v.clone()).collect();
         state.actions.clear();
         self.store.set_fuel(FUEL_PER_EVENT).map_err(|e| e.to_string())?;
         let ptr = self.alloc.call(&mut self.store, bytes.len() as u32).map_err(|e| e.to_string())?;
@@ -427,8 +437,12 @@ impl Server {
 
     /// Delivers one event and carries out the plugin's requests. Returns true if it cancelled it.
     fn deliver_now(&mut self, idx: usize, event: &Value) -> bool {
-        let players: Vec<(String, u32)> =
-            self.players.values().filter(|p| p.state == State::Spawned).map(|p| (p.name.clone(), p.protocol)).collect();
+        let players: Vec<(String, u32, std::collections::HashMap<String, String>)> = self
+            .players
+            .values()
+            .filter(|p| p.state == State::Spawned)
+            .map(|p| (p.name.clone(), p.protocol, p.proxy_values.clone()))
+            .collect();
         let is_disable = event["event"] == "disable";
         let Some(p) = self.plugins.list.get_mut(idx) else { return false };
         if !p.enabled && !is_disable {

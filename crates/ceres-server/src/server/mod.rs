@@ -85,6 +85,9 @@ pub(crate) struct Player {
     compression: bool,
     /// network protocol of the client (2225 = 1.26.60, 2193 = 1.26.50/1.26.52; see ceres_protocol::compat)
     protocol: u32,
+    /// latest "ceres:*" values the proxy sent on this player's connection (e.g. "ceres:beta"),
+    /// read by plugins with ceres_plugin::Player::proxy_value
+    proxy_values: std::collections::HashMap<String, String>,
     name: String,
     entity_id: i64,
     world: usize,
@@ -341,6 +344,7 @@ impl Server {
                             state: State::AwaitNetworkSettings,
                             compression: false,
                             protocol: protocol::PROTOCOL,
+                            proxy_values: std::collections::HashMap::new(),
                             name: String::new(),
                             entity_id: 0,
                             world: self.worlds.default,

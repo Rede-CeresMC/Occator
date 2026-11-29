@@ -208,8 +208,16 @@ impl Server {
                 // ScriptMessage: the proxy talks to the server through the player's connection ("ceres:*")
                 let channel = r.string()?;
                 let value = r.string()?;
-                if channel.starts_with("ceres:") && channel != "ceres:ping" && self.proxy_values.len() < 64 && value.len() <= 4096 {
-                    self.proxy_values.insert(channel, value);
+                if channel.starts_with("ceres:") && channel != "ceres:ping" && value.len() <= 4096 {
+                    // per player (what the proxy knows about this player, e.g. "ceres:beta") and per server
+                    if let Some(p) = self.players.get_mut(&sid) {
+                        if p.proxy_values.len() < 32 || p.proxy_values.contains_key(&channel) {
+                            p.proxy_values.insert(channel.clone(), value.clone());
+                        }
+                    }
+                    if self.proxy_values.len() < 64 || self.proxy_values.contains_key(&channel) {
+                        self.proxy_values.insert(channel, value);
+                    }
                 }
             }
             (State::Spawned, protocol::mp::PLAYER_SKIN) => {

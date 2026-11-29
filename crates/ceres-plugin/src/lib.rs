@@ -45,6 +45,13 @@ impl Player {
         call(json!({"op": "protocol", "player": self.name}))["protocol"].as_u64().unwrap_or(0) as u32
     }
 
+    /// Latest value the proxy sent on a "ceres:*" channel through THIS player's connection
+    /// (WaterdogPE with the CeresTroca plugin), e.g. `player.proxy_value("ceres:beta")` = "1" when the
+    /// player bought the Semi-Anarquia beta. None while the proxy has not sent it.
+    pub fn proxy_value(&self, channel: &str) -> Option<String> {
+        call(json!({"op": "player_proxy_value", "player": self.name, "key": channel}))["value"].as_str().map(String::from)
+    }
+
     /// Chat message to this player (§ colour codes work).
     pub fn send_message(&self, text: &str) {
         call(json!({"op": "message", "player": self.name, "text": text}));
