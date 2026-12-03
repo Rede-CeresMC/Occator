@@ -9,6 +9,7 @@
 /server.out
 /*.log
 /debug/
+/backups/
 /resource_packs/
 /plugins/
 
@@ -27,13 +28,19 @@ __pycache__/
 /ops.txt
 /banned-*.txt
 /white-list.txt
+/permissions.json
 
 # local notes
 /GUIA-LOCAL.md
 
 # vanilla data from Mojang (all rights reserved): local only, never in the repository
 /data/behavior/
+# Java world generation: Mojang's worldgen data and third-party datapacks stay local
+/data/worldgen/vanilla/
+/data/worldgen/packs/
+/data/worldgen/java_blocks.json
 
 # documentation build output
 /site/_out/
 /_site/
+

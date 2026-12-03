@@ -1,0 +1,31 @@
+{
+  "type": "occator:sinkhole",
+  "probability": 0.0007,
+  "radius": {
+    "type": "minecraft:uniform",
+    "min_inclusive": 8,
+    "max_exclusive": 16
+  },
+  "depth": {
+    "type": "minecraft:uniform",
+    "min_inclusive": 18,
+    "max_exclusive": 35
+  },
+  "cavern_radius": {
+    "type": "minecraft:uniform",
+    "min_inclusive": 32,
+    "max_exclusive": 55
+  },
+  "cavern_height": {
+    "type": "minecraft:uniform",
+    "min_inclusive": 26,
+    "max_exclusive": 40
+  },
+  "wobble": 0.25,
+  "biomes": [
+    "minecraft:lush_caves",
+    "terralith:cave/underground_jungle",
+    "terralith:cave/fungal_caves",
+    "minecraft:lush_caves"
+  ]
+}

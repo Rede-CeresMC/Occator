@@ -26,6 +26,7 @@ mod nav;
 mod ride;
 mod spawn;
 mod traits;
+pub(crate) mod trading;
 mod vehicles;
 
 use super::*;
@@ -207,6 +208,8 @@ pub(crate) struct Mob {
     pub sent_head: f32,
     pub sent_meta: Vec<Meta>,
     pub sent_equip: Vec<i16>,
+    /// trade offers, rolled the first time someone trades
+    pub trades: Option<Box<trading::Trades>>,
 }
 
 impl Mob {
@@ -1011,6 +1014,7 @@ impl Server {
                         "hand": item(&m.equip.hand),
                         "offhand": item(&m.equip.offhand),
                         "armor": m.equip.armor.iter().map(item).collect::<Vec<_>>(),
+                        "trades": self.trades_json(m),
                     })
                 })
                 .collect();
@@ -1058,6 +1062,7 @@ impl Server {
                 let hand = item(self, &v["hand"]);
                 let off = item(self, &v["offhand"]);
                 let armor: Vec<ItemDesc> = (0..4).map(|i| item(self, &v["armor"][i])).collect();
+                let trades = self.trades_from_json(&v["trades"]).map(Box::new);
                 self.with_mob(eid, |s, m| {
                     if let Some(g) = groups {
                         m.groups = g;
@@ -1081,6 +1086,7 @@ impl Server {
                     m.yaw = v["yaw"].as_f64().unwrap_or(0.0) as f32;
                     m.health = (v["health"].as_f64().unwrap_or(m.t.max_health as f64) as f32).clamp(1.0, m.t.max_health);
                     m.owner = v["owner"].as_str().map(String::from);
+                    m.trades = trades;
                     m.name_tag = v["name"].as_str().map(String::from);
                     m.persistent = v["persistent"].as_bool().unwrap_or(false);
                     m.sitting = v["sitting"].as_bool().unwrap_or(false);

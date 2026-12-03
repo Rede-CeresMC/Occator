@@ -154,15 +154,17 @@ impl Column {
     }
 
     /// (subchunk count, LevelChunk payload)
-    pub(crate) fn network_payload(&self, gd: &GameData) -> (u32, Vec<u8>) {
-        let count = self
-            .subs
+    /// Payload for a dimension whose lowest section is `first` (index into `subs`) and that has
+    /// `sections` of them (the nether and the end start at y 0).
+    pub(crate) fn network_payload_range(&self, gd: &GameData, first: usize, sections: usize) -> (u32, Vec<u8>) {
+        let subs = &self.subs[first.min(self.subs.len())..(first + sections).min(self.subs.len())];
+        let count = subs
             .iter()
             .rposition(|s| s.as_ref().is_some_and(|s| !s.is_empty(gd.air_id)))
             .map(|i| i + 1)
             .unwrap_or(0);
         let mut w = W::with_capacity(16 * 1024);
-        for s in self.subs.iter().take(count) {
+        for s in subs.iter().take(count) {
             w.u8(8);
             match s {
                 Some(sub) => {
@@ -174,7 +176,7 @@ impl Column {
                 None => w.u8(0),
             }
         }
-        encode_biomes(self.biomes.as_deref(), &mut w);
+        encode_biomes_range(self.biomes.as_deref(), first, sections, &mut w);
         w.u8(0); // border blocks
         for tag in self.block_entities.values() {
             nbt::write_root(&mut w, "", tag, Flavor::Network);

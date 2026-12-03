@@ -73,6 +73,12 @@ BotApi
 BotMobs
 BotMobs2
 BotRed
+BotEnder
+BotEnder2
+BotSmith
+BotBeacon
+BotTrade
+BotPiston
 " > "$RUN/ops.txt"
 cat > "$RUN/server.properties" <<EOF
 motd=CeresMC Test
@@ -93,11 +99,19 @@ for _ in $(seq 1 100); do grep -q "Done" "$RUN/server.out" 2>/dev/null && break;
 
 export CERES_PORT=$PORT
 status=0
+# tools/run_tests.sh a_test.py b_test.py: only those tests, on one fresh server
+if [ $# -gt 0 ]; then
+    for t in "$@"; do python -I "tools/$t" || status=1; done
+    if grep -E "bad packet|panicked" "$RUN"/server*.out; then status=1; fi
+    [ $status -eq 0 ] && echo "ALL TESTS PASSED" || echo "SOME TESTS FAILED"
+    exit $status
+fi
 python -I tools/smoke_client.py || status=1
 python -I tools/blocks_test.py || status=1
 python -I tools/inventory_test.py || status=1
 python -I tools/commands_test.py || status=1
 python -I tools/containers_test.py || status=1
+python -I tools/enderchest_test.py || status=1
 python -I tools/crafting_test.py || status=1
 python -I tools/mining_test.py || status=1
 python -I tools/food_test.py || status=1
@@ -120,6 +134,14 @@ python -I tools/defense_test.py || status=1
 python -I tools/brewing_test.py || status=1
 python -I tools/music_test.py || status=1
 python -I tools/enchanting_test.py || status=1
+python -I tools/smithing_test.py || status=1
+python -I tools/beacon_test.py || status=1
+python -I tools/admin_test.py "$RUN" || status=1
+python -I tools/perms_test.py || status=1
+python -I tools/worldgen_test.py || status=1
+python -I tools/javagen_test.py || status=1
+python -I tools/trade_test.py || status=1
+python -I tools/piston_test.py || status=1
 python -I tools/cauldron_test.py || status=1
 python -I tools/redstone_test.py || status=1
 python -I tools/gameplay_test.py || status=1

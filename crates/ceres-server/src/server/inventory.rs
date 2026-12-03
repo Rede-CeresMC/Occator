@@ -40,7 +40,21 @@ pub(crate) struct Inventory {
     pub(crate) anvil_material: ItemDesc,
     /// the loom's banner pattern item (the banner and dye use the anvil's slots)
     pub(crate) loom_pattern: ItemDesc,
+    /// the smithing table's template (its base and addition use the anvil's slots)
+    pub(crate) smith_template: ItemDesc,
+    /// the beacon's payment slot, the pyramid layers of the open beacon, and the powers paid for
+    /// in the last request
+    pub(crate) beacon_payment: ItemDesc,
+    pub(crate) beacon_levels: u8,
+    pub(crate) beacon_paid: Option<(i32, i32)>,
+    /// the mob the player trades with, its unlocked offers, and the trade of the last request
+    /// (offer network id, times)
+    pub(crate) trading: Option<i64>,
+    pub(crate) trade_offers: Vec<super::mobs::trading::TradeOffer>,
+    pub(crate) trade_done: Option<(i32, u32)>,
     pub(crate) anvil_paid: Option<u32>,
+    /// the player's ender chest (27 slots), shown by any ender chest block they open
+    pub(crate) ender: [ItemDesc; 27],
 }
 
 /// UI id given to an open crafting table: it has no slots of its own (the grid is `craft_grid`).
@@ -92,7 +106,15 @@ impl Default for Inventory {
             anvil_input: ItemDesc::default(),
             anvil_material: ItemDesc::default(),
             loom_pattern: ItemDesc::default(),
+            smith_template: ItemDesc::default(),
+            beacon_payment: ItemDesc::default(),
+            beacon_levels: 0,
+            beacon_paid: None,
+            trading: None,
+            trade_offers: Vec::new(),
+            trade_done: None,
             anvil_paid: None,
+            ender: Default::default(),
         }
     }
 }
@@ -113,6 +135,8 @@ enum Loc {
     AnvilInput,
     AnvilMaterial,
     LoomPattern,
+    SmithTemplate,
+    BeaconPayment,
 }
 
 /// Slots of the enchanting table, grindstone and anvil: once one of them was used in a request,
@@ -120,7 +144,7 @@ enum Loc {
 fn is_station(loc: Loc) -> bool {
     matches!(
         loc,
-        Loc::EnchantInput | Loc::EnchantLapis | Loc::GrindInput | Loc::GrindAdditional | Loc::AnvilInput | Loc::AnvilMaterial | Loc::LoomPattern
+        Loc::EnchantInput | Loc::EnchantLapis | Loc::GrindInput | Loc::GrindAdditional | Loc::AnvilInput | Loc::AnvilMaterial | Loc::LoomPattern | Loc::SmithTemplate | Loc::BeaconPayment
     )
 }
 
@@ -179,6 +203,30 @@ fn locate(s: &SlotRef, open: Option<&OpenContainer>) -> Option<Loc> {
                 (super::loom::UI_LOOM_INPUT, super::loom::SLOT_LOOM_INPUT) => Some(Loc::AnvilInput),
                 (super::loom::UI_LOOM_DYE, super::loom::SLOT_LOOM_DYE) => Some(Loc::AnvilMaterial),
                 (super::loom::UI_LOOM_MATERIAL, super::loom::SLOT_LOOM_MATERIAL) => Some(Loc::LoomPattern),
+                _ => None,
+            }
+        }
+        // the trade screen keeps its two wanted items where the anvil does
+        super::mobs::trading::UI_TRADE_INPUT_A | super::mobs::trading::UI_TRADE_INPUT_B
+            if open.is_some_and(|c| c.ui == super::mobs::trading::TRADE_UI) =>
+        {
+            match (s.container, s.slot) {
+                (super::mobs::trading::UI_TRADE_INPUT_A, super::mobs::trading::SLOT_TRADE_A) => Some(Loc::AnvilInput),
+                (super::mobs::trading::UI_TRADE_INPUT_B, super::mobs::trading::SLOT_TRADE_B) => Some(Loc::AnvilMaterial),
+                _ => None,
+            }
+        }
+        super::beacon::UI_BEACON_PAYMENT => (open.is_some_and(|c| c.ui == super::beacon::BEACON_UI)
+            && s.slot == super::beacon::SLOT_BEACON_PAYMENT)
+            .then_some(Loc::BeaconPayment),
+        // the smithing table keeps its base and addition where the anvil does
+        super::smithing::UI_SMITH_INPUT | super::smithing::UI_SMITH_MATERIAL | super::smithing::UI_SMITH_TEMPLATE
+            if open.is_some_and(|c| c.ui == super::smithing::SMITHING_UI) =>
+        {
+            match (s.container, s.slot) {
+                (super::smithing::UI_SMITH_INPUT, super::smithing::SLOT_SMITH_INPUT) => Some(Loc::AnvilInput),
+                (super::smithing::UI_SMITH_MATERIAL, super::smithing::SLOT_SMITH_MATERIAL) => Some(Loc::AnvilMaterial),
+                (super::smithing::UI_SMITH_TEMPLATE, super::smithing::SLOT_SMITH_TEMPLATE) => Some(Loc::SmithTemplate),
                 _ => None,
             }
         }
@@ -475,6 +523,8 @@ impl Inventory {
             Loc::AnvilInput => &self.anvil_input,
             Loc::AnvilMaterial => &self.anvil_material,
             Loc::LoomPattern => &self.loom_pattern,
+            Loc::SmithTemplate => &self.smith_template,
+            Loc::BeaconPayment => &self.beacon_payment,
         }
     }
 
@@ -498,6 +548,8 @@ impl Inventory {
             Loc::AnvilInput => self.anvil_input = item,
             Loc::AnvilMaterial => self.anvil_material = item,
             Loc::LoomPattern => self.loom_pattern = item,
+            Loc::SmithTemplate => self.smith_template = item,
+            Loc::BeaconPayment => self.beacon_payment = item,
             Loc::Container(i) => {
                 if let Some(c) = self.container.as_mut() {
                     c.items[i] = item;
@@ -656,10 +708,14 @@ impl Inventory {
             self.anvil_input.clone(),
             self.anvil_material.clone(),
             self.loom_pattern.clone(),
+            self.smith_template.clone(),
+            self.beacon_payment.clone(),
         );
         self.anvil_paid = None;
         self.enchant_paid = None;
         self.grind_xp = None;
+        self.beacon_paid = None;
+        self.trade_done = None;
         let res = self.apply_inner(req, creative, gd);
         self.crafted = None;
         if res.is_none() {
@@ -679,6 +735,10 @@ impl Inventory {
             self.anvil_input = backup.13;
             self.anvil_material = backup.14;
             self.loom_pattern = backup.15;
+            self.smith_template = backup.16;
+            self.beacon_payment = backup.17;
+            self.beacon_paid = None;
+            self.trade_done = None;
             self.anvil_paid = None;
             self.enchant_paid = None;
             self.grind_xp = None;
@@ -707,6 +767,12 @@ impl Inventory {
         let mut grinding: Option<(ItemDesc, ItemDesc, u32)> = None;
         // anvil or cartography table: (input, material, input used, material used, cost)
         let mut anvil_use: Option<(ItemDesc, ItemDesc, u16, u16, u32)> = None;
+        // smithing table: (template, base, addition), one of each is used up
+        let mut smith_use: Option<(ItemDesc, ItemDesc, ItemDesc)> = None;
+        // beacon: the powers chosen, paid with one item from the payment slot
+        let mut beacon_use: Option<(i32, i32)> = None;
+        // trade: the offer and how many times
+        let mut trade_use: Option<(super::mobs::trading::TradeOffer, u32)> = None;
 
         for action in &req.actions {
             match *action {
@@ -751,6 +817,24 @@ impl Inventory {
                     self.crafted = Some(super::enchanting::enchanted(&self.enchant_input, &offer, gd));
                     enchant_choice = Some(i);
                 }
+                StackAction::CraftRecipe { net_id, reps, .. }
+                    if self.trade_offers.iter().any(|o| o.net_id == net_id) =>
+                {
+                    let open_ui = self.container.as_ref().map(|c| c.ui);
+                    let offer = self.trade_offers.iter().find(|o| o.net_id == net_id)?.clone();
+                    if open_ui != Some(super::mobs::trading::TRADE_UI) || trade_use.is_some() || recipe.is_some() || reps == 0 {
+                        return None;
+                    }
+                    let times = reps as u32;
+                    if times > offer.left {
+                        return None;
+                    }
+                    let mut out = offer.sell.clone();
+                    out.count = out.count.checked_mul(reps as u16)?;
+                    out.stack_id = 0;
+                    self.crafted = Some(out);
+                    trade_use = Some((offer, times));
+                }
                 StackAction::Anvil { filter } => {
                     let open_ui = self.container.as_ref().map(|c| c.ui);
                     let carto = open_ui == Some(super::cartography::CARTOGRAPHY_UI);
@@ -794,6 +878,16 @@ impl Inventory {
                     self.crafted = Some(out);
                     anvil_use = Some((self.anvil_input.clone(), self.anvil_material.clone(), n, n, 0));
                 }
+                StackAction::BeaconPayment { primary, secondary } => {
+                    let open_ui = self.container.as_ref().map(|c| c.ui);
+                    if open_ui != Some(super::beacon::BEACON_UI)
+                        || beacon_use.is_some()
+                        || !super::beacon::valid_choice(self.beacon_levels, primary, secondary)
+                    {
+                        return None;
+                    }
+                    beacon_use = Some((primary, secondary));
+                }
                 StackAction::Grindstone => {
                     let open_ui = self.container.as_ref().map(|c| c.ui);
                     if open_ui != Some(super::grindstone::GRINDSTONE_UI) || recipe.is_some() || enchant_choice.is_some() || grinding.is_some() {
@@ -812,10 +906,17 @@ impl Inventory {
                     let allowed = match r.block.as_str() {
                         "crafting_table" => !r.big || open_ui == Some(WORKBENCH_UI),
                         "stonecutter" => open_ui == Some(STONECUTTER_UI),
+                        "smithing_table" => open_ui == Some(super::smithing::SMITHING_UI),
                         _ => false,
                     };
-                    if recipe.is_some() || reps == 0 || !allowed {
+                    if recipe.is_some() || smith_use.is_some() || anvil_use.is_some() || reps == 0 || !allowed {
                         return None;
+                    }
+                    if r.smithing.is_some() {
+                        let out = super::smithing::result(r, &self.smith_template, &self.anvil_input, &self.anvil_material, gd)?;
+                        self.crafted = Some(out);
+                        smith_use = Some((self.smith_template.clone(), self.anvil_input.clone(), self.anvil_material.clone()));
+                        continue;
                     }
                     if let Some(u) = &r.multi {
                         let (out, used) = multi_result(u, &self.craft_grid, gd)?;
@@ -831,7 +932,9 @@ impl Inventory {
                     recipe = Some((r, reps as u16));
                 }
                 StackAction::Consume { count, src } => {
-                    if (recipe.is_none() && enchant_choice.is_none() && grinding.is_none() && anvil_use.is_none()) || count == 0 {
+                    if (recipe.is_none() && enchant_choice.is_none() && grinding.is_none() && anvil_use.is_none() && smith_use.is_none() && beacon_use.is_none() && trade_use.is_none())
+                        || count == 0
+                    {
                         return None;
                     }
                     let loc = locate(&src, self.container.as_ref())?;
@@ -855,7 +958,7 @@ impl Inventory {
                     touched.push(src);
                 }
                 StackAction::Move { count, src, dst } => {
-                    let station_used = enchant_choice.is_some() || grinding.is_some() || anvil_use.is_some();
+                    let station_used = enchant_choice.is_some() || grinding.is_some() || anvil_use.is_some() || smith_use.is_some() || beacon_use.is_some() || trade_use.is_some();
                     if station_used
                         && [locate(&src, self.container.as_ref()), locate(&dst, self.container.as_ref())]
                             .into_iter()
@@ -925,7 +1028,7 @@ impl Inventory {
                     touched.push(dst);
                 }
                 StackAction::Swap { a, b } => {
-                    let station_used = enchant_choice.is_some() || grinding.is_some() || anvil_use.is_some();
+                    let station_used = enchant_choice.is_some() || grinding.is_some() || anvil_use.is_some() || smith_use.is_some() || beacon_use.is_some() || trade_use.is_some();
                     if station_used
                         && [locate(&a, self.container.as_ref()), locate(&b, self.container.as_ref())]
                             .into_iter()
@@ -957,7 +1060,7 @@ impl Inventory {
                     touched.push(b);
                 }
                 StackAction::Drop { count, src } => {
-                    let station_used = enchant_choice.is_some() || grinding.is_some() || anvil_use.is_some();
+                    let station_used = enchant_choice.is_some() || grinding.is_some() || anvil_use.is_some() || smith_use.is_some() || beacon_use.is_some() || trade_use.is_some();
                     if station_used && locate(&src, self.container.as_ref()).is_some_and(is_station) {
                         return None;
                     }
@@ -1003,7 +1106,7 @@ impl Inventory {
                     touched.push(src);
                 }
                 StackAction::Remove { count, src } => {
-                    let station_used = enchant_choice.is_some() || grinding.is_some() || anvil_use.is_some();
+                    let station_used = enchant_choice.is_some() || grinding.is_some() || anvil_use.is_some() || smith_use.is_some() || beacon_use.is_some() || trade_use.is_some();
                     if station_used && locate(&src, self.container.as_ref()).is_some_and(is_station) {
                         return None;
                     }
@@ -1012,6 +1115,13 @@ impl Inventory {
                     }
                     let loc = locate(&src, self.container.as_ref())?;
                     let mut s = self.slot_ref(loc).clone();
+                    // the beacon's payment may also be "destroyed" instead of consumed
+                    if loc == Loc::BeaconPayment && beacon_use.is_some() && !s.is_empty() && count > 0 {
+                        let mut used = s.clone();
+                        used.count = (count as u16).min(s.count);
+                        consumed.push(used);
+                        consumed_from.push(loc);
+                    }
                     s.count = s.count.saturating_sub(count as u16);
                     if s.count > 0 {
                         s.stack_id = self.alloc_id();
@@ -1039,6 +1149,62 @@ impl Inventory {
                 return None;
             }
             self.anvil_paid = Some(cost);
+            consumed.clear();
+        }
+        // trade: exactly the wanted items (times the trades), only from the two trade slots
+        if let Some((offer, times)) = &trade_use {
+            let want: Vec<(ItemDesc, u32)> = std::iter::once(&offer.buy_a)
+                .chain(offer.buy_b.as_ref())
+                .map(|w| (w.clone(), w.count as u32 * times))
+                .collect();
+            let mut got = vec![0u32; want.len()];
+            for (loc, c) in consumed_from.iter().zip(&consumed) {
+                if !matches!(loc, Loc::AnvilInput | Loc::AnvilMaterial) {
+                    return None;
+                }
+                let i = want.iter().position(|(w, _)| w.id == c.id && w.meta == c.meta)?;
+                got[i] += c.count as u32;
+            }
+            if want.iter().zip(&got).any(|((_, n), g)| n != g) {
+                return None;
+            }
+            self.trade_done = Some((offer.net_id, *times));
+            consumed.clear();
+        }
+        // beacon: exactly one payment item from the payment slot (creative players pay nothing)
+        if let Some(choice) = beacon_use {
+            let paid: u16 = consumed_from
+                .iter()
+                .zip(&consumed)
+                .filter(|(l, c)| {
+                    **l == Loc::BeaconPayment && gd.items_by_id.get(&c.id).is_some_and(|i| super::beacon::is_payment(&i.name))
+                })
+                .map(|(_, c)| c.count)
+                .sum();
+            if consumed.len() != consumed_from.iter().filter(|l| **l == Loc::BeaconPayment).count()
+                || paid > 1
+                || (paid == 0 && !creative)
+            {
+                return None;
+            }
+            self.beacon_paid = Some(choice);
+            consumed.clear();
+        }
+        // smithing table: exactly one from each of its three slots, nothing else
+        if let Some((template, base, addition)) = smith_use {
+            let mut used = [0u16; 3];
+            for (loc, c) in consumed_from.iter().zip(&consumed) {
+                match loc {
+                    Loc::SmithTemplate if c.same_type(&template) => used[0] += c.count,
+                    Loc::AnvilInput if c.same_type(&base) => used[1] += c.count,
+                    Loc::AnvilMaterial if c.same_type(&addition) => used[2] += c.count,
+                    _ => return None,
+                }
+            }
+            if used != [1, 1, 1] {
+                return None;
+            }
+            self.anvil_paid = Some(0);
             consumed.clear();
         }
         // grindstone: both slots used up exactly (one each), nothing else
@@ -1134,6 +1300,8 @@ impl Inventory {
             &mut self.anvil_input,
             &mut self.anvil_material,
             &mut self.loom_pattern,
+            &mut self.smith_template,
+            &mut self.beacon_payment,
         ] {
             if !slot.is_empty() {
                 out.push(std::mem::take(slot));
@@ -1158,8 +1326,11 @@ impl Inventory {
             self.main.iter().enumerate().filter(|(_, it)| !it.is_empty()).map(|(i, it)| encode_slot(i, it)).collect();
         let armor_tags: Vec<Tag> =
             self.armor.iter().enumerate().filter(|(_, it)| !it.is_empty()).map(|(i, it)| encode_slot(i, it)).collect();
+        let ender_tags: Vec<Tag> =
+            self.ender.iter().enumerate().filter(|(_, it)| !it.is_empty()).map(|(i, it)| encode_slot(i, it)).collect();
         let mut fields = vec![
             ("HeldSlot".into(), Tag::Byte(self.held_slot as i8)),
+            ("EnderChest".into(), Tag::List(10, ender_tags)),
             ("Inventory".into(), Tag::List(10, main_tags)),
             ("Armor".into(), Tag::List(10, armor_tags)),
         ];
@@ -1202,6 +1373,15 @@ impl Inventory {
                 if let Some((slot, it)) = decode_item(self, entry) {
                     if slot < 4 {
                         self.armor[slot] = it;
+                    }
+                }
+            }
+        }
+        if let Some(list) = tag.get("EnderChest").and_then(|t| t.as_list()) {
+            for entry in list {
+                if let Some((slot, it)) = decode_item(self, entry) {
+                    if slot < 27 {
+                        self.ender[slot] = it;
                     }
                 }
             }
@@ -1389,6 +1569,14 @@ impl Server {
         let anvil_used = self.players.get(&sid).is_some_and(|p| p.inventory.anvil_paid.is_some());
         if ok && anvil_used {
             self.finish_anvil(sid);
+        }
+        let traded = self.players.get(&sid).is_some_and(|p| p.inventory.trade_done.is_some());
+        if ok && traded {
+            self.finish_trade(sid);
+        }
+        let beacon_paid = self.players.get(&sid).is_some_and(|p| p.inventory.beacon_paid.is_some());
+        if ok && beacon_paid {
+            self.finish_beacon(sid);
         }
         let ground = self.players.get(&sid).is_some_and(|p| p.inventory.grind_xp.is_some());
         if ok && ground {

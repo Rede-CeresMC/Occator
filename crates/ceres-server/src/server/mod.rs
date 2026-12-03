@@ -16,6 +16,12 @@ mod combat;
 mod cartography;
 mod dispenser;
 mod loom;
+mod smithing;
+mod beacon;
+mod pistons;
+mod backup;
+mod metrics;
+mod permissions;
 mod redstone;
 mod connections;
 mod commands;
@@ -160,6 +166,8 @@ pub(crate) struct Player {
     sent: HashSet<(i32, i32)>,
     queue: VecDeque<(i32, i32)>,
     spawn_sent: bool,
+    /// the dimension the client is showing (0 overworld, 1 nether, 2 the end)
+    dimension: u8,
     pkt_sec: u64,
     pkt_count: u32,
     /// packet kinds this player already sent (the first of each goes to server.log, to debug)
@@ -227,9 +235,15 @@ pub struct Server {
     /// brewing stands with something to do
     brewers: HashMap<(usize, [i32; 3]), brewing::BrewingState>,
     tick_ms: VecDeque<f32>,
+    /// when each of the last ticks started (real TPS over 5 s and 1 min)
+    tick_starts: VecDeque<Instant>,
+    /// last time a slow tick was reported
+    slow_tick_warned: Option<Instant>,
     started_at: Instant,
     /// lowercase names from ops.txt
     ops: HashSet<String>,
+    /// groups and permissions (permissions.json)
+    perms: permissions::Permissions,
     console: std::sync::mpsc::Receiver<String>,
     software: String,
     /// resource packs sent to the players (resource_packs/)
@@ -282,8 +296,14 @@ impl Server {
             furnaces: HashMap::new(),
             brewers: HashMap::new(),
             tick_ms: VecDeque::with_capacity(100),
+            tick_starts: VecDeque::with_capacity(1300),
+            slow_tick_warned: None,
             started_at: Instant::now(),
             ops: load_ops(),
+            perms: permissions::Permissions::load().unwrap_or_else(|e| {
+                eprintln!("[Permissions] {e} (using only the default group until it is fixed and /perm reload)");
+                permissions::Permissions::default_file()
+            }),
             console: spawn_console(),
             software: format!("Ceres-RS {}", env!("CARGO_PKG_VERSION")),
             packs: crate::packs::load_all(),
@@ -393,6 +413,7 @@ impl Server {
                             sent: HashSet::new(),
                             queue: VecDeque::new(),
                             spawn_sent: false,
+                            dimension: 0,
                             pkt_sec: 0,
                             pkt_count: 0,
                             seen_packets: Default::default(),

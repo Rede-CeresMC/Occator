@@ -49,7 +49,8 @@ impl WorldManager {
         }
         if worlds.is_empty() {
             println!("[Worlds] no worlds found in {}, creating flat world \"{default_name}\"...", root.display());
-            let created = World::create(&root.join(default_name), default_name, false, gd)?;
+            let flat = Generator::Flat { layers: generator::default_flat_layers(), biome: 1, bottom: 0 };
+            let created = World::create(&root.join(default_name), default_name, &flat, gd)?;
             worlds.push(created);
         }
         let default = worlds.iter().position(|w| w.folder == default_name).unwrap_or_else(|| {
@@ -59,11 +60,14 @@ impl WorldManager {
         Ok(WorldManager { root: root.to_path_buf(), worlds, default })
     }
 
-    pub fn create_world(&mut self, folder: &str, void_world: bool, gd: &GameData) -> Res<usize> {
+    pub fn create_world(&mut self, folder: &str, generator: &Generator, gd: &GameData) -> Res<usize> {
         if self.worlds.iter().any(|w| w.folder.eq_ignore_ascii_case(folder)) {
             return Err(format!("world \"{folder}\" already exists"));
         }
-        let w = World::create(&self.root.join(folder), folder, void_world, gd)?;
+        if self.root.join(folder).exists() {
+            return Err(format!("the folder \"{folder}\" already exists"));
+        }
+        let w = World::create(&self.root.join(folder), folder, generator, gd)?;
         self.worlds.push(w);
         Ok(self.worlds.len() - 1)
     }

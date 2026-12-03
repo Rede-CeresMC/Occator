@@ -1,0 +1,20 @@
+{
+  "type": "occator:crater",
+  "probability": 0.0004,
+  "radius": {
+    "type": "minecraft:uniform",
+    "min_inclusive": 26,
+    "max_exclusive": 48
+  },
+  "depth": {
+    "type": "minecraft:uniform",
+    "min_inclusive": 0.3,
+    "max_exclusive": 0.4
+  },
+  "shaft": {
+    "type": "minecraft:uniform",
+    "min_inclusive": 30,
+    "max_exclusive": 60
+  },
+  "wobble": 0.14
+}

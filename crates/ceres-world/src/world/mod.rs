@@ -13,10 +13,13 @@ use std::rc::Rc;
 
 mod chunk;
 mod column;
+pub mod generator;
+pub mod java_gen;
 mod leveldb;
 mod manager;
 mod palette;
 
+pub use generator::Generator;
 pub use manager::WorldManager;
 
 use chunk::*;
@@ -82,6 +85,12 @@ pub struct World {
     cache_2193: HashMap<(i32, i32), Rc<Vec<u8>>>,
     /// for flat worlds: what an ungenerated chunk looks like
     flat_template: Option<Column>,
+    /// what chunks that are not on disk yet look like
+    pub generator: Generator,
+    /// the Java generator's dimension and workers (made when first needed)
+    java: Option<java_gen::JavaGen>,
+    /// fluids in chunks just generated that must start flowing (springs); the server drains it
+    pub fluid_ticks: Vec<[i32; 3]>,
 }
 
 impl World {
@@ -104,6 +113,7 @@ impl World {
         let void_world = gen_name.eq_ignore_ascii_case("void");
         let flat = !void_world && (geti("Generator") == Some(2) || gen_name.eq_ignore_ascii_case("flat"));
         let do_daylight_cycle = geti("dodaylightcycle").map(|v| v != 0).unwrap_or(true);
+        let generator = Generator::from_level_dat(&ld);
         let db = DB::open(dir.join("db"), bedrock_options()).map_err(|e| format!("leveldb {}: {e}", dir.display()))?;
         Ok(World {
             dir: dir.to_path_buf(),
@@ -124,25 +134,54 @@ impl World {
             cache: HashMap::new(),
             cache_2193: HashMap::new(),
             flat_template: None,
+            generator,
+            java: None,
+            fluid_ticks: Vec::new(),
         })
     }
 
-    /// Creates a brand-new flat or void world on disk with `level.dat` and initial spawn chunk.
-    pub fn create(dir: &Path, name: &str, void_world: bool, gd: &GameData) -> Res<World> {
+    /// Creates a brand-new world on disk with `level.dat` (and, for void worlds, a small platform
+    /// to stand on). `generator`: `None` = void, `Flat` = layers, `Normal` = noise terrain.
+    pub fn create(dir: &Path, name: &str, generator: &Generator, gd: &GameData) -> Res<World> {
         std::fs::create_dir_all(dir.join("db")).map_err(|e| format!("mkdir {}: {e}", dir.display()))?;
-        let spawn_y = if void_world { 65 } else { 4 };
-        let ld = Tag::Compound(vec![
+        let void_world = matches!(generator, Generator::None);
+        let spawn = match generator {
+            Generator::None => [0, 65, 0],
+            Generator::Java { dimension, seed } => java_gen::JavaGen::new(dimension, *seed, gd)?.find_spawn(gd),
+            _ => generator.spawn_hint(gd),
+        };
+        let mut fields = vec![
             ("LevelName".into(), Tag::String(name.to_string())),
-            ("Generator".into(), Tag::Int(2)),
-            ("generatorName".into(), Tag::String(if void_world { "void" } else { "flat" }.into())),
-            ("SpawnX".into(), Tag::Int(0)),
-            ("SpawnY".into(), Tag::Int(spawn_y)),
-            ("SpawnZ".into(), Tag::Int(0)),
+            ("SpawnX".into(), Tag::Int(spawn[0])),
+            ("SpawnY".into(), Tag::Int(spawn[1])),
+            ("SpawnZ".into(), Tag::Int(spawn[2])),
             ("Time".into(), Tag::Long(1000)),
             ("dodaylightcycle".into(), Tag::Byte(1)),
             ("StorageVersion".into(), Tag::Int(LEVEL_DAT_VERSION)),
-        ]);
-        write_level_dat_file(&dir.join("level.dat"), LEVEL_DAT_VERSION, &ld)?;
+        ];
+        match generator {
+            Generator::Java { dimension, seed } => {
+                fields.push(("Generator".into(), Tag::Int(1)));
+                fields.push(("generatorName".into(), Tag::String("occator_java".into())));
+                fields.push(("OccatorDimension".into(), Tag::String(dimension.clone())));
+                fields.push(("RandomSeed".into(), Tag::Long(*seed)));
+            }
+            Generator::Normal { seed } => {
+                fields.push(("Generator".into(), Tag::Int(1)));
+                fields.push(("generatorName".into(), Tag::String("occator_normal".into())));
+                fields.push(("RandomSeed".into(), Tag::Long(*seed)));
+            }
+            Generator::Flat { layers, biome, .. } => {
+                fields.push(("Generator".into(), Tag::Int(2)));
+                fields.push(("generatorName".into(), Tag::String("flat".into())));
+                fields.push(("FlatWorldLayers".into(), Tag::String(generator::flat_layers_json(layers, *biome))));
+            }
+            _ => {
+                fields.push(("Generator".into(), Tag::Int(2)));
+                fields.push(("generatorName".into(), Tag::String("void".into())));
+            }
+        }
+        write_level_dat_file(&dir.join("level.dat"), LEVEL_DAT_VERSION, &Tag::Compound(fields))?;
         let mut w = World::open(dir)?;
         if void_world {
             // Single bedrock platform at (0, 64, 0) so players don't fall into the void immediately
@@ -150,18 +189,6 @@ impl World {
             for dx in -2..=2 {
                 for dz in -2..=2 {
                     w.set_block([dx, 64, dz], stone, gd);
-                }
-            }
-        } else {
-            let bedrock = gd.default_block("minecraft:bedrock").unwrap_or(gd.fallback_id);
-            let dirt = gd.default_block("minecraft:dirt").unwrap_or(gd.fallback_id);
-            let grass = gd.default_block("minecraft:grass_block").unwrap_or(dirt);
-            for x in 0..16 {
-                for z in 0..16 {
-                    w.set_block([x, 0, z], bedrock, gd);
-                    w.set_block([x, 1, z], dirt, gd);
-                    w.set_block([x, 2, z], dirt, gd);
-                    w.set_block([x, 3, z], grass, gd);
                 }
             }
         }
@@ -234,10 +261,10 @@ impl World {
         if !self.columns.contains_key(&(x, z)) {
             let col = match Column::load(&mut self.db, x, z, gd) {
                 Ok(Some(c)) => c,
-                Ok(None) => self.missing_column(gd),
+                Ok(None) => self.missing_column(x, z, gd),
                 Err(e) => {
                     eprintln!("[World {}] chunk {x},{z} is corrupted: {e}", self.folder);
-                    self.missing_column(gd)
+                    self.missing_column(x, z, gd)
                 }
             };
             self.columns.insert((x, z), col);
@@ -245,7 +272,18 @@ impl World {
         self.columns.get_mut(&(x, z)).unwrap()
     }
 
-    fn missing_column(&mut self, gd: &GameData) -> Column {
+    fn missing_column(&mut self, x: i32, z: i32, gd: &GameData) -> Column {
+        if let Some(j) = self.java_gen(gd) {
+            // needed right now (a block read): made on this thread
+            return j.generate_now(x, z, gd);
+        }
+        if let Some(mut c) = self.generator.generate(x, z, gd) {
+            // flat chunks are cheap to make again: only changed ones are written
+            if matches!(self.generator, Generator::Flat { .. }) {
+                c.dirty = 0;
+            }
+            return c;
+        }
         if self.flat && !self.void_world {
             if self.flat_template.is_none() {
                 let (sx, sz) = (self.spawn[0] >> 4, self.spawn[2] >> 4);
@@ -266,6 +304,67 @@ impl World {
         Column::empty()
     }
 
+    fn java_gen(&mut self, gd: &GameData) -> Option<&mut java_gen::JavaGen> {
+        let Generator::Java { dimension, seed } = &self.generator else { return None };
+        if self.java.is_none() {
+            match java_gen::JavaGen::new(dimension, *seed, gd) {
+                Ok(j) => self.java = Some(j),
+                Err(e) => {
+                    eprintln!("[World {}] Java generator: {e}; new chunks stay empty", self.folder);
+                    self.generator = Generator::None;
+                    return None;
+                }
+            }
+        }
+        self.java.as_mut()
+    }
+
+    /// Whether chunk x/z can be sent now. A chunk the Java generator still has to make is asked
+    /// for (made on its worker threads) and false is returned until it is done.
+    pub fn chunk_ready(&mut self, x: i32, z: i32, gd: &GameData) -> bool {
+        if self.columns.contains_key(&(x, z)) || !matches!(self.generator, Generator::Java { .. }) {
+            return true;
+        }
+        if self.java.as_ref().is_some_and(|j| j.is_pending(x, z)) {
+            return false;
+        }
+        if self.db.get(&chunk_key(x, z, TAG_VERSION, None)).is_some() || self.db.get(&chunk_key(x, z, TAG_VERSION_OLD, None)).is_some() {
+            return true;
+        }
+        match self.java_gen(gd) {
+            Some(j) => {
+                j.request(x, z);
+                false
+            }
+            None => true,
+        }
+    }
+
+    /// Takes in the chunks the workers finished.
+    pub fn poll_generated(&mut self, gd: &GameData) -> usize {
+        let Some(j) = self.java.as_mut() else { return 0 };
+        let done = j.take_done(gd);
+        let n = done.len();
+        for (key, col, ticks) in done {
+            // a chunk made meanwhile on the main thread wins
+            if let std::collections::hash_map::Entry::Vacant(v) = self.columns.entry(key) {
+                v.insert(col);
+                self.fluid_ticks.extend(ticks);
+            }
+        }
+        n
+    }
+
+    /// The Bedrock dimension the client shows this world as: 0 overworld, 1 nether, 2 the end
+    /// (worlds made by the Java generator from the nether or end dimension).
+    pub fn bedrock_dimension(&self) -> u8 {
+        match &self.generator {
+            Generator::Java { dimension, .. } if dimension.ends_with("the_nether") => 1,
+            Generator::Java { dimension, .. } if dimension.ends_with("the_end") => 2,
+            _ => 0,
+        }
+    }
+
     /// Ready-to-send batch payload (compression prefix included) for one chunk.
     /// `legacy`: for a 1.26.50/52 client (protocol 2193).
     pub fn chunk_batch(&mut self, x: i32, z: i32, gd: &GameData, legacy: bool) -> Rc<Vec<u8>> {
@@ -273,8 +372,10 @@ impl World {
         if let Some(b) = cached {
             return b.clone();
         }
-        let (count, payload) = self.column(x, z, gd).network_payload(gd);
-        let mut pk = protocol::level_chunk(x, z, count, &payload);
+        let dim = self.bedrock_dimension();
+        let (first, sections) = dimension_sections(dim);
+        let (count, payload) = self.column(x, z, gd).network_payload_range(gd, first, sections);
+        let mut pk = protocol::level_chunk(x, z, dim as i32, count, &payload);
         if legacy {
             if let Some(old) = protocol::compat::to_2193(&pk) {
                 pk = old;
@@ -388,6 +489,21 @@ impl World {
         self.columns.retain(|(x, z), c| c.is_dirty() || keep(*x, *z));
     }
 }
+
+/// (first stored section, section count) a dimension's chunks are sent with. The nether and the
+/// end start at y 0 and are sent taller than vanilla Bedrock's (see `dimension_heights`).
+pub fn dimension_sections(dim: u8) -> (usize, usize) {
+    let first = (-MIN_SUBCHUNK) as usize;
+    match dim {
+        1 => (first, 16),
+        2 => (first, 24),
+        _ => (0, SUBCHUNK_COUNT),
+    }
+}
+
+/// Height ranges given to the client (DimensionData): nether 0..256 (Incendium uses up to 192),
+/// end 0..384 (Nullscape).
+pub const DIMENSION_HEIGHTS: [(&str, i32, i32, i32); 2] = [("minecraft:nether", 0, 256, 2), ("minecraft:the_end", 0, 384, 3)];
 
 fn write_level_dat_file(path: &Path, version: i32, tag: &Tag) -> Res<()> {
     let payload = nbt::to_le(tag);

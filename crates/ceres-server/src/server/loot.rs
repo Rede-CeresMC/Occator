@@ -60,6 +60,7 @@ fn table(name: &str) -> Option<Vec<Drop>> {
             "melon_block" => vec![always("minecraft:melon_slice", 3, 7, true)],
             "clay" => vec![always("minecraft:clay_ball", 4, 4, false)],
             "bookshelf" => vec![always("minecraft:book", 3, 3, false)],
+            "ender_chest" => vec![always("minecraft:obsidian", 8, 8, false)],
             "snow" => vec![always("minecraft:snowball", 4, 4, false)],
             "snow_layer" => vec![always("minecraft:snowball", 1, 1, false)],
             "oak_leaves" | "dark_oak_leaves" => vec![

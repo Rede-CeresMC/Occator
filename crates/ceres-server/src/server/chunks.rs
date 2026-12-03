@@ -77,6 +77,8 @@ impl Server {
         self.tick_worlds();
         self.tick_players_survival();
         self.tick_furnaces();
+        self.tick_beacons();
+        self.tick_backups();
         self.tick_brewing();
         self.tick_items();
         self.tick_falling();
@@ -101,6 +103,14 @@ impl Server {
         self.poll_plugin_reload();
         self.tick_plugin_tasks();
 
+        // chunks the Java generators finished
+        for (i, w) in self.worlds.worlds.iter_mut().enumerate() {
+            w.poll_generated(&self.gd);
+            // springs start flowing (only the spring itself: its neighbours may not be loaded)
+            for p in std::mem::take(&mut w.fluid_ticks) {
+                self.liquid_queue.entry((i, p)).or_insert(self.ticks + 1);
+            }
+        }
         let sids: Vec<SessionId> = self.players.keys().copied().collect();
         for sid in sids {
             let Some(p) = self.players.get_mut(&sid) else { continue };
@@ -128,13 +138,27 @@ impl Server {
             let world = &mut self.worlds.worlds[p.world];
             let ti = self.owner.get(&sid).copied();
             let legacy = p.protocol == protocol::compat::PROTOCOL_2193;
-            for _ in 0..budget {
+            // chunks the Java generator is still making wait in the queue, in order
+            let mut waiting = Vec::new();
+            let mut sent = 0;
+            let mut looked = 0;
+            let max_look = p.queue.len();
+            while sent < budget && looked < max_look {
+                looked += 1;
                 let Some((x, z)) = p.queue.pop_front() else { break };
+                if !world.chunk_ready(x, z, &self.gd) {
+                    waiting.push((x, z));
+                    continue;
+                }
+                sent += 1;
                 let batch = world.chunk_batch(x, z, &self.gd, legacy);
                 p.sent.insert((x, z));
                 if let Some(ti) = ti {
                     self.transports[ti].send(sid, &batch);
                 }
+            }
+            for c in waiting.into_iter().rev() {
+                p.queue.push_front(c);
             }
             if p.queue.is_empty() && !p.spawn_sent {
                 p.spawn_sent = true;
@@ -157,6 +181,7 @@ impl Server {
             self.tick_ms.pop_front();
         }
         self.tick_ms.push_back(ms);
+        self.record_tick(tick_start, ms);
     }
 
     pub(crate) fn flush_players(&mut self) {

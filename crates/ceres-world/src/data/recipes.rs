@@ -31,6 +31,17 @@ pub struct Recipe {
     /// a "multi" recipe (book copying, map copying...): the server works out the result from
     /// the grid; this is its UUID
     pub multi: Option<String>,
+    /// smithing table recipe: inputs are [template, base, addition]; a trim recipe has no fixed
+    /// output (the server copies the base with its new trim)
+    pub smithing: Option<Smithing>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Smithing {
+    /// netherite upgrade: the base becomes the output item, keeping damage, name and enchantments
+    Transform,
+    /// armor trim: pattern from the template, material from the addition
+    Trim,
 }
 
 /// A UUID as the protocol writes it: each 8-byte half little-endian.
@@ -177,6 +188,7 @@ pub(crate) fn load_recipes(dir: &Path, items: &HashMap<String, ItemInfo>) -> Res
     let mut multi = W::with_capacity(1024);
     let mut multi_n = 0u32;
     let mut multi_uuids: Vec<String> = Vec::new();
+    let mut smithing: Vec<&serde_json::Value> = Vec::new();
 
     for r in data["recipes"].as_array().ok_or("recipes.json: no recipes")? {
         let ty = r["type"].as_i64().unwrap_or(-1);
@@ -189,8 +201,12 @@ pub(crate) fn load_recipes(dir: &Path, items: &HashMap<String, ItemInfo>) -> Res
             }
             continue;
         }
+        if ty == 6 || ty == 7 {
+            smithing.push(r);
+            continue;
+        }
         if block == "deprecated" || !(ty == 0 || ty == 1 || ty == 3) {
-            continue; // multi, smithing and deprecated recipes are not supported yet
+            continue; // deprecated recipes and unknown types
         }
         let outputs: Vec<ItemDesc> =
             r["output"].as_array().map(|a| a.iter().filter_map(|o| output_of(o, items)).collect()).unwrap_or_default();
@@ -252,6 +268,7 @@ pub(crate) fn load_recipes(dir: &Path, items: &HashMap<String, ItemInfo>) -> Res
                     block: block.to_string(),
                     big: width > 2 || height > 2,
                     multi: None,
+                    smithing: None,
                 },
             );
         } else {
@@ -282,7 +299,7 @@ pub(crate) fn load_recipes(dir: &Path, items: &HashMap<String, ItemInfo>) -> Res
             shapeless.varint(net_id);
             shapeless_n += 1;
             let big = inputs.iter().map(|(_, c)| *c as usize).sum::<usize>() > 4;
-            recipes.insert(net_id, Recipe { inputs, output: first, block: block.to_string(), big, multi: None });
+            recipes.insert(net_id, Recipe { inputs, output: first, block: block.to_string(), big, multi: None, smithing: None });
         }
     }
     // multi recipes get network ids after the others
@@ -292,7 +309,53 @@ pub(crate) fn load_recipes(dir: &Path, items: &HashMap<String, ItemInfo>) -> Res
         multi.bytes(&b);
         multi.uvarint(net_id as u32);
         multi_n += 1;
-        recipes.insert(net_id, Recipe { inputs: Vec::new(), output: ItemDesc::default(), block: "crafting_table".into(), big: false, multi: Some(u) });
+        recipes.insert(net_id, Recipe { inputs: Vec::new(), output: ItemDesc::default(), block: "crafting_table".into(), big: false, multi: Some(u), smithing: None });
+    }
+
+    // smithing table: transform (netherite) and trim recipes, after the multi recipes
+    let mut transform = W::with_capacity(4096);
+    let mut transform_n = 0u32;
+    let mut trim = W::with_capacity(512);
+    let mut trim_n = 0u32;
+    for r in smithing {
+        let ing = |k: &str| ingredient_of(&r[k]);
+        let (Some(template), Some(base), Some(addition)) = (ing("template"), ing("base"), ing("addition")) else { continue };
+        let name = r["id"].as_str().unwrap_or("");
+        let block = r["block"].as_str().unwrap_or("smithing_table");
+        let kind = if r["type"].as_i64() == Some(6) { Smithing::Transform } else { Smithing::Trim };
+        let output = if kind == Smithing::Transform {
+            match output_of(&r["result"], items) {
+                Some(o) => o,
+                None => continue,
+            }
+        } else {
+            ItemDesc::default()
+        };
+        net_id += 1;
+        let w = if kind == Smithing::Transform { &mut transform } else { &mut trim };
+        w.string(name);
+        write_ingredient(w, Some(&template));
+        write_ingredient(w, Some(&base));
+        write_ingredient(w, Some(&addition));
+        if kind == Smithing::Transform {
+            write_stack(w, &output);
+            transform_n += 1;
+        } else {
+            trim_n += 1;
+        }
+        w.string(block);
+        w.varint(net_id);
+        recipes.insert(
+            net_id,
+            Recipe {
+                inputs: vec![template, base, addition],
+                output,
+                block: "smithing_table".into(),
+                big: false,
+                multi: None,
+                smithing: Some(kind),
+            },
+        );
     }
 
     let id_of = |name: &str| items.get(name).map(|i| i.id as i32);
@@ -303,9 +366,13 @@ pub(crate) fn load_recipes(dir: &Path, items: &HashMap<String, ItemInfo>) -> Res
         w.bytes(&shapeless.0);
         w.uvarint(multi_n);
         w.bytes(&multi.0);
-        for _ in 0..5 {
-            w.uvarint(0); // user data shapeless, chemistry x2, smithing transform, smithing trim
+        for _ in 0..3 {
+            w.uvarint(0); // user data shapeless, chemistry x2
         }
+        w.uvarint(transform_n);
+        w.bytes(&transform.0);
+        w.uvarint(trim_n);
+        w.bytes(&trim.0);
         let potions: Vec<[i32; 6]> = data["potionMixes"]
             .as_array()
             .map(|a| {

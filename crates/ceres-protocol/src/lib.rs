@@ -15,6 +15,8 @@ pub mod id {
     pub const RESOURCE_PACK_CLIENT_RESPONSE: u32 = 0x08;
     pub const START_GAME: u32 = 0x0b;
     pub const LEVEL_CHUNK: u32 = 0x3a;
+    pub const CHANGE_DIMENSION: u32 = 0x3d;
+    pub const DIMENSION_DATA: u32 = 0xb4;
     pub const REQUEST_CHUNK_RADIUS: u32 = 0x45;
     pub const CHUNK_RADIUS_UPDATED: u32 = 0x46;
     pub const SET_LOCAL_PLAYER_AS_INITIALIZED: u32 = 0x71;

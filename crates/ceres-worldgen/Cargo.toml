@@ -1,0 +1,14 @@
+[package]
+name = "ceres-worldgen"
+description = "Java Edition world generation (noise, biomes, surface rules) driven by datapacks, translated from misode/deepslate"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+serde_json.workspace = true
+flate2.workspace = true
+zip = { version = "2", default-features = false, features = ["deflate"] }
+
+[dev-dependencies]

@@ -22,7 +22,7 @@ pub use biomes::BiomeInfo;
 pub use blocks::BlockStateInfo;
 use creative::*;
 pub use creative::{CreativeEntry, extra_data};
-pub use recipes::{Ingredient, Recipe};
+pub use recipes::{Ingredient, Recipe, Smithing};
 use recipes::*;
 use voxel_shapes::*;
 

@@ -285,3 +285,28 @@ pub(crate) fn enchanted(input: &ItemDesc, offer: &EnchantOffer, gd: &GameData) -
     }
     out
 }
+
+/// A random enchantment for a book a librarian sells: (id, level). Mending (26) is in the
+/// villager pool too, as vanilla.
+pub(crate) fn random_book_enchant() -> (u8, u8) {
+    const MENDING: (u8, u8) = (26, 1);
+    let n = TABLE.len() as u32 + 2;
+    match rand_range(0, n - 1) as usize {
+        i if i < TABLE.len() => (TABLE[i].0, rand_range(1, TABLE[i].1 as u32) as u8),
+        i if i == TABLE.len() => (INFINITY.0, 1),
+        _ => MENDING,
+    }
+}
+
+impl Server {
+    /// `enchant_with_levels` of a trade table: the item as the enchanting table would make it at
+    /// that many levels (unchanged when it cannot be enchanted).
+    pub(crate) fn enchant_with_levels(&self, item: &ItemDesc, levels: u32) -> ItemDesc {
+        let Some((kind, enchantability)) = self.enchant_kind(item) else { return item.clone() };
+        let mut out = item.clone();
+        for (id, level) in self.roll_enchants(kind, enchantability, levels) {
+            durability::set_enchant(&mut out, id as i16, level as i16);
+        }
+        out
+    }
+}

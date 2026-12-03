@@ -24,3 +24,7 @@ nethernet=on
 nethernet-udp-ports=19300-19399
 # NetherNet: public IP to offer (empty = the address the player typed)
 nethernet-public-ip=
+# automatic backups of the worlds and players into backups/, every N minutes (0 = off; /backup makes one now)
+backup-interval=0
+# how many backups to keep (older ones are deleted)
+backup-keep=10

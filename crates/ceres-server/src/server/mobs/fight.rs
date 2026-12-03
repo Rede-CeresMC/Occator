@@ -1000,6 +1000,10 @@ impl Server {
         if self.use_lead(sid, m, &held_name, gm) {
             return;
         }
+        // villagers and wandering traders: their trade screen (a name tag still names them)
+        if !sneaking && held_name != "minecraft:name_tag" && self.open_trade(sid, m) {
+            return;
+        }
         // a spawn egg of the same mob makes a baby
         if super::super::useitems::egg_entity(&held_name).as_deref() == Some(m.def.id.as_str()) {
             let at = [m.pos[0] + 0.3, m.pos[1], m.pos[2] + 0.3];

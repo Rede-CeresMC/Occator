@@ -347,6 +347,7 @@ impl Server {
         let Some(p_world) = self.players.get(&sid).map(|p| p.world) else { return };
         let spawn = self.worlds.worlds[p_world].safe_spawn(&self.gd);
         let time = self.worlds.worlds[p_world].time as i32;
+        let dimension = self.worlds.worlds[p_world].bedrock_dimension();
 
         let nametag = self.nametag_of(&self.players[&sid]);
         let p = self.players.get_mut(&sid).unwrap();
@@ -367,7 +368,11 @@ impl Server {
             block_definitions: &self.gd.block_definitions,
             block_definition_count: self.gd.block_definition_count,
             pvp: self.cfg.pvp,
+            dimension: dimension as i32,
         }));
+        p.dimension = dimension;
+        // taller nether and end, for worlds made by the Java generator (Incendium, Nullscape)
+        p.out.push(protocol::dimension_data(&ceres_world::DIMENSION_HEIGHTS));
         p.out.push(self.gd.item_registry.clone());
         p.out.push(self.gd.actor_identifiers.clone());
         p.out.push(self.gd.biome_definitions.clone());

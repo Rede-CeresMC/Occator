@@ -43,12 +43,12 @@ pub fn network_chunk_publisher_update(pos: [i32; 3], radius_blocks: u32) -> Vec<
     })
 }
 
-pub fn level_chunk(x: i32, z: i32, sub_chunk_count: u32, payload: &[u8]) -> Vec<u8> {
+pub fn level_chunk(x: i32, z: i32, dimension: i32, sub_chunk_count: u32, payload: &[u8]) -> Vec<u8> {
     let mut w = W::with_capacity(payload.len() + 24);
     w.uvarint(id::LEVEL_CHUNK);
     w.varint(x);
     w.varint(z);
-    w.varint(0); // dimension
+    w.varint(dimension);
     w.uvarint(sub_chunk_count);
     w.bool(false); // client request sub chunk limit: none
     w.bool(false); // cache enabled
@@ -57,6 +57,37 @@ pub fn level_chunk(x: i32, z: i32, sub_chunk_count: u32, payload: &[u8]) -> Vec<
     w.bytes(payload);
     w.bool(false); // client biome update
     w.0
+}
+
+/// Moves the player to another dimension (0 overworld, 1 nether, 2 the end): the client shows the
+/// loading screen until it has chunks around `pos`.
+pub fn change_dimension(dimension: i32, pos: [f32; 3], respawn: bool) -> Vec<u8> {
+    packet(id::CHANGE_DIMENSION, |w| {
+        w.varint(dimension);
+        for v in pos {
+            w.f32_le(v);
+        }
+        w.bool(respawn);
+        w.bool(false); // no loading screen id
+    })
+}
+
+/// Height range of dimensions: (name such as "minecraft:nether", min y, height, generator type).
+pub fn dimension_data(defs: &[(&str, i32, i32, i32)]) -> Vec<u8> {
+    packet(id::DIMENSION_DATA, |w| {
+        w.uvarint(defs.len() as u32);
+        for (name, min_y, height, generator) in defs {
+            w.string(name);
+            w.varint(*min_y);
+            w.varint(*height);
+            w.varint(*generator);
+            w.varint(0); // dimension type
+            w.bytes(&[0u8; 16]); // pack id
+            w.string(""); // default biome
+            w.varint(0); // cloud height
+            w.bool(false); // render clouds
+        }
+    })
 }
 
 /// Changes one block on the client (FLAG_NETWORK, normal data layer).

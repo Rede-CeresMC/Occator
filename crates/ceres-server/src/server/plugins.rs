@@ -40,6 +40,14 @@ pub(crate) struct PendingForm {
     pub entries: usize,
 }
 
+/// What a plugin may ask about an online player during an event.
+pub(crate) struct PlayerView {
+    name: String,
+    protocol: u32,
+    proxy: std::collections::HashMap<String, String>,
+    perms: std::sync::Arc<super::permissions::Resolved>,
+}
+
 /// A scheduled task: (id, due tick, repeat period)
 pub(crate) struct Task {
     pub id: u32,
@@ -59,6 +67,8 @@ struct HostState {
     protocols: Vec<u32>,
     /// what the proxy sent on each player's connection, same order as `players`
     player_proxy: Vec<std::collections::HashMap<String, String>>,
+    /// each online player's permissions, same order as `players`
+    player_perms: Vec<std::sync::Arc<super::permissions::Resolved>>,
     /// what the proxy sent ("ceres:online" -> JSON...)
     proxy: std::collections::HashMap<String, String>,
     commands: Vec<(String, String)>,
@@ -111,6 +121,7 @@ impl LoadedPlugin {
             players: Vec::new(),
             protocols: Vec::new(),
             player_proxy: Vec::new(),
+            player_perms: Vec::new(),
             proxy: std::collections::HashMap::new(),
             commands: Vec::new(),
             tasks: Vec::new(),
@@ -142,6 +153,12 @@ impl LoadedPlugin {
                         let key = request["key"].as_str().unwrap_or_default();
                         let i = state.players.iter().position(|n| n.eq_ignore_ascii_case(who));
                         json!({"value": i.and_then(|i| state.player_proxy.get(i)).and_then(|m| m.get(key))})
+                    }
+                    "has_permission" => {
+                        let who = request["player"].as_str().unwrap_or_default();
+                        let node = request["permission"].as_str().unwrap_or_default();
+                        let i = state.players.iter().position(|n| n.eq_ignore_ascii_case(who));
+                        json!({"value": i.and_then(|i| state.player_perms.get(i)).is_some_and(|r| r.has(node))})
                     }
                     "protocol" => {
                         let who = request["player"].as_str().unwrap_or_default();
@@ -207,7 +224,7 @@ impl LoadedPlugin {
     fn deliver(
         &mut self,
         event: &Value,
-        players: &[(String, u32, std::collections::HashMap<String, String>)],
+        players: &[PlayerView],
         proxy: &std::collections::HashMap<String, String>,
         now: u64,
     ) -> Result<Vec<Value>, String> {
@@ -217,9 +234,10 @@ impl LoadedPlugin {
             state.proxy = proxy.clone();
         }
         state.now = now;
-        state.players = players.iter().map(|(n, _, _)| n.clone()).collect();
-        state.protocols = players.iter().map(|(_, p, _)| *p).collect();
-        state.player_proxy = players.iter().map(|(_, _, v)| v.clone()).collect();
+        state.players = players.iter().map(|v| v.name.clone()).collect();
+        state.protocols = players.iter().map(|v| v.protocol).collect();
+        state.player_proxy = players.iter().map(|v| v.proxy.clone()).collect();
+        state.player_perms = players.iter().map(|v| v.perms.clone()).collect();
         state.actions.clear();
         self.store.set_fuel(FUEL_PER_EVENT).map_err(|e| e.to_string())?;
         let ptr = self.alloc.call(&mut self.store, bytes.len() as u32).map_err(|e| e.to_string())?;
@@ -437,11 +455,18 @@ impl Server {
 
     /// Delivers one event and carries out the plugin's requests. Returns true if it cancelled it.
     fn deliver_now(&mut self, idx: usize, event: &Value) -> bool {
-        let players: Vec<(String, u32, std::collections::HashMap<String, String>)> = self
+        let online: Vec<(String, bool, u32, std::collections::HashMap<String, String>)> = self
             .players
             .values()
             .filter(|p| p.state == State::Spawned)
-            .map(|p| (p.name.clone(), p.protocol, p.proxy_values.clone()))
+            .map(|p| (p.name.clone(), p.op, p.protocol, p.proxy_values.clone()))
+            .collect();
+        let players: Vec<PlayerView> = online
+            .into_iter()
+            .map(|(name, op, protocol, proxy)| {
+                let perms = self.perms.resolve(&name, op);
+                PlayerView { name, protocol, proxy, perms }
+            })
             .collect();
         let is_disable = event["event"] == "disable";
         let Some(p) = self.plugins.list.get_mut(idx) else { return false };

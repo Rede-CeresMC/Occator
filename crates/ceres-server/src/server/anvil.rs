@@ -251,6 +251,10 @@ impl Server {
             self.finish_loom(sid);
             return;
         }
+        if c.ui == super::smithing::SMITHING_UI {
+            self.finish_smithing(sid);
+            return;
+        }
         if !creative {
             self.add_xp_levels(sid, -(cost as i64));
         }

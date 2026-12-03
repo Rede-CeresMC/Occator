@@ -22,6 +22,8 @@ pub struct StartGame<'a> {
     pub block_definition_count: u32,
     /// the "pvp" game rule: the client only sends attacks on players when it is on
     pub pvp: bool,
+    /// 0 overworld, 1 nether, 2 the end
+    pub dimension: i32,
 }
 
 pub fn start_game(s: &StartGame) -> Vec<u8> {
@@ -39,7 +41,7 @@ pub fn start_game(s: &StartGame) -> Vec<u8> {
         w.u64_le(u64::MAX); // seed (-1)
         w.u16_le(0); // spawn settings: biome type default
         w.string(""); // biome name
-        w.varint(0); // dimension overworld
+        w.varint(s.dimension); // dimension
         w.varint(1); // generator overworld
         w.varint(s.gamemode); // world gamemode
         w.bool(false); // hardcore

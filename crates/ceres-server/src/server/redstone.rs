@@ -123,6 +123,8 @@ fn is_consumer(n: &str) -> bool {
         || s == "hopper"
         || s == "dispenser"
         || s == "dropper"
+        || s == "piston"
+        || s == "sticky_piston"
         || is_comparator(n)
 }
 
@@ -279,6 +281,10 @@ impl Server {
         } else {
             self.emitted(world, n, d).0
         }
+    }
+
+    pub(crate) fn redstone_power_from(&mut self, world: usize, pos: [i32; 3], d: usize) -> i32 {
+        self.power_from(world, pos, d)
     }
 
     /// The strongest power reaching a block (0 = not powered).
@@ -562,6 +568,7 @@ impl Server {
                     self.schedule_redstone(world, pos, 4);
                 }
             }
+            "piston" | "sticky_piston" => self.schedule_redstone(world, pos, 1),
             "dispenser" | "dropper" => {
                 let on = self.power_at(world, pos) > 0;
                 let was = self.rs_int(id, "triggered_bit") != 0;
@@ -804,6 +811,10 @@ impl Server {
         }
         if super::dispenser::is_dispenser(&name) {
             self.dispense(world, pos);
+            return;
+        }
+        if super::pistons::is_piston(&name) {
+            self.piston_update(world, pos);
             return;
         }
         let new = if s == "observer" {

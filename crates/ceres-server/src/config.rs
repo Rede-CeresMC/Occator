@@ -57,6 +57,10 @@ pub struct Config {
     pub nethernet_udp_ports: (u16, u16),
     /// NetherNet: public IP to offer (empty: the address the player typed, when public)
     pub nethernet_public_ip: String,
+    /// minutes between automatic backups (0 = off)
+    pub backup_interval_minutes: u64,
+    /// how many backups to keep
+    pub backup_keep: usize,
 }
 
 fn flag(s: &str) -> bool {
@@ -120,6 +124,8 @@ impl Config {
                 parsed.filter(|(a, b): &(u16, u16)| *a > 0 && *b >= *a).unwrap_or((19300, 19399))
             },
             nethernet_public_ip: get("nethernet-public-ip", ""),
+            backup_interval_minutes: get("backup-interval", "0").parse().unwrap_or(0),
+            backup_keep: get("backup-keep", "10").parse().unwrap_or(10).max(1),
             nethernet_require_identity: match get("nethernet-require-identity", "auto").to_ascii_lowercase().as_str() {
                 "auto" => flag(&get("xbox-auth", "on")),
                 v => flag(v),

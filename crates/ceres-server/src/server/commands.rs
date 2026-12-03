@@ -237,8 +237,20 @@ impl Server {
                 vec![vec![Param::new("acao", T::Enum("WhitelistOp".into())), Param::opt("jogador", T::String)]],
             ),
             cmd("save-all", "Salva todos os mundos", vec![vec![]]),
+            cmd("backup", "Faz um backup dos mundos e jogadores agora (ou lista os backups)", vec![vec![], vec![Param::new("acao", T::Enum("BackupOp".into()))]]),
             cmd("stop", "Salva e desliga o servidor", vec![vec![]]),
             cmd("op", "Dá permissão de operador", vec![vec![Param::new("jogador", T::Target)]]),
+            cmd(
+                "perm",
+                "Gerencia grupos e permissões",
+                vec![vec![
+                    Param::new("tipo", T::Enum("PermOp".into())),
+                    Param::opt("nome", T::String),
+                    Param::opt("acao", T::String),
+                    Param::opt("valor", T::String),
+                    Param::opt("valor2", T::String),
+                ]],
+            ),
             cmd("deop", "Tira a permissão de operador", vec![vec![Param::new("jogador", T::Target)]]),
             cmd("plugins", "Lista os plugins", vec![vec![]]),
             cmd("reload", "Recarrega (e recompila) os plugins sem desligar o servidor", vec![vec![]]),
@@ -250,16 +262,17 @@ impl Server {
         ];
         let mut enums = enums;
         enums.push(("PluginOp".to_string(), ["enable", "disable"].map(String::from).to_vec()));
+        enums.push(("BackupOp".to_string(), vec!["list".to_string()]));
+        enums.push(("PermOp".to_string(), ["group", "user", "check", "reload"].map(String::from).to_vec()));
         enums.push(("Mob".to_string(), self.summonable_names()));
         (commands, enums)
     }
 
     pub(crate) fn send_available_commands(&mut self, sid: SessionId) {
         let (commands, enums) = self.command_list();
-        let op = self.players.get(&sid).is_some_and(|p| p.op);
         let visible: Vec<CommandSpec> = commands
             .into_iter()
-            .filter(|c| op || matches!(c.name.as_str(), "help" | "list" | "worlds" | "tps" | "plugins") || self.plugins.command_owner(&c.name).is_some())
+            .filter(|c| self.plugins.command_owner(&c.name).is_some() || self.can_use_command(Sender::Player(sid), &c.name))
             .collect();
         let pk = protocol::available_commands(&visible, &enums);
         if let Some(p) = self.players.get_mut(&sid) {
@@ -415,6 +428,14 @@ impl Server {
         }
         p.out.push(protocol::level_event(level_event::STOP_THUNDER, [0.0; 3], 0));
         p.out.push(protocol::level_event(level_event::STOP_RAIN, [0.0; 3], 0));
+        // another dimension (nether or end worlds): the client switches with its loading screen
+        let dimension = self.worlds.worlds[world].bedrock_dimension();
+        let p = self.players.get_mut(&sid).unwrap();
+        if p.dimension != dimension {
+            let at = [spawn[0] as f32 + 0.5, spawn[1] as f32 + EYE_HEIGHT, spawn[2] as f32 + 0.5];
+            p.out.push(protocol::change_dimension(dimension as i32, at, false));
+            p.dimension = dimension;
+        }
         p.world = world;
         p.sent.clear();
         p.queue.clear();
@@ -432,10 +453,6 @@ impl Server {
         let mut args = line.split_whitespace();
         let Some(name) = args.next().map(|s| s.to_ascii_lowercase()) else { return };
         let args: Vec<&str> = args.collect();
-        let is_op = match sender {
-            Sender::Console => true,
-            Sender::Player(sid) => self.players.get(&sid).is_some_and(|p| p.op),
-        };
         if let Sender::Player(sid) = sender {
             if let Some(p) = self.players.get(&sid) {
                 println!("[Command] {}: /{line}", p.name);
@@ -446,8 +463,14 @@ impl Server {
             let (builtin, _) = self.builtin_commands();
             !builtin.iter().any(|c| c.name == name) && !matches!(name.as_str(), "?" | "status")
         });
-        let public = matches!(name.as_str(), "help" | "?" | "list" | "worlds" | "tps" | "status" | "plugins") || plugin_cmd.is_some();
-        if !public && !is_op {
+        let node = match name.as_str() {
+            "?" => "help",
+            "status" => "tps",
+            "save" => "save-all",
+            "perms" => "perm",
+            n => n,
+        };
+        if plugin_cmd.is_none() && !self.can_use_command(sender, node) {
             self.reply(sender, "§cVocê não tem permissão para usar este comando.");
             return;
         }
@@ -466,7 +489,7 @@ impl Server {
                 let (commands, _) = self.command_list();
                 let list: Vec<String> = commands
                     .iter()
-                    .filter(|c| is_op || matches!(c.name.as_str(), "help" | "list" | "worlds" | "tps" | "plugins") || self.plugins.command_owner(&c.name).is_some())
+                    .filter(|c| self.plugins.command_owner(&c.name).is_some() || self.can_use_command(sender, &c.name))
                     .map(|c| format!("§e/{}§r - {}", c.name, c.description))
                     .collect();
                 self.reply(sender, &format!("§6Comandos:\n{}", list.join("\n")));
@@ -499,24 +522,8 @@ impl Server {
                 self.reply(sender, &format!("§6Mundos:§r {}", list.join(", ")));
             }
             "tps" | "status" => {
-                let avg_ms = if self.tick_ms.is_empty() {
-                    0.0
-                } else {
-                    self.tick_ms.iter().sum::<f32>() / self.tick_ms.len() as f32
-                };
-                let tps = (1000.0 / avg_ms.max(50.0)).min(20.0);
-                let chunks: usize = self.worlds.worlds.iter().map(|w| w.loaded_chunk_count()).sum();
-                let online = self.players.values().filter(|p| p.state == State::Spawned).count();
-                let up = self.started_at.elapsed().as_secs();
-                self.reply(
-                    sender,
-                    &format!(
-                        "§6TPS:§a {tps:.1} §7({avg_ms:.2} ms/tick) §6| Online:§f {online} §6| Chunks:§f {chunks} §6| Itens:§f {} §6| Uptime:§f {}m{}s",
-                        self.items.len(),
-                        up / 60,
-                        up % 60
-                    ),
-                );
+                let line = self.status_line();
+                self.reply(sender, &line);
             }
             "say" => {
                 let who = match sender {
@@ -682,32 +689,74 @@ impl Server {
             }
             "world" | "mv" => {
                 if args.first().is_some_and(|s| s.eq_ignore_ascii_case("create")) {
+                    let usage = "§cUso: /world create <nome> [normal [semente] | java [overworld|nether|end] [semente] | flat [camadas] | void]\n\
+                                 §7camadas: de baixo para cima, ex.: bedrock,2*dirt,grass_block";
                     let Some(wname) = args.get(1) else {
-                        return self.reply(sender, "§cUso: /world create <nome> [flat|void]");
+                        return self.reply(sender, usage);
                     };
                     let clean: String =
                         wname.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-').collect();
                     if clean.is_empty() {
                         return self.reply(sender, "§cNome de mundo inválido.");
                     }
-                    let void_w = args.get(2).is_some_and(|t| t.eq_ignore_ascii_case("void"));
-                    match self.worlds.create_world(&clean, void_w, &self.gd) {
+                    use ceres_world::generator;
+                    let kind = args.get(2).map(|s| s.to_ascii_lowercase()).unwrap_or_else(|| "flat".into());
+                    let extra = args.get(3).copied();
+                    let wgen = match kind.as_str() {
+                        "void" => ceres_world::Generator::None,
+                        "flat" | "plano" => {
+                            let layers = match extra {
+                                Some(text) => match generator::parse_layers(text) {
+                                    Some(l) if l.iter().all(|(n, _)| self.gd.default_block(n).is_some()) => l,
+                                    _ => return self.reply(sender, "§cCamadas inválidas (bloco desconhecido?). Ex.: bedrock,2*dirt,grass_block"),
+                                },
+                                None => generator::default_flat_layers(),
+                            };
+                            ceres_world::Generator::Flat { layers, biome: 1, bottom: 0 }
+                        }
+                        "normal" => {
+                            // a number, or any text (hashed), or random
+                            let seed = match extra {
+                                Some(s) => s.parse::<i64>().unwrap_or_else(|_| {
+                                    s.bytes().fold(0i64, |h, b| h.wrapping_mul(31).wrapping_add(b as i64))
+                                }),
+                                None => rand::random::<i64>(),
+                            };
+                            ceres_world::Generator::Normal { seed }
+                        }
+                        "java" => {
+                            // Java Edition generation from data/worldgen (Terralith, Incendium...)
+                            let dimension = match extra.map(|s| s.to_ascii_lowercase()).as_deref() {
+                                None | Some("overworld") | Some("normal") => "minecraft:overworld",
+                                Some("nether") | Some("the_nether") => "minecraft:the_nether",
+                                Some("end") | Some("the_end") => "minecraft:the_end",
+                                Some(other) => return self.reply(sender, &format!("§cDimensão desconhecida: {other} (overworld, nether ou end)")),
+                            };
+                            let seed = match args.get(4) {
+                                Some(s) => s.parse::<i64>().unwrap_or_else(|_| s.bytes().fold(0i64, |h, b| h.wrapping_mul(31).wrapping_add(b as i64))),
+                                None => rand::random::<i64>(),
+                            };
+                            ceres_world::Generator::Java { dimension: dimension.to_string(), seed }
+                        }
+                        _ => return self.reply(sender, usage),
+                    };
+                    let label = match &wgen {
+                        ceres_world::Generator::Normal { seed } => format!("normal, semente {seed}"),
+                        ceres_world::Generator::Java { dimension, seed } => format!("Java {dimension}, semente {seed}"),
+                        ceres_world::Generator::None => "void".into(),
+                        _ => "flat".into(),
+                    };
+                    match self.worlds.create_world(&clean, &wgen, &self.gd) {
                         Ok(_) => {
                             self.broadcast_available_commands();
-                            self.reply(
-                                sender,
-                                &format!(
-                                    "§aMundo \"{clean}\" ({}) criado! Use /world {clean}",
-                                    if void_w { "void" } else { "flat" }
-                                ),
-                            );
+                            self.reply(sender, &format!("§aMundo \"{clean}\" ({label}) criado! Use /world {clean}"));
                         }
                         Err(e) => self.reply(sender, &format!("§cFalha ao criar mundo: {e}")),
                     }
                     return;
                 }
                 let Some(wname) = args.first() else {
-                    return self.reply(sender, "§cUso: /world <mundo> [jogador] | /world create <nome> [flat|void]");
+                    return self.reply(sender, "§cUso: /world <mundo> [jogador] | /world create <nome> [normal|flat|void]");
                 };
                 let Some(wi) = self.worlds.worlds.iter().position(|w| w.folder.eq_ignore_ascii_case(wname)) else {
                     return self.reply(sender, &format!("§cMundo não encontrado: {wname}. Veja /worlds"));
@@ -1016,6 +1065,8 @@ impl Server {
                     _ => self.reply(sender, "§cUso: /whitelist <on|off|add|remove|list> [jogador]"),
                 }
             }
+            "backup" => self.backup_command(sender, &args),
+            "perm" | "perms" => self.perm_command(sender, &args),
             "save-all" | "save" => {
                 self.save_worlds();
                 for w in self.worlds.worlds.iter_mut() {

@@ -324,7 +324,9 @@ impl GameData {
                 } else {
                     cardinal_to_facing(facing_player)
                 };
-                if short == "observer" { raw ^ 1 } else { raw }
+                // observers look away from the player; pistons store their horizontal facing
+                // reversed (as vanilla Bedrock: the value is where the player looked)
+                if short == "observer" || (raw >= 2 && matches!(short, "piston" | "sticky_piston")) { raw ^ 1 } else { raw }
             } else {
                 cardinal_to_facing(facing_player)
             };

@@ -462,6 +462,8 @@ pub enum StackAction {
     Grindstone,
     /// anvil: the result is decided by the server; `filter` indexes the request's texts (the new name)
     Anvil { filter: i32 },
+    /// beacon: the powers paid for (effect ids, 0 = none)
+    BeaconPayment { primary: i32, secondary: i32 },
     /// loom: weave the pattern with this code (`times` banners)
     Loom { pattern: String, times: u8 },
     /// informational actions the server does not need to act on (crafting results, mining...)
@@ -525,6 +527,7 @@ fn read_single_stack_request(r: &mut R) -> Res<StackRequest> {
             }
             4 => StackAction::Remove { count: r.u8()?, src: read_slot(r)? },
             5 => StackAction::Consume { count: r.u8()?, src: read_slot(r)? },
+            8 => StackAction::BeaconPayment { primary: r.varint()?, secondary: r.varint()? },
             10 => StackAction::CraftRecipe { net_id: r.varint()?, reps: r.u8()?, auto: false },
             11 => {
                 let (net_id, reps) = (r.varint()?, r.u8()?);
@@ -713,6 +716,8 @@ pub const WINDOW_TYPE_DROPPER: u8 = 7;
 pub const WINDOW_TYPE_HOPPER: u8 = 8;
 pub const WINDOW_TYPE_STONECUTTER: u8 = 29;
 pub const WINDOW_TYPE_LOOM: u8 = 24;
+pub const WINDOW_TYPE_SMITHING_TABLE: u8 = 33;
+pub const WINDOW_TYPE_BEACON: u8 = 13;
 pub const WINDOW_TYPE_CARTOGRAPHY: u8 = 30;
 pub const WINDOW_TYPE_GRINDSTONE: u8 = 26;
 pub const WINDOW_TYPE_BLAST_FURNACE: u8 = 27;

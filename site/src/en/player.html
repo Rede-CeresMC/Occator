@@ -29,6 +29,14 @@ Player::new("Steve").send_message("§eHi from the console!");</code></pre>
     player.transfer("anarquia", 19132);
 }</code></pre>
 
+<h3 id="has_permission"><code>has_permission</code></h3>
+<div class="sig">fn has_permission(&amp;self, permission: &amp;str) -&gt; bool</div>
+<p>Whether the player has a permission from the server's groups (<code>permissions.json</code>, edited by hand or with <code>/perm</code>). Operators have all of them. The file takes wildcards (<code>kits.*</code>, <code>*</code>) and negation (<code>-kits.vip</code>). Commands registered by plugins are open to everyone: the plugin checks the permission itself.</p>
+<pre><code class="language-rust">if !player.has_permission("kits.vip") {
+    player.send_message("§cVIP only.");
+    return;
+}</code></pre>
+
 <h3 id="send_message"><code>send_message</code></h3>
 <div class="sig">fn send_message(&amp;self, text: &amp;str)</div>
 <p>A chat message only this player sees.</p>

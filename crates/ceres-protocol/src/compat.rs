@@ -224,7 +224,7 @@ mod tests {
 
     #[test]
     fn trailing_bool_dropped() {
-        let pk = crate::level_chunk(1, 2, 3, &[9, 9]);
+        let pk = crate::level_chunk(1, 2, 0, 3, &[9, 9]);
         let old = to_2193(&pk).unwrap();
         assert_eq!(old.len(), pk.len() - 1);
         assert_eq!(&old[..], &pk[..pk.len() - 1]);

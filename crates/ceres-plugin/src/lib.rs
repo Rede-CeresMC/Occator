@@ -52,6 +52,12 @@ impl Player {
         call(json!({"op": "player_proxy_value", "player": self.name, "key": channel}))["value"].as_str().map(String::from)
     }
 
+    /// Whether the player has a permission node (groups in the server's permissions.json, `/perm`;
+    /// operators have all), e.g. `player.has_permission("kits.vip")`.
+    pub fn has_permission(&self, permission: &str) -> bool {
+        call(json!({"op": "has_permission", "player": self.name, "permission": permission}))["value"].as_bool().unwrap_or(false)
+    }
+
     /// Chat message to this player (§ colour codes work).
     pub fn send_message(&self, text: &str) {
         call(json!({"op": "message", "player": self.name, "text": text}));

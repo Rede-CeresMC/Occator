@@ -1,0 +1,26 @@
+{
+  "type": "occator:cave_mouth",
+  "probability": 0.00015,
+  "radius": {
+    "type": "minecraft:uniform",
+    "min_inclusive": 48,
+    "max_exclusive": 70
+  },
+  "depth": {
+    "type": "minecraft:uniform",
+    "min_inclusive": 80,
+    "max_exclusive": 130
+  },
+  "throat": {
+    "type": "minecraft:uniform",
+    "min_inclusive": 0.2,
+    "max_exclusive": 0.3
+  },
+  "tilt": {
+    "type": "minecraft:uniform",
+    "min_inclusive": 0,
+    "max_exclusive": 0.15
+  },
+  "wobble": 0.25,
+  "lip": 0.25
+}

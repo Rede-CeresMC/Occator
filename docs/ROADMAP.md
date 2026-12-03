@@ -138,7 +138,7 @@ As fases são uma ordem sugerida, não uma regra. Itens de fases diferentes pode
 - [~] Projéteis ✔: arco (força pelo tempo, flechas, Força/Impacto/Infinidade), bola de neve, ovo, pérola do fim (teleporta, 5 de dano) · besta, tridente
 - [~] Baldes de água e lava ✔ (encher, esvaziar, pilha de baldes) · leite (vaca), peixes
 - [x] Isqueiro ✔, enxada ✔ (terra arada), pá ✔ (caminho), machado ✔ (descascar), tesoura ✔ (folhas, teia, grama, cipó)
-- [ ] Livros, mapas, bússola, relógio
+- [~] Livros ✔, mapas ✔ · bússola, relógio
 - [~] Fogos de artifício ✔ (lançar de um bloco, explodir com as cores do item, dano perto), élitro ✔ (planar não conta como queda, gasta 1 por segundo, para com 1 de durabilidade), impulso do foguete planando (enviado pelo servidor; testar no cliente real)
 
 - [x] Totem da imortalidade (1 de vida, regeneração II, absorção II, resistência ao fogo, animação; não salva do vazio)
@@ -161,9 +161,9 @@ As fases são uma ordem sugerida, não uma regra. Itens de fases diferentes pode
 - [~] Fornalha, alto-forno, defumador ✔ (receitas vanilla, combustível, progresso, bloco aceso, formato vanilla) · retomar fornalhas acesas ✔ · XP da fornalha
 - [~] Cortador de pedra ✔ (receitas vanilla conferidas no servidor) · tear
 - [x] Suporte de poções: 210 misturas vanilla + pólvora (arremessável) e bafo do dragão (persistente), pó de blaze = 20 preparos, 20 s por preparo, frascos aparecem no bloco, formato vanilla
-- [ ] Mesa de cartografia, mesa de ferraria (smithing, trims)
+- [x] Mesa de cartografia ✔, mesa de ferraria ✔ (netherite mantendo dano, nome e encantamentos; acabamentos de armadura com padrão e material; receitas no CraftingData e conferidas no servidor)
 - [~] Funil ✔ (puxa de cima e de itens no chão, empurra para onde aponta, fornalhas: entrada/combustível/resultado) · redstone no funil, dispensador, ejetor
-- [ ] Baú do fim, beacon, suporte de poções
+- [x] Baú do fim ✔ (27 slots por jogador, salvos no jogador; o bloco solta 8 obsidianas), beacon ✔ (pirâmide de 1 a 4 camadas, céu aberto, pagamento com lingote/diamante/esmeralda, poderes por camada, alcance e duração vanilla), suporte de poções ✔
 
 ### Física de blocos
 
@@ -178,12 +178,12 @@ As fases são uma ordem sugerida, não uma regra. Itens de fases diferentes pode
 
 ### Redstone
 
-- [ ] Pó de redstone e propagação de sinal
-- [ ] Tocha, repetidor, comparador, alavanca, botões, placas de pressão
-- [ ] Pistões e pistões grudentos (movendo blocos e entidades)
-- [ ] Portas, alçapões, portões com sinal
-- [ ] Lâmpada, observador, sensor de luz, alvo, campainha, trilhos ativadores
-- [ ] Bloco de nota, TNT
+- [x] Pó de redstone e propagação de sinal
+- [x] Tocha, repetidor, comparador, alavanca, botões, placas de pressão
+- [x] Pistões e pistões grudentos (até 12 blocos, imóveis param, sem colisão quebram, empurram jogadores e mobs; braço desenhado pelo PistonArm) · blocos de slime/mel grudando, animação de 2 ticks
+- [x] Portas, alçapões, portões com sinal
+- [~] Lâmpada ✔, observador ✔, sensor de luz ✔, trilhos ativadores ✔ · alvo, campainha
+- [x] Bloco de nota, TNT
 
 ### Clima e luz
 
@@ -219,20 +219,20 @@ IA data-driven: o servidor lê o behavior pack vanilla (`data/behavior/`) e os p
 - [x] Ender Dragon voando em círculo, investindo e cuspindo bola de fogo do dragão (sem o End e sem a barra de chefe)
 - [ ] Luz de verdade (hoje é uma estimativa: céu pela hora do dia + blocos que emitem luz por perto)
 - [ ] Barra de vida de chefe (BossEvent), propriedades sincronizadas com o cliente (variantes de clima)
-- [ ] Aldeões: profissões, trocas, aldeias; patrulhas e invasões
-- [ ] Montaria e veículos: cavalo, porco com sela, barco, carrinho de mina
+- [~] Aldeões: profissões ✔ (pelo pack), trocas ✔ (tabelas vanilla com níveis, escolhas, encantamentos, livros, poções; conferidas no servidor; XP do aldeão e do jogador; reabastece a cada meio dia; salvas no mobs.json) · aldeias, preço por reputação, patrulhas e invasões
+- [x] Montaria e veículos: cavalo, porco com sela, barco, carrinho de mina
 - [ ] Salvar mobs como entidades LevelDB (hoje em `mobs.json`)
 
 ---
 
 ## Fase 4: geração de mundo
 
-- [ ] Gerador plano configurável (camadas, bioma)
-- [ ] Gerador void (para lobby e minigames)
-- [ ] Ruído (Perlin/Simplex) e relevo básico
-- [ ] Biomas e distribuição
-- [ ] Cavernas, minérios, lagos
-- [ ] Árvores e vegetação
+- [x] Gerador plano configurável (camadas no formato `FlatWorldLayers` do BDS, bioma): `/world create <nome> flat bedrock,2*dirt,grass_block`
+- [x] Gerador void (para lobby e minigames)
+- [x] Ruído (Perlin) e relevo: `/world create <nome> normal [semente]` (oceanos, praias, planícies, florestas, taiga, neve, deserto, savana, montanhas; ~2 ms por chunk)
+- [x] Biomas e distribuição (temperatura e umidade; biomas gravados no chunk)
+- [~] Cavernas ✔ (com lava no fundo), minérios ✔ (por profundidade, variantes de deepslate) · lagos, aquíferos
+- [x] Árvores (carvalho, bétula, pinheiro, acácia) e vegetação (grama, flores, cacto, arbusto seco, neve)
 - [ ] Estruturas (vilas, templos, fortalezas) a partir de arquivos de estrutura
 - [ ] Nether e End
 - [ ] Geração em threads separadas
@@ -266,18 +266,18 @@ IA data-driven: o servidor lê o behavior pack vanilla (`data/behavior/`) e os p
 - [x] 🔴 NoClip sem ser espectador ✔ (`/noclip`): atravessa blocos e voa em qualquer modo de jogo, blocos podem ser colocados onde o jogador está, sem dano de sufocamento; vira `player.set_noclip()` na API de plugins
 - [ ] ⚪ (deixado de fora a pedido) Controle de nado/engatinhar por jogador. Pesquisado e testado no cliente real: não existe pacote para proibir; a pose e a altura da câmera são do cliente (colisão calculada nele). Recusar a pose só muda o que os outros veem (a câmera do jogador ainda deita). Para engatinhar, o que funciona é devolver o jogador à última posição em pé enquanto o cliente disser que está engatinhando (precisa acompanhar a pose real do cliente separada da do servidor). Pacote de comportamento não chega mais ao cliente (2225: ResourcePacksInfo só lista pacotes de textura); pacote de textura só troca a animação, não a câmera. Nado só começa correndo debaixo d'água: só daria impedindo a corrida (fome baixa/cegueira), visível demais.
 - [ ] Armazenamento por plugin (arquivo e banco de dados)
-- [ ] Permissões por plugin e por jogador
+- [x] Permissões por jogador (grupos) consultadas pelo plugin com `has_permission`
 - [ ] Documentação e plugins de exemplo
 
 ### Administração
 
-- [ ] Sistema de permissões (grupos, herança)
+- [x] Sistema de permissões (grupos, herança, curingas, negação) em `permissions.json`, `/perm`, usado pelos comandos e por `player.has_permission()` nos plugins
 - [ ] Whitelist, bans por nome/IP/XUID
 - [ ] Console interativo com histórico e autocompletar
 - [ ] Logs em arquivo com rotação
-- [ ] Métricas: TPS, uso de memória, jogadores, chunks carregados
+- [x] Métricas: `/tps` com TPS real de 5 s e 1 min, tempo médio e pior de tick, memória, jogadores, chunks, mobs, itens; aviso de tick lento no console
 - [ ] Painel web ou RCON
-- [ ] Backup automático de mundos
+- [x] Backup automático de mundos e jogadores (`backup-interval`, `backup-keep`, `/backup`, `/backup list`; tabelas LevelDB por hard link)
 
 ### Rede e escala
 

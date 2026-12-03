@@ -138,6 +138,7 @@ Os eventos de bloco também vêm sem jogador (`player.name` vazio) quando não f
   - `run_console_command(linha)`: roda um comando como o console.
   - `online_players()`: lista os jogadores online.
 - **Jogador (`Player`):**
+  - `has_permission(permissão)`: grupos do `permissions.json` (`/perm`); operadores têm todas;
   - `send_message`, `send_title`, `send_actionbar`;
   - `teleport(x, y, z)`, `teleport_by(dx, dy, dz)`;
   - `give(item)` e `clear_inventory()`;

@@ -48,8 +48,18 @@ fn add(a: [i32; 3], b: [i32; 3]) -> [i32; 3] {
 }
 
 impl Server {
-    /// (liquid, depth) of a block, if it is water or lava.
+    /// Whether the chunk holding `pos` exists already. A chunk the Java generator still has to
+    /// make is asked for (on its threads) and false is returned: liquids wait for it instead of
+    /// making the main thread generate it.
+    fn liquid_chunk_ready(&mut self, world: usize, pos: [i32; 3]) -> bool {
+        self.worlds.worlds[world].chunk_ready(pos[0] >> 4, pos[2] >> 4, &self.gd)
+    }
+
+    /// (liquid, depth) of a block, if it is water or lava (None in a chunk not made yet).
     pub(crate) fn liquid_at(&mut self, world: usize, pos: [i32; 3]) -> Option<(Liquid, i64)> {
+        if !self.liquid_chunk_ready(world, pos) {
+            return None;
+        }
         let id = self.worlds.worlds[world].get_block(pos, &self.gd);
         if let Some(l) = self.liquid_of(id) {
             return Some(l);
@@ -94,6 +104,9 @@ impl Server {
 
     /// Can liquid flow into this block (air, plants, other flowing liquid)?
     fn can_flow_into(&mut self, world: usize, pos: [i32; 3]) -> bool {
+        if !self.liquid_chunk_ready(world, pos) {
+            return false;
+        }
         let id = self.worlds.worlds[world].get_block(pos, &self.gd);
         self.gd.is_replaceable(id) && self.liquid_of(id).is_none_or(|(_, d)| d != 0)
     }
@@ -122,6 +135,11 @@ impl Server {
 
     fn flow(&mut self, world: usize, pos: [i32; 3]) {
         let Some((kind, depth)) = self.liquid_at(world, pos) else { return };
+        // a neighbour in a chunk still being generated: try again once it is there
+        if SIDES.iter().any(|s| !self.liquid_chunk_ready(world, add(pos, *s))) {
+            self.liquid_queue.entry((world, pos)).or_insert(self.ticks + 20);
+            return;
+        }
         if self.harden(world, pos, kind, depth) {
             return;
         }

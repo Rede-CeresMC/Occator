@@ -7,7 +7,41 @@ pub(crate) fn write_single_biome(w: &mut W, id: i32) {
     w.varint(id);
 }
 
-pub(crate) fn encode_biomes(data: Option<&[u8]>, w: &mut W) {
+/// Biome sections `skip..skip + count` of the stored data (missing ones are plains).
+pub(crate) fn encode_biomes_range(data: Option<&[u8]>, skip: usize, count: usize, w: &mut W) {
+    let mut all = W::new();
+    encode_all_biomes(data, &mut all);
+    // split the encoded sections again: each is header, words, palette
+    let mut r = R::new(&all.0);
+    let mut written = 0;
+    let mut index = 0;
+    while !r.eof() && written < count {
+        let start = r.p;
+        let Ok(header) = r.u8() else { break };
+        let bits = header >> 1;
+        let ok = (|| -> Res<()> {
+            r.take(words_len(bits)?)?;
+            let size = if bits == 0 { 1 } else { r.varint()?.max(0) as usize };
+            for _ in 0..size {
+                r.varint()?;
+            }
+            Ok(())
+        })();
+        if ok.is_err() {
+            break;
+        }
+        if index >= skip {
+            w.bytes(&all.0[start..r.p]);
+            written += 1;
+        }
+        index += 1;
+    }
+    for _ in written..count {
+        write_single_biome(w, BIOME_PLAINS);
+    }
+}
+
+fn encode_all_biomes(data: Option<&[u8]>, w: &mut W) {
     let mut written = 0;
     if let Some(d) = data {
         if d.len() > 512 {

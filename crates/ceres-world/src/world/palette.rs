@@ -27,7 +27,7 @@ pub(crate) fn words_len(bits: u8) -> Res<usize> {
     }
 }
 
-fn bits_for(len: usize) -> u8 {
+pub(crate) fn bits_for(len: usize) -> u8 {
     if len <= 1 {
         return 0;
     }
@@ -50,7 +50,7 @@ fn unpack(words: &[u8], bits: u8, palette_len: usize) -> Box<[u16; 4096]> {
     idx
 }
 
-fn pack(w: &mut W, idx: &[u16; 4096], bits: u8) {
+pub(crate) fn pack(w: &mut W, idx: &[u16; 4096], bits: u8) {
     if bits == 0 {
         return;
     }

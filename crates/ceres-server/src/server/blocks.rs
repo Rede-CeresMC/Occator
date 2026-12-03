@@ -149,6 +149,7 @@ impl Server {
             return;
         }
         self.break_partner(world, pos, old);
+        self.piston_part_broken(world, pos, old);
         self.support_update(sid, world, pos);
         self.swing_arm(sid);
         let center = [pos[0] as f32 + 0.5, pos[1] as f32 + 0.5, pos[2] as f32 + 0.5];
@@ -610,6 +611,9 @@ impl Server {
             }
         }
         self.pair_new_chest(world, pos);
+        if self.gd.block_name(placed_id) == "minecraft:beacon" {
+            self.place_beacon(world, pos);
+        }
         // If a sign was placed, create its BlockEntity NBT and open the sign editor on the placer!
         if self.gd.is_sign(placed_id) {
             let nbt = default_sign_nbt(pos);

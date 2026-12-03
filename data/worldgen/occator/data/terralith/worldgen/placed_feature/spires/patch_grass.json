@@ -1,0 +1,51 @@
+{
+  "feature": {
+    "type": "random_selector",
+    "default": {
+      "feature": "minecraft:grass",
+      "placement": []
+    },
+    "features": [
+      {
+        "chance": 0.33,
+        "feature": {
+          "feature": {
+            "type": "simple_block",
+            "to_place": {
+              "id": "minecraft:fern"
+            }
+          },
+          "placement": []
+        }
+      }
+    ]
+  },
+  "placement": [
+    {
+      "type": "count",
+      "count": 48
+    },
+    {
+      "type": "minecraft:in_square"
+    },
+    {
+      "type": "minecraft:heightmap",
+      "heightmap": "WORLD_SURFACE_WG"
+    },
+    {
+      "type": "minecraft:block_predicate_filter",
+      "predicate": {
+        "type": "minecraft:matching_blocks",
+        "blocks": "minecraft:air",
+        "offset": [
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    {
+      "type": "minecraft:biome"
+    }
+  ]
+}
