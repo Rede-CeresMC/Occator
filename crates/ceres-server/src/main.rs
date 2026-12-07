@@ -15,6 +15,8 @@ macro_rules! eprintln {
 mod auth;
 mod colors;
 mod config;
+mod crypto;
+mod prof;
 mod logfile;
 mod packs;
 mod server;

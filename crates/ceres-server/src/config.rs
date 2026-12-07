@@ -51,6 +51,9 @@ pub struct Config {
     pub allow_unverified_ops: bool,
     /// Verify Xbox Live logins (OpenID token + client data signature) and refuse the ones that fail.
     pub xbox_auth: bool,
+    /// Encrypt verified logins (ECDH + AES-256-CTR); this is what proves the player holds the key
+    /// in their Xbox Live token, so a captured login can't be replayed (`auto` = when xbox-auth is on)
+    pub encryption: bool,
     /// NetherNet: refuse offers without a signed client identity (`auto` = when xbox-auth is on)
     pub nethernet_require_identity: bool,
     /// NetherNet: UDP ports for the players' WebRTC media (forward them for players from outside)
@@ -126,6 +129,10 @@ impl Config {
             nethernet_public_ip: get("nethernet-public-ip", ""),
             backup_interval_minutes: get("backup-interval", "0").parse().unwrap_or(0),
             backup_keep: get("backup-keep", "10").parse().unwrap_or(10).max(1),
+            encryption: match get("encryption", "auto").to_ascii_lowercase().as_str() {
+                "auto" => flag(&get("xbox-auth", "on")),
+                v => flag(v),
+            },
             nethernet_require_identity: match get("nethernet-require-identity", "auto").to_ascii_lowercase().as_str() {
                 "auto" => flag(&get("xbox-auth", "on")),
                 v => flag(v),

@@ -83,6 +83,7 @@ As fases são uma ordem sugerida, não uma regra. Itens de fases diferentes pode
 ### Segurança e conexão
 
 - [x] 🔴 Verificar o login Xbox: token OpenID (RS256, chaves da Mojang), emissor, público, validade e assinatura ES384 dos dados do cliente (`xbox-auth`)
+- [x] 🔴 Criptografia do login (ECDH + AES-256-CTR, `encryption`): prova que quem entra tem a chave do token; vetores conferidos com o axolotl-stack (jolyne)
 - [x] 🔴 XUID e gamertag verificados (vêm do token assinado pela Mojang)
 - [x] 🔴 NetherNet: identidade assinada na oferta (`a=identity`) ligada ao login (mesma `cpk`), impede reusar token de outro (`nethernet-require-identity`)
 - [ ] 🟢 Criptografia no RakNet (ECDH P-384 + AES-256-CTR). O Altay já não usa; só vale se o cliente ainda aceitar

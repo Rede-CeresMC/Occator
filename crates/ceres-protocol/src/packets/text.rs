@@ -100,6 +100,20 @@ pub fn set_score_lines(objective: &str, lines: &[(i64, i32, String)]) -> Vec<u8>
     })
 }
 
+/// SetScorePacket (0x6c) taking lines away: their scoreboard ids.
+pub fn remove_score_lines(objective: &str, ids: &[i64]) -> Vec<u8> {
+    packet(0x6c, |w| {
+        w.uvarint(ids.len() as u32);
+        for id in ids {
+            w.uvarint(0); // remove
+            w.string("remove");
+            w.varlong(*id);
+            w.bool(true);
+            w.string(objective);
+        }
+    })
+}
+
 /// BossEventPacket (0x4a). `event`: 0 show, 2 hide, 4 health, 5 title, 6 properties.
 pub fn boss_event(entity_id: i64, event: u8, title: &str, percent: f32, color: u8) -> Vec<u8> {
     packet(0x4a, |w| {

@@ -45,6 +45,7 @@ mkdir worlds            # coloque aqui pastas de mundo com level.dat + db/
   <tr><td><code>spawn-monsters</code></td><td><code>on</code></td><td>monstros aparecem perto dos jogadores</td></tr>
   <tr><td><code>mob-griefing</code></td><td><code>on</code></td><td>explosões quebram blocos, endermen pegam blocos</td></tr>
   <tr><td><code>xbox-auth</code></td><td><code>on</code></td><td>verifica o login do Xbox Live e recusa os que falham</td></tr>
+  <tr><td><code>encryption</code></td><td><code>auto</code></td><td>criptografa os logins verificados (ECDH + AES-256-CTR), o que prova que o jogador é dono da conta Xbox com que entra; assim um login capturado não pode ser reutilizado (<code>auto</code> = igual ao <code>xbox-auth</code>)</td></tr>
   <tr><td><code>allow-unverified-ops</code></td><td><code>off</code></td><td>dá OP aos nomes do <code>ops.txt</code> mesmo sem login verificado — <strong>só para testes locais</strong></td></tr>
   <tr><td><code>nethernet-udp-ports</code></td><td><code>19300-19399</code></td><td>faixa UDP das conexões WebRTC dos jogadores; libere no roteador para quem joga de fora</td></tr>
   <tr><td><code>nethernet-public-ip</code></td><td>(vazio)</td><td>IP público oferecido pelo NetherNet; vazio usa o endereço que o jogador digitou</td></tr>

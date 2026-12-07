@@ -9,6 +9,8 @@ pub const VERSION: &str = "1.26.60";
 pub mod id {
     pub const LOGIN: u32 = 0x01;
     pub const PLAY_STATUS: u32 = 0x02;
+    pub const SERVER_TO_CLIENT_HANDSHAKE: u32 = 0x03;
+    pub const CLIENT_TO_SERVER_HANDSHAKE: u32 = 0x04;
     pub const DISCONNECT: u32 = 0x05;
     pub const RESOURCE_PACKS_INFO: u32 = 0x06;
     pub const RESOURCE_PACK_STACK: u32 = 0x07;

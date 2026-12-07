@@ -5,6 +5,7 @@ mod menus;
 mod mobs;
 mod plugins;
 mod resource_packs;
+mod scoreboard;
 mod armor;
 mod brewing;
 mod blocks;
@@ -78,9 +79,29 @@ use std::time::{Duration, Instant};
 pub(crate) enum State {
     AwaitNetworkSettings,
     AwaitLogin,
+    /// ServerToClientHandshake sent, waiting for the client to answer encrypted
+    AwaitHandshake,
     ResourcePacks,
     PreSpawn,
     Spawned,
+}
+
+/// How long a client has to answer the encryption handshake.
+pub(crate) const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
+
+impl Player {
+    /// Encrypts an outgoing batch once the login handshake started; `None` (and the session is
+    /// closed) when the stream can't go on.
+    pub(crate) fn seal<'a>(&mut self, batch: &'a [u8]) -> Option<std::borrow::Cow<'a, [u8]>> {
+        let Some(c) = self.ciphers.as_mut() else { return Some(std::borrow::Cow::Borrowed(batch)) };
+        match c.send.encrypt(batch) {
+            Ok(b) => Some(std::borrow::Cow::Owned(b)),
+            Err(e) => {
+                self.close.get_or_insert(e);
+                None
+            }
+        }
+    }
 }
 
 pub(crate) struct Player {
@@ -180,6 +201,14 @@ pub(crate) struct Player {
     forms: HashMap<u32, plugins::PendingForm>,
     out: Vec<Vec<u8>>,
     close: Option<String>,
+    /// sidebar scoreboard the client has now, and the one plugins asked for since the last flush
+    /// (Some(None) = take it away); see scoreboard.rs
+    sidebar: Option<scoreboard::Sidebar>,
+    sidebar_want: Option<Option<(String, Vec<String>)>>,
+    /// login encryption, once the handshake started (see crate::crypto)
+    ciphers: Option<crate::crypto::Ciphers>,
+    /// when ServerToClientHandshake went out; the client must answer within HANDSHAKE_TIMEOUT
+    handshake_since: Option<Instant>,
 }
 
 pub struct Server {
@@ -190,6 +219,8 @@ pub struct Server {
     pending_logins: Vec<(SessionId, Vec<u8>, Instant)>,
     /// Mojang's login keys, filled in by a background thread
     auth_keys: crate::auth::SharedKeys,
+    /// key for the login encryption handshake
+    server_key: crate::crypto::ServerKey,
     cfg: Config,
     gd: GameData,
     worlds: WorldManager,
@@ -264,6 +295,7 @@ impl Server {
     ) -> Self {
         Server {
             auth_keys,
+            server_key: crate::crypto::ServerKey::generate(),
             proxy_values: std::collections::HashMap::new(),
             pending_logins: Vec::new(),
             cfg,
@@ -341,13 +373,16 @@ impl Server {
                 if now > next_tick + TICK * 20 {
                     next_tick = now + TICK; // we fell way behind, don't try to catch up
                 }
-                self.tick();
+                crate::prof::time(crate::prof::Stage::Tick, || self.tick());
             }
             self.flush_players();
-            for t in self.transports.iter_mut() {
-                t.flush(&mut events);
-            }
-            self.pending_events(&mut events);
+            crate::prof::time(crate::prof::Stage::NetFlush, || {
+                for t in self.transports.iter_mut() {
+                    t.flush(&mut events);
+                }
+            });
+            crate::prof::time(crate::prof::Stage::Events, || self.pending_events(&mut events));
+            crate::prof::report();
         }
     }
 
@@ -422,6 +457,10 @@ impl Server {
                             forms: HashMap::new(),
                             out: Vec::new(),
                             close: None,
+                            ciphers: None,
+                            sidebar: None,
+                            sidebar_want: None,
+                            handshake_since: None,
                         },
                     );
                 }
@@ -485,6 +524,18 @@ impl Server {
                 p.pkt_count = 0;
             }
             p.compression
+        };
+        // empty messages carry nothing and are not part of the encrypted stream (jolyne ignores them too)
+        if payload.is_empty() {
+            return Ok(());
+        }
+        let decrypted;
+        let payload = match self.players.get_mut(&sid).and_then(|p| p.ciphers.as_mut()) {
+            Some(c) => {
+                decrypted = c.recv.decrypt(payload).map_err(|e| format!("{e} ({} bytes)", payload.len()))?;
+                &decrypted[..]
+            }
+            None => payload,
         };
         let packets = protocol::decode_batch(payload, compression)?;
         if let Some(p) = self.players.get_mut(&sid) {

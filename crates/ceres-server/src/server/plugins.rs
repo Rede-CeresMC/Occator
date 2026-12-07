@@ -474,12 +474,15 @@ impl Server {
             return false;
         }
         let name = p.name.clone();
-        match p.deliver(event, &players, &self.proxy_values, self.ticks) {
+        let ticks = self.ticks;
+        match crate::prof::time(crate::prof::Stage::PluginWasm, || p.deliver(event, &players, &self.proxy_values, ticks)) {
             Ok(actions) => {
                 let cancelled = actions.iter().any(|a| a["op"] == "cancel");
-                for a in actions.iter().filter(|a| a["op"] != "cancel") {
-                    self.run_plugin_request(&name, a);
-                }
+                crate::prof::time(crate::prof::Stage::PluginRequests, || {
+                    for a in actions.iter().filter(|a| a["op"] != "cancel") {
+                        self.run_plugin_request(&name, a);
+                    }
+                });
                 cancelled
             }
             Err(e) => {
@@ -651,26 +654,14 @@ impl Server {
             }
             "scoreboard" => {
                 if let Some(p) = target.and_then(|s| self.players.get_mut(&s)) {
-                    const OBJ: &str = "ceres_sidebar";
-                    p.out.push(protocol::remove_objective(OBJ));
-                    if a["clear"].as_bool() != Some(true) {
-                        let title: String = text("title").chars().take(64).collect();
-                        p.out.push(protocol::set_display_objective("sidebar", OBJ, &title, true));
-                        let lines: Vec<(i64, i32, String)> = a["lines"]
-                            .as_array()
-                            .into_iter()
-                            .flatten()
-                            .filter_map(|l| l.as_str())
-                            .take(15)
-                            .enumerate()
-                            .map(|(i, l)| {
-                                // the same text twice would be one entry: invisible §r codes keep them apart
-                                let text = format!("{}{}", l.chars().take(64).collect::<String>(), "§r".repeat(i));
-                                (i as i64 + 1, i as i32, text)
-                            })
-                            .collect();
-                        p.out.push(protocol::set_score_lines(OBJ, &lines));
-                    }
+                    // only remembered here: the flush sends what changed (scoreboard.rs), so a plugin
+                    // may call this every tick
+                    p.sidebar_want = Some(if a["clear"].as_bool() == Some(true) {
+                        None
+                    } else {
+                        let lines = a["lines"].as_array().into_iter().flatten().filter_map(|l| l.as_str());
+                        Some((text("title"), lines.map(str::to_string).collect()))
+                    });
                 }
             }
             "bossbar" => {

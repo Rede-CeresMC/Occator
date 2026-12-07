@@ -16,6 +16,12 @@ pub fn network_settings() -> Vec<u8> {
     })
 }
 
+/// ServerToClientHandshakePacket: the JWT (ES384, `x5u` = server key, claim `salt`) the client
+/// needs to derive the encryption key.
+pub fn server_to_client_handshake(token: &str) -> Vec<u8> {
+    packet(id::SERVER_TO_CLIENT_HANDSHAKE, |w| w.string(token))
+}
+
 pub fn play_status(status: u32) -> Vec<u8> {
     packet(id::PLAY_STATUS, |w| w.u32_be(status))
 }

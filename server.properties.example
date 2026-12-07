@@ -18,6 +18,9 @@ spawn-monsters=on
 # creeper and ghast explosions break blocks, endermen pick blocks up
 mob-griefing=on
 xbox-auth=on
+# encrypt verified logins: proves the player owns the Xbox account they log in with, so a captured
+# login can't be reused (auto = same as xbox-auth; off only if something between client and server can't handle it)
+encryption=auto
 # NetherNet (how current Bedrock connects): off = RakNet only, enough behind a proxy such as WaterdogPE
 nethernet=on
 # NetherNet: UDP ports for players' connections (forward them on the router for players from outside)

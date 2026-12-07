@@ -322,17 +322,20 @@ dependencies = [
 name = "ceres-server"
 version = "0.1.0"
 dependencies = [
+ "aes",
  "base64 0.23.1",
  "ceres-codec",
  "ceres-net",
  "ceres-protocol",
  "ceres-world",
+ "ctr",
  "ctrlc",
  "flate2",
  "p384",
  "rand 0.10.4",
  "rsa",
  "serde_json",
+ "sha2",
  "ureq",
  "wasmi",
  "windows-sys 0.61.2",
@@ -692,6 +695,7 @@ dependencies = [
  "digest 0.11.3",
  "ff",
  "group",
+ "hkdf",
  "hybrid-array",
  "pem-rfc7468",
  "pkcs8",
@@ -958,6 +962,15 @@ name = "hex"
 version = "0.4.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7f24254aa9a54b5c858eaee2f5bccdb46aaf0e486a595ed5fd8f86ba55232a70"
+
+[[package]]
+name = "hkdf"
+version = "0.13.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4aaa26c720c68b866f2c96ef5c1264b3e6f473fe5d4ce61cd44bbe913e553018"
+dependencies = [
+ "hmac 0.13.0",
+]
 
 [[package]]
 name = "hmac"

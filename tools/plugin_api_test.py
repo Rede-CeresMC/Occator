@@ -105,6 +105,13 @@ scores = [d for p, d in c.received[n:] if p == 0x6c]
 check(scores and scores[-1].count(b"Linha um") == 2, "two equal lines stay two lines")
 check(0x4a in ids, "the bossbar is sent")
 check(any(p == 0x58 and b"Barra" in d for p, d in c.received[n:]), "the actionbar is sent")
+n = len(c.received)
+command(c, "/placar2")
+ids = [p for p, _ in c.received[n:]]
+scores = b"".join(d for p, d in c.received[n:] if p == 0x6c)
+check(0x6a not in ids and 0x6b not in ids, "a changed line does not re-create the sidebar")
+check(b"Mudou 4" in scores and b"Mudou 3" not in scores, "updates in one tick collapse into the last one")
+check(b"Linha um" not in scores and b"Linha dois" not in scores, "only the changed line is sent")
 
 # repeating task, cancelled by the plugin after two runs
 n = len(c.received)

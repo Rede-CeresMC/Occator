@@ -6,6 +6,33 @@ use base64::Engine;
 use ceres_protocol::{InvTransaction, entity_use_action, window};
 
 impl Server {
+    /// Sends ServerToClientHandshake (still in the clear) and switches the session to encryption.
+    fn start_encryption(&mut self, sid: SessionId, cpk: &str) -> Res<()> {
+        let (token, ciphers) = self.server_key.handshake(cpk)?;
+        let p = self.players.get_mut(&sid).unwrap();
+        // anything queued so far must go out before the switch, unencrypted
+        let mut packets = std::mem::take(&mut p.out);
+        packets.push(protocol::server_to_client_handshake(&token));
+        let batch = protocol::encode_batch(&packets, p.compression);
+        p.ciphers = Some(ciphers);
+        p.state = State::AwaitHandshake;
+        p.handshake_since = Some(Instant::now());
+        if let Some(t) = self.transport(sid) {
+            t.send(sid, &batch);
+        }
+        Ok(())
+    }
+
+    /// Login accepted: LoginSuccess and the resource packs.
+    fn login_success(&mut self, sid: SessionId) {
+        let entries = self.pack_entries();
+        let pk = protocol::resource_packs_info(&entries, self.cfg.force_resource_packs && !self.packs.is_empty());
+        let Some(p) = self.players.get_mut(&sid) else { return };
+        p.out.push(protocol::play_status(play_status::LOGIN_SUCCESS));
+        p.state = State::ResourcePacks;
+        p.out.push(pk);
+    }
+
     pub(crate) fn handle_packet(&mut self, sid: SessionId, buf: &[u8]) -> Res<()> {
         let mut r = R::new(buf);
         let pid = r.uvarint()? & 0x3ff;
@@ -87,10 +114,12 @@ impl Server {
                         result = Err("login identity does not match the connection's identity".into());
                     }
                 }
+                let mut cpk = None;
                 let verified = match result {
                     Ok(v) => {
                         name = v.gamertag;
                         xuid = v.xuid;
+                        cpk = Some(v.cpk);
                         true
                     }
                     Err(e) => {
@@ -147,11 +176,20 @@ impl Server {
                     skin: std::rc::Rc::new(skin::encode(&cd)),
                 });
                 println!("[Game] {} is logging in from {}", p.name, p.addr);
-                p.out.push(protocol::play_status(play_status::LOGIN_SUCCESS));
-                p.state = State::ResourcePacks;
-                let entries = self.pack_entries();
-                let pk = protocol::resource_packs_info(&entries, self.cfg.force_resource_packs && !self.packs.is_empty());
-                self.players.get_mut(&sid).unwrap().out.push(pk);
+                // RakNet only: NetherNet is already encrypted by DTLS and the client does not
+                // encrypt on top of it (it answers the handshake in the clear); there the key is
+                // proven by the identity bound to the connection (transport_key, checked above)
+                let raknet = self.transport(sid).is_some_and(|t| t.name() == "RakNet");
+                match cpk.filter(|_| self.cfg.encryption && raknet) {
+                    // prove the player holds the token's key before letting them in
+                    Some(cpk) => self.start_encryption(sid, &cpk)?,
+                    None => self.login_success(sid),
+                }
+            }
+            (State::AwaitHandshake, id::CLIENT_TO_SERVER_HANDSHAKE) => {
+                // the batch decrypted with a valid checksum: the client derived the same key
+                p.handshake_since = None;
+                self.login_success(sid);
             }
             (State::ResourcePacks, id::RESOURCE_PACK_CLIENT_RESPONSE) => {
                 let (status, ids) = protocol::read_resource_pack_response(&mut r)?;

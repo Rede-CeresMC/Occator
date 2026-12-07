@@ -69,6 +69,16 @@ impl Server {
 
     pub(crate) fn tick(&mut self) {
         self.retry_pending_logins();
+        let stuck: Vec<SessionId> = self
+            .players
+            .iter()
+            .filter(|(_, p)| p.state == State::AwaitHandshake && p.close.is_none())
+            .filter(|(_, p)| p.handshake_since.is_some_and(|t| t.elapsed() > HANDSHAKE_TIMEOUT))
+            .map(|(sid, _)| *sid)
+            .collect();
+        for sid in stuck {
+            self.kick(sid, "§cTempo esgotado ao iniciar a conexão segura.");
+        }
         let tick_start = Instant::now();
         self.ticks += 1;
         if self.ticks % SAVE_INTERVAL_TICKS == 0 {
@@ -129,7 +139,7 @@ impl Server {
                 }
                 let batch = protocol::encode_batch(&p.out, p.compression);
                 p.out.clear();
-                if let Some(ti) = self.owner.get(&sid) {
+                if let (Some(ti), Some(batch)) = (self.owner.get(&sid), p.seal(&batch)) {
                     self.transports[*ti].send(sid, &batch);
                 }
             }
@@ -153,7 +163,7 @@ impl Server {
                 sent += 1;
                 let batch = world.chunk_batch(x, z, &self.gd, legacy);
                 p.sent.insert((x, z));
-                if let Some(ti) = ti {
+                if let (Some(ti), Some(batch)) = (ti, p.seal(&batch)) {
                     self.transports[ti].send(sid, &batch);
                 }
             }
@@ -187,6 +197,7 @@ impl Server {
     pub(crate) fn flush_players(&mut self) {
         let mut closing = Vec::new();
         for (sid, p) in self.players.iter_mut() {
+            crate::prof::time(crate::prof::Stage::Sidebar, || p.flush_sidebar());
             if !p.out.is_empty() {
                 if ceres_net::debug_enabled() && p.state != State::Spawned {
                     let ids: Vec<String> =
@@ -201,10 +212,10 @@ impl Server {
                         }
                     }
                 }
-                let batch = protocol::encode_batch(&p.out, p.compression);
+                let batch = crate::prof::time(crate::prof::Stage::Encode, || protocol::encode_batch(&p.out, p.compression));
                 p.out.clear();
-                if let Some(ti) = self.owner.get(sid) {
-                    self.transports[*ti].send(*sid, &batch);
+                if let (Some(ti), Some(batch)) = (self.owner.get(sid), p.seal(&batch)) {
+                    crate::prof::time(crate::prof::Stage::Send, || self.transports[*ti].send(*sid, &batch));
                 }
             }
             if p.close.is_some() {

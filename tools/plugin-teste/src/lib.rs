@@ -14,6 +14,7 @@ impl Plugin for Teste {
         register_command("formteste", "Teste de formulário");
         register_command("formcampos", "Teste de formulário com campos");
         register_command("placar", "Teste de scoreboard e bossbar");
+        register_command("placar2", "Teste de scoreboard por diferença");
         register_command("tarefa", "Teste de tarefa repetida");
     }
 
@@ -28,6 +29,12 @@ impl Plugin for Teste {
                 player.set_scoreboard("§6Ceres", &["Linha um", "Linha dois", "Linha um"]);
                 player.set_bossbar("§cChefe", 0.5, BossBarColor::Red);
                 player.send_actionbar("§aBarra");
+            }
+            "placar2" => {
+                // many updates in one tick: only the last one counts, and only its changed line goes out
+                for n in 0..5 {
+                    player.set_scoreboard("§6Ceres", &["Linha um", &format!("Mudou {n}"), "Linha um"]);
+                }
             }
             "tarefa" => {
                 self.runs = 0;

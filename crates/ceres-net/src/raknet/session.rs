@@ -5,6 +5,7 @@ use super::*;
 pub(crate) struct SplitAssembly {
     pub(crate) parts: Vec<Option<Vec<u8>>>,
     pub(crate) received: u32,
+    pub(crate) last_part: Instant,
 }
 
 pub(crate) struct InFlight {
@@ -21,11 +22,12 @@ pub(crate) struct Session {
     // receive side
     pub(crate) ack_queue: Vec<u32>,
     pub(crate) nack_queue: Vec<u32>,
-    pub(crate) highest_seq: Option<u32>,
-    pub(crate) reliable_seen: HashSet<u32>,
-    pub(crate) reliable_highest: u32,
-    pub(crate) order_expected: [u32; 32],
-    pub(crate) order_buffer: Vec<HashMap<u32, Vec<u8>>>,
+    // counters unwrapped to 64 bits (see unwrap24)
+    pub(crate) highest_seq: Option<u64>,
+    pub(crate) reliable_seen: HashSet<u64>,
+    pub(crate) reliable_highest: u64,
+    pub(crate) order_expected: [u64; 32],
+    pub(crate) order_buffer: Vec<HashMap<u64, Vec<u8>>>,
     pub(crate) splits: HashMap<u16, SplitAssembly>,
     // send side
     pub(crate) send_seq: u32,
@@ -102,6 +104,8 @@ impl Session {
 
     pub(crate) fn flush(&mut self, sock: &UdpSocket) {
         let now = Instant::now();
+        // split packets whose parts stopped coming
+        self.splits.retain(|_, a| now.duration_since(a.last_part) < SPLIT_TTL);
         // ACKs / NACKs
         if !self.ack_queue.is_empty() {
             let pkt = encode_ack(0xc0, &mut self.ack_queue);
@@ -166,22 +170,32 @@ impl Session {
             }
             return Ok(());
         }
-        let seq = r.triad_le()?;
-        self.ack_queue.push(seq);
+        let wire_seq = r.triad_le()?;
+        let seq = self.highest_seq.map_or(wire_seq as u64, |h| unwrap24(h, wire_seq));
+        if let Some(h) = self.highest_seq {
+            if seq > h + RECEIVE_WINDOW {
+                return Err(format!("datagram {wire_seq} too far ahead"));
+            }
+        }
+        // read every frame before ACKing: a datagram we could not read must be sent again
+        let mut frames = Vec::new();
+        while !r.eof() {
+            frames.push(read_frame(&mut r)?);
+        }
+        self.ack_queue.push(wire_seq);
         match self.highest_seq {
-            Some(h) if seq > h + 1 && seq - h < 512 => {
-                for missing in h + 1..seq {
-                    self.nack_queue.push(missing);
+            Some(h) if seq > h + 1 => {
+                for missing in (h + 1..seq).take(512) {
+                    self.nack_queue.push(missing as u32 & SEQ_MASK);
                 }
                 self.highest_seq = Some(seq);
             }
             Some(h) if seq <= h => {
-                self.nack_queue.retain(|s| *s != seq);
+                self.nack_queue.retain(|s| *s != wire_seq);
             }
             _ => self.highest_seq = Some(seq),
         }
-        while !r.eof() {
-            let f = read_frame(&mut r)?;
+        for f in frames {
             self.handle_frame(f, deliver)?;
         }
         Ok(())
@@ -189,10 +203,11 @@ impl Session {
 
     pub(crate) fn handle_frame(&mut self, mut f: Frame, deliver: &mut Vec<Vec<u8>>) -> Result<(), String> {
         if is_reliable(f.reliability) {
-            if !self.reliable_seen.insert(f.message_index) {
+            let index = unwrap24(self.reliable_highest, f.message_index);
+            if !self.reliable_seen.insert(index) {
                 return Ok(()); // duplicate
             }
-            self.reliable_highest = self.reliable_highest.max(f.message_index);
+            self.reliable_highest = self.reliable_highest.max(index);
             if self.reliable_seen.len() > 8192 {
                 let floor = self.reliable_highest.saturating_sub(4096);
                 self.reliable_seen.retain(|m| *m >= floor);
@@ -202,16 +217,20 @@ impl Session {
             if count == 0 || count > MAX_SPLIT_PARTS || index >= count {
                 return Err(format!("bad split {index}/{count}"));
             }
+            if f.body.len() > MAX_MTU - UDP_OVERHEAD {
+                return Err("split part larger than the MTU".into());
+            }
             if !self.splits.contains_key(&id) && self.splits.len() >= MAX_CONCURRENT_SPLITS {
                 return Err("too many concurrent splits".into());
             }
             let a = self
                 .splits
                 .entry(id)
-                .or_insert_with(|| SplitAssembly { parts: vec![None; count as usize], received: 0 });
+                .or_insert_with(|| SplitAssembly { parts: vec![None; count as usize], received: 0, last_part: Instant::now() });
             if a.parts.len() != count as usize {
                 return Err("split count changed".into());
             }
+            a.last_part = Instant::now();
             if a.parts[index as usize].is_none() {
                 a.parts[index as usize] = Some(std::mem::take(&mut f.body));
                 a.received += 1;
@@ -225,7 +244,8 @@ impl Session {
         if matches!(f.reliability, 3 | 7) {
             let ch = (f.order_channel as usize).min(31);
             let expected = self.order_expected[ch];
-            if f.order_index == expected {
+            let order_index = unwrap24(expected, f.order_index);
+            if order_index == expected {
                 deliver.push(f.body);
                 let mut next = expected + 1;
                 while let Some(b) = self.order_buffer[ch].remove(&next) {
@@ -233,10 +253,11 @@ impl Session {
                     next += 1;
                 }
                 self.order_expected[ch] = next;
-            } else if f.order_index > expected {
-                if self.order_buffer[ch].len() < 4096 {
-                    self.order_buffer[ch].insert(f.order_index, f.body);
+            } else if order_index > expected {
+                if order_index - expected >= RECEIVE_WINDOW {
+                    return Err(format!("ordered packet {} too far ahead", f.order_index));
                 }
+                self.order_buffer[ch].entry(order_index).or_insert(f.body);
             }
         } else {
             deliver.push(f.body);

@@ -142,7 +142,10 @@ fn verify_rs256(jwt: &str, keys: &MojangKeys) -> Result<Value, String> {
         return Err("invalid token audience".into());
     }
     let t = now();
-    if claims["exp"].as_i64().is_some_and(|exp| exp + LEEWAY_SECS < t) {
+    // exp is mandatory (a token without it would never expire); nbf only when present, since
+    // 1.26.52 clients omit it
+    let exp = claims["exp"].as_i64().ok_or("token without expiry")?;
+    if exp + LEEWAY_SECS < t {
         return Err("token expired".into());
     }
     if claims["nbf"].as_i64().is_some_and(|nbf| nbf - LEEWAY_SECS > t) {
