@@ -252,8 +252,8 @@ impl Transport for RakNetServer {
     fn set_status(&mut self, motd: &str, online: usize, max: usize) {
         self.pong = format!(
             "MCPE;{motd};{};{};{online};{max};{};Ceres-RS;Creative;1;{};{};0;",
-            ceres_protocol::PROTOCOL,
-            ceres_protocol::VERSION,
+            ceres_protocol::NEWEST_PROTOCOL,
+            ceres_protocol::NEWEST_VERSION,
             self.guid,
             self.port,
             self.port + 1

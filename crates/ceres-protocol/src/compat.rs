@@ -13,16 +13,57 @@
 //!   entry; in 2193 it is the skin's second string, right after the skin id;
 //! - InventoryTransaction: hand slot byte in UseItemOnEntity (after the hotbar slot) and ReleaseItem.
 //! Packets 353..360 only exist in 2225; the server sends none of them.
+//!
+//! Bedrock 1.26.70 (protocol 2259) goes the other way: [`to_2259`] adds what 2259 appended to the 2225
+//! packets the server builds (CloudburstMC codec v2259 / altayofficial bedrock-protocol 62.0.0):
+//! - NetworkSettings: SCTP recovery profile byte appended;
+//! - Transfer: optional transfer screen options appended;
+//! - PlaySound: optional start delay and optional attached actor appended;
+//! - Text (translation, popup, jukebox popup): queue bool after the parameters;
+//! - ResourcePackStack: the "vanilla editor packs" bool became a byte of flags (same bytes for 0/1);
+//! - StartGame, ResourcePackStack: the game version string becomes the client's own.
+//! What a 2259 client sends reads like 2225 for everything the server parses (chat is type 1, which
+//! has no queue flag; PlayerAuthInput flag 65 is now the off-hand swap key, which the server ignores).
+//! Packets 361..367 only exist in 2259; the server sends none of them.
 
 use crate::id;
 use crate::mp;
 use ceres_codec::binary::{R, W};
 
 pub const PROTOCOL_2193: u32 = 2193;
+pub const PROTOCOL_2259: u32 = 2259;
 
-/// Protocols the server accepts: 1.26.50/1.26.52 and 1.26.60.
+/// Oldest and newest protocol the server accepts.
+pub const OLDEST: u32 = PROTOCOL_2193;
+pub const NEWEST: u32 = PROTOCOL_2259;
+
+/// Protocols the server accepts: 1.26.50/1.26.52, 1.26.60 and 1.26.70.
 pub fn supported(protocol: u32) -> bool {
-    protocol == PROTOCOL_2193 || protocol == crate::PROTOCOL
+    protocol == PROTOCOL_2193 || protocol == crate::PROTOCOL || protocol == PROTOCOL_2259
+}
+
+/// Game versions the server accepts, newest first (for messages).
+pub const VERSIONS: &str = "1.26.70, 1.26.60, 1.26.50";
+
+/// Rewrites, in place, the 2225 packets of a batch for a player on `protocol`.
+pub fn rewrite_all(protocol: u32, packets: &mut [Vec<u8>]) {
+    if protocol == crate::PROTOCOL {
+        return;
+    }
+    for pk in packets.iter_mut() {
+        if let Some(v) = rewrite(protocol, pk) {
+            *pk = v;
+        }
+    }
+}
+
+/// A 2225 packet as a player on `protocol` expects it. `None` = send it unchanged.
+pub fn rewrite(protocol: u32, pk: &[u8]) -> Option<Vec<u8>> {
+    match protocol {
+        PROTOCOL_2193 => to_2193(pk),
+        PROTOCOL_2259 => to_2259(pk),
+        _ => None,
+    }
 }
 
 const ADD_ACTOR: u32 = 0x0d;
@@ -37,12 +78,12 @@ pub fn to_2193(pk: &[u8]) -> Option<Vec<u8>> {
         ADD_ACTOR | id::LEVEL_CHUNK | mp::ANIMATE => drop_last(pk, body),
         mp::ADD_PLAYER => add_player(pk, body),
         id::START_GAME => start_game(pk, body).map(|mut v| {
-            own_version(&mut v);
+            own_version(&mut v, VERSION_2193);
             v
         }),
         id::RESOURCE_PACK_STACK => {
             let mut v = pk.to_vec();
-            own_version(&mut v).then_some(v)
+            own_version(&mut v, VERSION_2193).then_some(v)
         }
         id::AVAILABLE_ACTOR_IDENTIFIERS => actor_identifiers(body, pk),
         mp::PLAYER_LIST => player_list(pk, body),
@@ -51,18 +92,77 @@ pub fn to_2193(pk: &[u8]) -> Option<Vec<u8>> {
     }
 }
 
+const VERSION_2193: &[u8] = b"\x071.26.50";
+const VERSION_2259: &[u8] = b"\x071.26.70";
+
 /// The game version the server plays as ("1.26.60", base game version / vanilla version) becomes the
-/// client's own: both strings are 7 bytes, so it is replaced in place. True if it was found.
-fn own_version(pk: &mut [u8]) -> bool {
-    const NEW: &[u8] = b"\x071.26.60";
-    const OLD: &[u8] = b"\x071.26.50";
-    match pk.windows(NEW.len()).position(|w| w == NEW) {
+/// client's own: all these strings are 7 bytes, so it is replaced in place. True if it was found.
+fn own_version(pk: &mut [u8], own: &[u8]) -> bool {
+    const SERVER: &[u8] = b"\x071.26.60";
+    match pk.windows(SERVER.len()).position(|w| w == SERVER) {
         Some(i) => {
-            pk[i..i + NEW.len()].copy_from_slice(OLD);
+            pk[i..i + SERVER.len()].copy_from_slice(own);
             true
         }
         None => false,
     }
+}
+
+const TRANSFER: u32 = 0x55;
+const PLAY_SOUND: u32 = 0x56;
+
+/// 2225 packet -> 2259 bytes. `None` = the packet is the same in both protocols (or could not be
+/// read, in which case it goes unchanged).
+pub fn to_2259(pk: &[u8]) -> Option<Vec<u8>> {
+    let mut r = R::new(pk);
+    let header = r.uvarint().ok()?;
+    let body = r.p;
+    match header & 0x3ff {
+        // SCTP recovery profile: default
+        id::NETWORK_SETTINGS => Some(append(pk, &[0])),
+        // no transfer screen options
+        TRANSFER => Some(append(pk, &[0])),
+        // no start delay, not attached to an actor
+        PLAY_SOUND => Some(append(pk, &[0, 0])),
+        mp::TEXT => text_2259(pk, body),
+        id::START_GAME | id::RESOURCE_PACK_STACK => {
+            let mut v = pk.to_vec();
+            own_version(&mut v, VERSION_2259).then_some(v)
+        }
+        _ => None,
+    }
+}
+
+fn append(pk: &[u8], tail: &[u8]) -> Vec<u8> {
+    let mut v = Vec::with_capacity(pk.len() + tail.len());
+    v.extend_from_slice(pk);
+    v.extend_from_slice(tail);
+    v
+}
+
+/// Text: translations, popups and jukebox popups got a queue bool after their parameters (false: show
+/// it right away, as before).
+fn text_2259(pk: &[u8], body: usize) -> Option<Vec<u8>> {
+    let mut r = R::new(pk);
+    r.p = body;
+    r.bool().ok()?; // needs translation
+    r.u8().ok()?; // category
+    let ty = r.u8().ok()?;
+    if !matches!(ty, 2..=4) {
+        return None;
+    }
+    let n = r.uvarint().ok()?;
+    r.take(n as usize).ok()?; // message
+    for _ in 0..r.uvarint().ok()? {
+        let n = r.uvarint().ok()?;
+        r.take(n as usize).ok()?;
+    }
+    let at = r.p;
+    let mut v = Vec::with_capacity(pk.len() + 1);
+    v.extend_from_slice(&pk[..at]);
+    v.push(0);
+    v.extend_from_slice(&pk[at..]);
+    Some(v)
 }
 
 /// Entities 1.26.60 added: left out of AvailableActorIdentifiers for 1.26.50.
@@ -228,6 +328,57 @@ mod tests {
         let old = to_2193(&pk).unwrap();
         assert_eq!(old.len(), pk.len() - 1);
         assert_eq!(&old[..], &pk[..pk.len() - 1]);
+    }
+
+    #[test]
+    fn appended_for_2259() {
+        let ns = crate::network_settings();
+        assert_eq!(to_2259(&ns).unwrap(), append(&ns, &[0]));
+        let t = crate::transfer("a.b", 19132);
+        assert_eq!(to_2259(&t).unwrap(), append(&t, &[0]));
+        let s = crate::play_sound_with_handle("record.cat", [1.0, 2.0, 3.0], 7);
+        assert_eq!(to_2259(&s).unwrap(), append(&s, &[0, 0]));
+    }
+
+    #[test]
+    fn own_version_for_each_protocol() {
+        let stack = crate::resource_pack_stack(&[], false);
+        let new = to_2259(&stack).unwrap();
+        assert!(new.windows(7).any(|w| w == b"1.26.70"));
+        assert_eq!(new.len(), stack.len());
+        let old = to_2193(&stack).unwrap();
+        assert!(old.windows(7).any(|w| w == b"1.26.50"));
+        assert!(rewrite(crate::PROTOCOL, &stack).is_none());
+    }
+
+    #[test]
+    fn text_queue_flag() {
+        // chat (type 1) did not change
+        assert!(to_2259(&crate::chat("Steve", "oi")).is_none());
+        // translation (type 2): message, 1 parameter, then the queue flag, then the closing fields
+        let mut w = W::new();
+        w.uvarint(mp::TEXT);
+        w.bool(true);
+        w.u8(2);
+        w.u8(2);
+        w.string("chat.type.text");
+        w.uvarint(1);
+        w.string("x");
+        let at = w.0.len();
+        w.string("");
+        w.string("");
+        w.bool(false);
+        let new = to_2259(&w.0).unwrap();
+        assert_eq!(new.len(), w.0.len() + 1);
+        assert_eq!(new[at], 0);
+        assert_eq!(&new[..at], &w.0[..at]);
+        assert_eq!(&new[at + 1..], &w.0[at..]);
+    }
+
+    #[test]
+    fn supported_protocols() {
+        assert!(supported(2193) && supported(2225) && supported(2259));
+        assert!(!supported(2168) && !supported(2300));
     }
 
     #[test]

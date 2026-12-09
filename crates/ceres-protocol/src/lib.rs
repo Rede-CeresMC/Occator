@@ -6,6 +6,11 @@
 pub const PROTOCOL: u32 = 2225;
 pub const VERSION: &str = "1.26.60";
 
+/// The newest version the server accepts (see [`compat`]), which it advertises in the server list:
+/// packets are still built as [`PROTOCOL`] and rewritten per player.
+pub const NEWEST_PROTOCOL: u32 = compat::NEWEST;
+pub const NEWEST_VERSION: &str = "1.26.70";
+
 pub mod id {
     pub const LOGIN: u32 = 0x01;
     pub const PLAY_STATUS: u32 = 0x02;

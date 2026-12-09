@@ -129,14 +129,8 @@ impl Server {
             }
             // anything queued before the chunks must reach the client first (publisher update)
             if !p.out.is_empty() {
-                if p.protocol == protocol::compat::PROTOCOL_2193 {
-                    // packets are built for 1.26.60: rewrite the ones whose layout changed
-                    for pk in p.out.iter_mut() {
-                        if let Some(old) = protocol::compat::to_2193(pk) {
-                            *pk = old;
-                        }
-                    }
-                }
+                // packets are built for 1.26.60: rewrite the ones whose layout changed in the player's version
+                protocol::compat::rewrite_all(p.protocol, &mut p.out);
                 let batch = protocol::encode_batch(&p.out, p.compression);
                 p.out.clear();
                 if let (Some(ti), Some(batch)) = (self.owner.get(&sid), p.seal(&batch)) {
@@ -204,14 +198,8 @@ impl Server {
                         p.out.iter().map(|pk| format!("0x{:02x}", R::new(pk).uvarint().unwrap_or(0))).collect();
                     println!("[Debug] {sid} -> {}", ids.join(" "));
                 }
-                if p.protocol == protocol::compat::PROTOCOL_2193 {
-                    // packets are built for 1.26.60: rewrite the ones whose layout changed
-                    for pk in p.out.iter_mut() {
-                        if let Some(old) = protocol::compat::to_2193(pk) {
-                            *pk = old;
-                        }
-                    }
-                }
+                // packets are built for 1.26.60: rewrite the ones whose layout changed in the player's version
+                protocol::compat::rewrite_all(p.protocol, &mut p.out);
                 let batch = crate::prof::time(crate::prof::Stage::Encode, || protocol::encode_batch(&p.out, p.compression));
                 p.out.clear();
                 if let (Some(ti), Some(batch)) = (self.owner.get(sid), p.seal(&batch)) {

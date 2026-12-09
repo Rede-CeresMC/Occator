@@ -40,7 +40,7 @@ impl Player {
         Player { name: name.into() }
     }
 
-    /// Network protocol of the player's game: 2225 = 1.26.60, 2193 = 1.26.50/1.26.52 (0 if offline).
+    /// Network protocol of the player's game: 2259 = 1.26.70, 2225 = 1.26.60, 2193 = 1.26.50/1.26.52 (0 if offline).
     pub fn protocol(&self) -> u32 {
         call(json!({"op": "protocol", "player": self.name}))["protocol"].as_u64().unwrap_or(0) as u32
     }

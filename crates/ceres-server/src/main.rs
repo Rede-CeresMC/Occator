@@ -39,10 +39,12 @@ fn main() {
     let cfg = Config::load(&root.join("server.properties"));
 
     println!(
-        "Occator {} for Minecraft: Bedrock Edition {} (protocol {})",
+        "Occator {} for Minecraft: Bedrock Edition {} (protocols {}, {} and {})",
         env!("CARGO_PKG_VERSION"),
-        ceres_protocol::VERSION,
-        ceres_protocol::PROTOCOL
+        ceres_protocol::compat::VERSIONS,
+        ceres_protocol::compat::NEWEST,
+        ceres_protocol::PROTOCOL,
+        ceres_protocol::compat::OLDEST
     );
 
     if cfg.allow_unverified_ops {
@@ -85,7 +87,7 @@ fn main() {
     println!("Done ({:.3}s)! Type \"help\" for commands.", started.elapsed().as_secs_f64());
 
     // Mojang's login keys are fetched in the background; logins verify once they are loaded
-    let auth_keys = auth::spawn_key_fetcher(ceres_protocol::VERSION);
+    let auth_keys = auth::spawn_key_fetcher(ceres_protocol::NEWEST_VERSION);
     if !cfg.xbox_auth {
         eprintln!("[Server] WARNING: xbox-auth is off: anyone can join with any name");
     }

@@ -77,8 +77,8 @@ pub(crate) async fn handle_http(
         let json = serde_json::json!({
             "dataVersion": 7,
             "name": s.motd,
-            "protocol": ceres_protocol::PROTOCOL,
-            "version": ceres_protocol::VERSION,
+            "protocol": ceres_protocol::NEWEST_PROTOCOL,
+            "version": ceres_protocol::NEWEST_VERSION,
             "level": s.level,
             "players": s.online,
             "maxPlayers": s.max,

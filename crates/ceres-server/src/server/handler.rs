@@ -13,6 +13,7 @@ impl Server {
         // anything queued so far must go out before the switch, unencrypted
         let mut packets = std::mem::take(&mut p.out);
         packets.push(protocol::server_to_client_handshake(&token));
+        protocol::compat::rewrite_all(p.protocol, &mut packets);
         let batch = protocol::encode_batch(&packets, p.compression);
         p.ciphers = Some(ciphers);
         p.state = State::AwaitHandshake;
@@ -60,8 +61,8 @@ impl Server {
             (State::AwaitNetworkSettings, id::REQUEST_NETWORK_SETTINGS) => {
                 let proto = r.u32_be()?;
                 if !protocol::compat::supported(proto) {
-                    println!("[Net] {} uses protocol {proto}, we speak {} and {}", p.addr, protocol::PROTOCOL, protocol::compat::PROTOCOL_2193);
-                    let status = if proto < protocol::PROTOCOL {
+                    println!("[Net] {} uses protocol {proto}, we speak {} ({}..={})", p.addr, protocol::compat::VERSIONS, protocol::compat::OLDEST, protocol::compat::NEWEST);
+                    let status = if proto < protocol::compat::OLDEST {
                         play_status::LOGIN_FAILED_CLIENT
                     } else {
                         play_status::LOGIN_FAILED_SERVER
@@ -71,7 +72,9 @@ impl Server {
                     return Ok(());
                 }
                 // NetworkSettings itself goes out uncompressed; everything after is compressed
-                let batch = protocol::encode_batch(&[protocol::network_settings()], false);
+                let settings = protocol::network_settings();
+                let settings = protocol::compat::rewrite(proto, &settings).unwrap_or(settings);
+                let batch = protocol::encode_batch(&[settings], false);
                 if let Some(t) = self.transport(sid) {
                     t.send(sid, &batch);
                 }
