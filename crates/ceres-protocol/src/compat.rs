@@ -12,6 +12,10 @@
 //! - skins (PlayerList, PlayerSkin): 2225 moved the PlayFab id out of the skin into the PlayerList
 //!   entry; in 2193 it is the skin's second string, right after the skin id;
 //! - InventoryTransaction: hand slot byte in UseItemOnEntity (after the hotbar slot) and ReleaseItem.
+//! - DimensionData: each dimension gained the cloud height (varint) and render clouds (bool) at the end.
+//!   Missing from the list above at first: a 1.26.52 client read the second dimension out of step and
+//!   disconnected ("String length value 768 is larger than available data bytes 21", packet 180);
+//!   only this layout reproduces that exact error.
 //! Packets 353..360 only exist in 2225; the server sends none of them.
 //!
 //! Bedrock 1.26.70 (protocol 2259) goes the other way: [`to_2259`] adds what 2259 appended to the 2225
@@ -88,8 +92,31 @@ pub fn to_2193(pk: &[u8]) -> Option<Vec<u8>> {
         id::AVAILABLE_ACTOR_IDENTIFIERS => actor_identifiers(body, pk),
         mp::PLAYER_LIST => player_list(pk, body),
         mp::PLAYER_SKIN => player_skin(pk, body),
+        id::DIMENSION_DATA => dimension_data_2193(pk, body),
         _ => None,
     }
+}
+
+/// DimensionData without the cloud height and render clouds that 2225 appended to each dimension.
+fn dimension_data_2193(pk: &[u8], body: usize) -> Option<Vec<u8>> {
+    let mut r = R::new(pk);
+    r.p = body;
+    let count = r.uvarint().ok()?;
+    let mut out = pk[..r.p].to_vec();
+    for _ in 0..count {
+        let start = r.p;
+        r.string().ok()?; // name
+        r.varint().ok()?; // minimum y
+        r.varint().ok()?; // height range
+        r.varint().ok()?; // generator
+        r.varint().ok()?; // dimension type
+        r.take(16).ok()?; // pack id
+        r.string().ok()?; // default biome
+        out.extend_from_slice(&pk[start..r.p]);
+        r.varint().ok()?; // cloud height (2225)
+        r.bool().ok()?; // render clouds (2225)
+    }
+    r.eof().then_some(out)
 }
 
 const VERSION_2193: &[u8] = b"\x071.26.50";
@@ -399,5 +426,20 @@ mod tests {
         e.string("abc");
         e.i32_le(7);
         assert_eq!(old, e.0);
+    }
+}
+
+#[cfg(test)]
+mod dimension_data_tests {
+    use super::*;
+
+    #[test]
+    fn drops_cloud_fields_for_2193() {
+        let pk = crate::dimension_data(&[("minecraft:nether", 0, 256, 2), ("minecraft:the_end", 0, 384, 3)]);
+        let v = to_2193(&pk).expect("rewritten");
+        // 2 dimensions x (cloud height varint + render clouds bool) = 4 bytes less
+        assert_eq!(v.len(), pk.len() - 4);
+        // the second dimension's name now starts right after the first one's default biome
+        assert!(v.windows(b"minecraft:the_end".len()).any(|w| w == b"minecraft:the_end"));
     }
 }
