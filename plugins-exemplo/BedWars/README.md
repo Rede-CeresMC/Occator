@@ -22,6 +22,8 @@ Cada arena tem `name`, `mode` (`solo`, `dupla`, `squad`), `world`, `teams`, `gen
 
 ## Comandos
 
+Quem cai do servidor com a cama de pé tem 60 segundos para voltar à partida; sem cama, ou com `/bw sair`, está fora.
+
 `/bw jogar [modo] [mapa]`, `/bw sair`, `/bw stats`. Operadores: `/bwadmin iniciar` (sozinho vira treino), `/bwadmin tempo <segundo>`, `/bwadmin loja [melhorias]`.
 
 ## Testar

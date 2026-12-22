@@ -35,6 +35,7 @@ Meta: fazer um servidor inteiro (BedWars, FFA, duels, rankup...) só com plugins
 ## E. BedWars (`plugins-exemplo/BedWars`)
 - [x] filas, gaiolas, escolha de time · [x] geradores · [x] lojas · [x] camas, respawn, abate final · [x] melhorias e armadilhas
 - [x] itens especiais · [x] eventos da partida · [x] espectador · [x] fim e reset do mapa
+- [x] quem cai com a cama de pé tem 60 s para voltar à partida
 - [x] partida completa por bots (solo e em equipes) nas três versões: `tools/run_bedwars.sh [teams | real <Mapa>]`
 - [ ] conferir o visual num cliente de verdade
 
@@ -51,8 +52,10 @@ Meta: fazer um servidor inteiro (BedWars, FFA, duels, rankup...) só com plugins
 - [x] `tools/run_load.sh [bots] [segundos]`: 150 bots no mesmo FFA = 23% de um núcleo e 138 MB (PC de desenvolvimento)
 - [x] buffer do socket de 8 MB: na entrada de 80 bots, 3.629 pacotes perdidos viraram 0
 - [x] sufocar só dentro de cubo cheio (antes portas, cercas, escadas e vidro tiravam vida)
+- [x] quem caiu volta com o mesmo nome assim que a conexão velha fica 3 s quieta (antes ~15 s), com tudo o que tinha: `tools/rejoin_test.py`
+- [x] entrar e sair sem parar (683 visitas em 400 s): memória estável em 108 MB: `tools/run_load.sh churn [segundos]`
 
-## Situação em 22/12, 17h10
+## Situação em 22/12, 17h30
 - Feito: base síncrona dos plugins (pedido respondido na hora, eventos que o plugin altera), regras por mundo,
   causa e autor de cada dano, explosão configurável com evento, mundos que descarregam/copiam/resetam.
 - `ceres-plugin` tem os tipos: `Item`, `Player`, `World`, `Storage`, eventos alteráveis (dano, morte, renascer, explosão...).

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # A crowd of bots fighting in the Practice example: tools/run_load.sh [bots] [seconds] (port 19255).
+# tools/run_load.sh churn [seconds]: players coming and going, looking for leaks.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 PORT=${CERES_PORT:-19255}
@@ -31,7 +32,9 @@ SERVER=$!
 trap 'kill $SERVER 2>/dev/null || true' EXIT
 for _ in $(seq 1 100); do grep -q "Done" "$RUN/server.out" 2>/dev/null && break; sleep 0.1; done
 status=0
-CERES_PORT=$PORT python -I tools/load_test.py "${1:-50}" "${2:-20}" $SERVER || status=1
+TEST=load
+if [ "${1:-}" = churn ]; then TEST=churn; shift; set -- 24 "${1:-120}"; fi
+CERES_PORT=$PORT python -I tools/${TEST}_test.py "${1:-50}" "${2:-20}" $SERVER || status=1
 if grep -E "bad packet|panicked|unknown item|\[Practice\].*:" "$RUN/server.out"; then status=1; fi
 grep "\[Prof" "$RUN/server.out" | tail -3 || true
 exit $status

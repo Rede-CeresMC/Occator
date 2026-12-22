@@ -504,17 +504,10 @@ impl Server {
                     }
                 }
                 NetEvent::Disconnected(sid, reason) => {
-                    self.dismount(sid);
-                    self.close_container(sid, false);
-                    self.stop_sleeping(sid);
-                    if let Some(p) = self.players.remove(&sid) {
-                        if !p.name.is_empty() {
-                            crate::logfile::log(&format!("[Game] {} left ({reason})", p.name));
-                        }
-                        self.on_left(&p);
+                    if let Some(p) = self.players.get(&sid).filter(|p| !p.name.is_empty()) {
+                        crate::logfile::log(&format!("[Game] {} left ({reason})", p.name));
                     }
-                    self.owner.remove(&sid);
-                    self.update_status();
+                    self.drop_session(sid);
                 }
             }
         }
@@ -531,6 +524,32 @@ impl Server {
             p.out.push(protocol::disconnect(msg));
             p.close = Some(msg.to_string());
         }
+    }
+
+    /// Closes a session now, after sending what it still had to receive.
+    pub(crate) fn close_session(&mut self, sid: SessionId) {
+        for t in self.transports.iter_mut() {
+            t.flush(&mut Vec::new());
+        }
+        if let Some(t) = self.transport(sid) {
+            t.close(sid);
+        }
+        if let Some(p) = self.players.get(&sid) {
+            println!("[Game] closed {} ({})", p.addr, p.close.clone().unwrap_or_default());
+        }
+        self.drop_session(sid);
+    }
+
+    /// The session is over: the player is saved and leaves the world.
+    fn drop_session(&mut self, sid: SessionId) {
+        self.dismount(sid);
+        self.close_container(sid, false);
+        self.stop_sleeping(sid);
+        if let Some(p) = self.players.remove(&sid) {
+            self.on_left(&p);
+        }
+        self.owner.remove(&sid);
+        self.update_status();
     }
 
     pub(crate) fn update_status(&mut self) {

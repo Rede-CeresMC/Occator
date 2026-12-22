@@ -280,6 +280,19 @@ pump(5.2)
 pb = info(b)
 check(pb["gamemode"] == 0 and abs(pb["x"] - tb["respawn"][0] if "respawn" in tb else pb["x"] - tb["spawn"][0]) < 1.5 and pb["health"] == 20, f"back after 5 seconds ({pb['x']}, {pb['y']}, {pb['z']})")
 
+print("connection lost")
+n = len(a.received)
+b.close(); a.pump(1.0)
+check(said(a, n, "para voltar") and not said(a, n, "FIM DE JOGO"), "the match waits for who fell")
+b = Client("BotBw2"); b.join(); bots[1] = b
+pump(1.0)
+pb = info(b)
+check(pb["world"] == W and pb["gamemode"] == 6 and said(a, n, "voltou para a partida"), f"back in the match, waiting ({pb['world']}, mode {pb['gamemode']})")
+pump(5.2)
+pb = info(b)
+near = tb["respawn"] if "respawn" in tb else tb["spawn"]
+check(pb["gamemode"] == 0 and abs(pb["x"] - near[0]) < 1.5 and inv(b)["main"][0]["id"] == "minecraft:wooden_sword", f"then in the base with a sword ({pb['x']}, {pb['y']}, {pb['z']})")
+
 print("the end")
 command(a, "/bwadmin tempo 1151", 2.5)
 check(said(a, n, "FIM DAS CAMAS") and block([int(v) for v in tb["bed"]]) == "minecraft:air", "late in the match every bed goes")

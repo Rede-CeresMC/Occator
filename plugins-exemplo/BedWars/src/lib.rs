@@ -267,13 +267,19 @@ impl Plugin for BedWars {
     }
 
     fn on_join(&mut self, player: &Player) {
+        if let Some(g) = self.game_of(player) {
+            if g.come_back(player) {
+                return;
+            }
+            g.leave(player);
+        }
         self.lobby(player);
     }
 
     fn on_quit(&mut self, player: &Player) {
         self.choosing.remove(&player.name);
         if let Some(g) = self.game_of(player) {
-            g.leave(player);
+            g.disconnect(player);
         }
     }
 

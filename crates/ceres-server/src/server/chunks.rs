@@ -222,19 +222,7 @@ impl Server {
             }
         }
         for sid in closing {
-            for t in self.transports.iter_mut() {
-                t.flush(&mut Vec::new());
-            }
-            if let Some(t) = self.transport(sid) {
-                t.close(sid);
-            }
-            self.close_container(sid, false);
-            self.stop_sleeping(sid);
-            if let Some(p) = self.players.remove(&sid) {
-                println!("[Game] closed {} ({})", p.addr, p.close.clone().unwrap_or_default());
-                self.on_left(&p);
-            }
-            self.owner.remove(&sid);
+            self.close_session(sid);
         }
     }
 

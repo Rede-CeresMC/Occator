@@ -5,6 +5,9 @@ use super::*;
 use base64::Engine;
 use ceres_protocol::{InvTransaction, entity_use_action, window};
 
+/// a connection with nothing from the game for this long gives its place to who comes back
+const QUIET_SECONDS: u64 = 3;
+
 impl Server {
     /// Sends ServerToClientHandshake (still in the clear) and switches the session to encryption.
     fn start_encryption(&mut self, sid: SessionId, cpk: &str) -> Res<()> {
@@ -163,19 +166,25 @@ impl Server {
                     self.kick(sid, &reason);
                     return Ok(());
                 }
+                // The same name is online. The same account (verified) takes its place, and so does
+                // anyone when that connection went quiet: a game that crashed comes back at once
+                // instead of waiting for the timeout. Otherwise the one who is playing stays, or
+                // anybody could push others out.
+                let same_name = |(o, q): (&SessionId, &Player)| (*o != sid && q.name.eq_ignore_ascii_case(&name)).then_some(*o);
+                if let Some(old) = self.players.iter().find_map(same_name) {
+                    let q = &self.players[&old];
+                    let same_account = verified && !xuid.is_empty() && q.info.as_ref().is_some_and(|i| i.xuid == xuid);
+                    let quiet = self.started_at.elapsed().as_secs().saturating_sub(q.pkt_sec) >= QUIET_SECONDS;
+                    if !same_account && !quiet {
+                        self.kick(sid, "§cJá existe um jogador com esse nome online.");
+                        return Ok(());
+                    }
+                    self.kick(old, "§cSua conta entrou por outra conexão.");
+                    self.flush_players(); // sends the reason, saves the player and closes
+                }
                 let online = self.players.values().filter(|q| q.state == State::Spawned).count();
                 if online >= self.cfg.max_players && !is_op {
                     self.kick(sid, "§cO servidor está cheio!");
-                    return Ok(());
-                }
-                // Logins are not verified yet, so a duplicate name must not push out the player who is
-                // online (anyone could kick anyone, and the new session would load a stale inventory).
-                if self
-                    .players
-                    .iter()
-                    .any(|(osid, q)| *osid != sid && !q.name.is_empty() && q.name.to_lowercase() == name.to_lowercase())
-                {
-                    self.kick(sid, "§cJá existe um jogador com esse nome online.");
                     return Ok(());
                 }
 

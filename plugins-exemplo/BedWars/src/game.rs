@@ -10,6 +10,8 @@ pub const STEP: u64 = 2;
 const SECOND: u64 = 20;
 
 const RESPAWN_SECONDS: u32 = 5;
+/// to come back after the connection fell
+const AWAY_SECONDS: u32 = 60;
 const SAFE_SECONDS: u64 = 5;
 const ENDING_SECONDS: u32 = 12;
 /// a hit still counts as the cause of a death for this long
@@ -53,6 +55,8 @@ enum Life {
     Alive,
     /// seconds left
     Respawning(u32),
+    /// the connection fell; seconds left to come back
+    Away(u32),
     Out,
 }
 
@@ -326,7 +330,65 @@ impl Game {
         true
     }
 
-    /// The player leaves for good (left the server, or asked to go to the lobby).
+    /// The connection of a player ended. While the bed stands they lose this life only and may come back.
+    pub fn disconnect(&mut self, player: &Player) {
+        let Some(i) = self.find(player) else { return };
+        let m = &self.members[i];
+        if self.phase != Phase::Running || m.life == Life::Out || !self.teams[m.team].bed {
+            return self.leave(player);
+        }
+        if m.life == Life::Alive {
+            if let Some(k) = self.recent_hitter(i) {
+                self.reward(k, i, false);
+            }
+            self.results.push((player.name.clone(), "deaths"));
+            let m = &mut self.members[i];
+            m.tools = lower(m.tools);
+        }
+        let m = &mut self.members[i];
+        m.life = Life::Away(AWAY_SECONDS);
+        m.last_hit = None;
+        m.shop = None;
+        self.say(&format!("{} §7caiu do servidor e tem §e{AWAY_SECONDS}s §7para voltar.", self.label(i)));
+        self.draw_board();
+    }
+
+    /// Back after `disconnect`, in time: waits as after a death. False when there is no match to go back to.
+    pub fn come_back(&mut self, player: &Player) -> bool {
+        let Some(i) = self.find(player) else { return false };
+        if self.phase != Phase::Running || !matches!(self.members[i].life, Life::Away(_)) {
+            return false;
+        }
+        self.members[i].life = Life::Respawning(RESPAWN_SECONDS);
+        self.members[i].hearts = 0;
+        player.set(json!({"nametag": format!("{}{}", self.color(i).code, player.name)}));
+        for m in &self.members {
+            // a new connection sees everyone: hide the dead again
+            if m.player != *player && m.life != Life::Alive {
+                player.show(&m.player, false);
+            }
+        }
+        self.wait_above(i);
+        player.send_title_timed("§a§lDE VOLTA!", &format!("§eRessurgindo em §c{RESPAWN_SECONDS}§e..."), 0, 25, 0);
+        self.say(&format!("{} §avoltou para a partida.", self.label(i)));
+        self.draw_board();
+        true
+    }
+
+    /// Without a bed there is nothing to come back to.
+    fn drop_away(&mut self) {
+        let gone: Vec<Player> = self
+            .members
+            .iter()
+            .filter(|m| matches!(m.life, Life::Away(left) if left == 0 || !self.teams[m.team].bed))
+            .map(|m| m.player.clone())
+            .collect();
+        for p in gone {
+            self.leave(&p);
+        }
+    }
+
+    /// The player leaves for good (asked to go to the lobby, or fell without a bed).
     pub fn leave(&mut self, player: &Player) {
         let Some(i) = self.find(player) else { return };
         let label = self.label(i);
@@ -578,6 +640,9 @@ impl Game {
             }
         }
         self.tick_respawns();
+        if self.phase != Phase::Running {
+            return;
+        }
         let seen: Vec<Option<PlayerInfo>> =
             self.members.iter().map(|m| if m.life == Life::Alive { m.player.info() } else { None }).collect();
         self.tick_generators(&seen);
@@ -617,6 +682,7 @@ impl Game {
                 self.say("§c§lTodas as camas foram destruídas! §eA morte súbita começa em 1 minuto.");
                 self.title("§c§lFIM DAS CAMAS!", "§eMorte súbita em 1 minuto!");
                 self.sound("mob.ghast.scream", 1.0);
+                self.drop_away();
             }
             Event::End => {
                 let best = (0..self.teams.len()).max_by_key(|t| self.standing(*t)).filter(|t| self.standing(*t) > 0);
@@ -628,6 +694,12 @@ impl Game {
     }
 
     fn tick_respawns(&mut self) {
+        for m in &mut self.members {
+            if let Life::Away(left) = &mut m.life {
+                *left = left.saturating_sub(1);
+            }
+        }
+        self.drop_away();
         for i in 0..self.members.len() {
             let Life::Respawning(left) = self.members[i].life else { continue };
             if left > 1 {
@@ -988,6 +1060,7 @@ impl Game {
                 m.player.play_sound("mob.enderdragon.growl", 0.7, 1.0);
             }
         }
+        self.drop_away();
         self.draw_board();
     }
 
@@ -1146,33 +1219,35 @@ impl Game {
         }
         self.results.push((self.members[i].player.name.clone(), "deaths"));
 
-        let spot = self.arena.teams[team].respawn;
         let m = &mut self.members[i];
         m.life = if last { Life::Out } else { Life::Respawning(RESPAWN_SECONDS) };
         m.last_hit = None;
         m.shop = None;
-        // axe and pickaxe go back one step, never below the first
-        m.tools = m.tools.map(|t| if t > 1 { t - 1 } else { t });
+        m.tools = lower(m.tools);
         let player = m.player.clone();
-        player.close_menu();
-        fresh(&player);
-        // above the base, looking at it
-        player.teleport_to(&self.world, [spot.pos[0], spot.pos[1] + 12.0, spot.pos[2]], spot.yaw, 60.0);
-        for m in &self.members {
-            if m.player != player {
-                m.player.show(&player, false);
-            }
-        }
+        self.wait_above(i);
         if last {
             self.watch(i);
             player.send_title_timed("§c§lFIM DE JOGO!", "§7Você foi eliminado.", 5, 60, 10);
             player.send_message("§7Sua cama foi destruída. Assista à partida ou use os itens para sair.");
             self.after_loss(team);
         } else {
-            player.set_gamemode(GameMode::Spectator);
             player.send_title_timed("§c§lVOCÊ MORREU!", &format!("§eRessurgindo em §c{RESPAWN_SECONDS}§e..."), 0, 25, 0);
         }
         self.draw_board();
+    }
+
+    /// Unseen above the base, looking at it.
+    fn wait_above(&self, i: usize) {
+        let m = &self.members[i];
+        let spot = self.arena.teams[m.team].respawn;
+        fresh(&m.player);
+        m.player.set(json!({"immobile": false}));
+        m.player.teleport_to(&self.world, [spot.pos[0], spot.pos[1] + 12.0, spot.pos[2]], spot.yaw, 60.0);
+        for other in self.members.iter().filter(|o| o.player != m.player) {
+            other.player.show(&m.player, false);
+        }
+        m.player.set_gamemode(GameMode::Spectator);
     }
 
     /// An eliminated player: flies, unseen, touches nothing.
@@ -1848,6 +1923,11 @@ fn strength(block: &str) -> f64 {
         k if k.contains("sandstone") || k.ends_with("wool") => 4.0,
         _ => 30.0,
     }
+}
+
+/// Axe and pickaxe go back one step, never below the first.
+fn lower(tools: [u8; 2]) -> [u8; 2] {
+    tools.map(|t| if t > 1 { t - 1 } else { t })
 }
 
 /// A player with nothing on: no items, effects, flight or fire, and full health.
