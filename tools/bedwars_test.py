@@ -1,7 +1,7 @@
 """A whole BedWars match played by two bots (tools/run_bedwars.sh)."""
 import sys, os, struct, json, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from bedrock_client import _auth_input, Client, block_id, uvarint, svarint, string, read_uvarint
+from bedrock_client import PROTOCOL, _auth_input, Client, block_id, uvarint, svarint, string, read_uvarint
 
 REAL = len(sys.argv) > 1 and sys.argv[1] == "real"
 HERE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
@@ -10,6 +10,7 @@ MAP = " ".join(sys.argv[2:]) or "Bowser" if REAL else "Mini"
 A = next(a for a in arenas if a["world"] == MAP or a["name"] == MAP)
 W = A["world"]
 T0 = time.time()
+OLD = PROTOCOL == 2193  # 1.26.50: two fields of the inventory transaction are different
 ok = True
 def check(cond, what):
     global ok
@@ -56,14 +57,14 @@ def tp(c, x, y, z, yaw=0.0, pitch=0.0):
 
 def click_air(c):
     item = struct.pack("<hH", 0, 0) + uvarint(0) + bytes(1) + uvarint(0) + uvarint(0)
-    data = svarint(1) + bytes([1]) + svarint(0) * 3 + bytes([255]) + svarint(0) + bytes(1) + item
+    data = (uvarint(1) if OLD else svarint(1)) + bytes([1]) + svarint(0) * 3 + bytes([255]) + svarint(0) + bytes(1) + item
     data += struct.pack("<fff", *c.pos) + struct.pack("<fff", 0, 0, 0) + uvarint(0) + bytes([1, 0])
     c.send(uvarint(0x1e) + svarint(0) + bytes(1) + uvarint(2) + uvarint(0) + data)
     pump(0.25)
 
 def touch(c, eid, attack=True):
     c.send(uvarint(0x1e) + svarint(0) + bytes(1) + uvarint(3) + uvarint(0) + uvarint(eid) + uvarint(1 if attack else 0) + svarint(0)
-           + bytes(1) + bytes(8) + struct.pack("<fff", *c.pos) + struct.pack("<fff", 0, 0, 0))
+           + bytes(0 if OLD else 1) + bytes(8) + struct.pack("<fff", *c.pos) + struct.pack("<fff", 0, 0, 0))
     pump(0.3)
 
 def place(c, clicked, face, name, slot=3):
@@ -97,6 +98,12 @@ def click_menu(c, s):
     c.send(uvarint(0x93) + uvarint(1) + body)
     pump(0.3)
 
+spots = {}
+def visit(c, eid):
+    x, y, z = spots[eid]
+    tp(c, x + (1.5 if ta["spawn"][0] > x else -1.5), y, z)
+    touch(c, eid, attack=False)
+
 def npc(c, text, near):
     """Entity id of the closest shopkeeper with this name."""
     best = None
@@ -106,7 +113,8 @@ def npc(c, text, near):
         ln, i = read_uvarint(d, i); i += ln
         x, y, z = struct.unpack("<fff", d[i:i + 12])
         dd = (x - near[0]) ** 2 + (y - near[1]) ** 2 + (z - near[2]) ** 2
-        if best is None or dd < best[0]: best = (dd, rid)
+        if best is None or dd < best[0]: best = (dd, rid, (x, y, z))
+    if best: spots[best[1]] = best[2]
     return best and best[1]
 
 def team_of(c):
@@ -173,7 +181,7 @@ check(shop and ups, f"shopkeepers ({shop}, {ups})")
 give(a, "iron_ingot", 50); give(a, "gold_ingot", 20); give(a, "diamond", 20)
 iron = count(a, "iron_ingot")
 n = len(a.received)
-touch(a, shop, attack=False)
+visit(a, shop)
 check(got(a, n, 0x2e), "clicking the shopkeeper opens the shop")
 click_menu(a, 9)
 wool = f"{ta['color']}_wool"
@@ -189,7 +197,7 @@ click_menu(a, 12)
 check(inv(a)["armor"][0]["id"] == "minecraft:chainmail_helmet", f"permanent armor ({inv(a)['armor'][0]['id']})")
 n = len(a.received)
 api("player.close_window", player=a.name)
-touch(a, ups, attack=False)
+visit(a, ups)
 check(got(a, n, 0x2e), "the upgrades shop opens")
 click_menu(a, 1); click_menu(a, 2)
 i = inv(a)

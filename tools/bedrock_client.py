@@ -9,7 +9,7 @@
 import base64, json, random, socket, struct, time, zlib
 
 MAGIC = bytes.fromhex("00ffff00fefefefefdfdfdfd12345678")
-PROTOCOL = 2225
+PROTOCOL = int(__import__("os").environ.get("CERES_PROTOCOL", 2225))
 
 NAMES = {0x02: "PlayStatus", 0x05: "Disconnect", 0x06: "ResourcePacksInfo", 0x07: "ResourcePackStack",
          0x09: "Text", 0x0b: "StartGame", 0x0c: "AddPlayer", 0x0e: "RemoveActor", 0x13: "MovePlayer",
