@@ -4,6 +4,8 @@ mod anvil;
 mod menus;
 mod mobs;
 mod plugins;
+mod rules;
+mod ext;
 mod resource_packs;
 mod scoreboard;
 mod armor;
@@ -209,9 +211,17 @@ pub(crate) struct Player {
     ciphers: Option<crate::crypto::Ciphers>,
     /// when ServerToClientHandshake went out; the client must answer within HANDSHAKE_TIMEOUT
     handshake_since: Option<Instant>,
+    /// what plugins change on a player, and what the server measures for them
+    pub(crate) ext: ext::PlayerExt,
 }
 
 pub struct Server {
+    /// rules of the worlds that have their own (the others use `default_rules`)
+    world_rules: HashMap<usize, rules::WorldRules>,
+    default_rules: rules::WorldRules,
+    /// chat messages when someone joins or leaves ("{player}" = the name; None = silent)
+    join_message: Option<String>,
+    quit_message: Option<String>,
     /// values the proxy (WaterdogPE + CeresTroca) sends as ScriptMessage "ceres:*" (e.g. ceres:online, players
     /// per server), read by plugins with ceres_plugin::proxy_value
     proxy_values: std::collections::HashMap<String, String>,
@@ -294,6 +304,10 @@ impl Server {
         auth_keys: crate::auth::SharedKeys,
     ) -> Self {
         Server {
+            world_rules: HashMap::new(),
+            default_rules: rules::WorldRules::from_config(&cfg),
+            join_message: Some("§e{player} entrou no jogo".into()),
+            quit_message: Some("§e{player} saiu do jogo".into()),
             auth_keys,
             server_key: crate::crypto::ServerKey::generate(),
             proxy_values: std::collections::HashMap::new(),
@@ -461,6 +475,7 @@ impl Server {
                             sidebar: None,
                             sidebar_want: None,
                             handshake_since: None,
+                            ext: Default::default(),
                         },
                     );
                 }

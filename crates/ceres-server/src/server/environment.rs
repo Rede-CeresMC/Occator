@@ -36,16 +36,16 @@ impl Server {
         let noclip = self.players.get(&sid).is_some_and(|p| p.noclip);
         let suffocating = self.gd.is_solid(head_block) && !in_lava && !noclip;
 
-        let mut hurts: Vec<(f32, String, bool)> = Vec::new(); // damage, message, bypasses armor
+        let mut hurts: Vec<(f32, String, bool, &'static str)> = Vec::new(); // damage, message, bypasses armor
         let Some(p) = self.players.get_mut(&sid) else { return };
         let before = p.actor_state;
 
         // fire and lava
         if in_lava && !fire_resistant {
-            hurts.push((4.0, format!("§c{name} tentou nadar na lava"), false));
+            hurts.push((4.0, format!("§c{name} tentou nadar na lava"), false, "lava"));
             p.fire_ticks = p.fire_ticks.max(LAVA_BURN_TICKS);
         } else if in_fire && !fire_resistant {
-            hurts.push((1.0, format!("§c{name} morreu queimado"), false));
+            hurts.push((1.0, format!("§c{name} morreu queimado"), false, "fire"));
             p.fire_ticks = p.fire_ticks.max(FIRE_BURN_TICKS);
         }
         if in_water || in_cauldron_water {
@@ -56,7 +56,7 @@ impl Server {
             if fire_resistant {
                 p.fire_ticks = 0;
             } else if p.fire_ticks % 20 == 0 && !in_lava {
-                hurts.push((1.0, format!("§c{name} morreu queimado"), true));
+                hurts.push((1.0, format!("§c{name} morreu queimado"), true, "fire"));
             }
         }
         p.actor_state.on_fire = p.fire_ticks > 0;
@@ -65,14 +65,14 @@ impl Server {
         if head_in_water && !water_breathing {
             p.actor_state.air_lost = (p.actor_state.air_lost + 1).min(MAX_AIR);
             if p.actor_state.air_lost >= MAX_AIR && ticks % 20 == 0 {
-                hurts.push((2.0, format!("§c{name} se afogou"), true));
+                hurts.push((2.0, format!("§c{name} se afogou"), true, "drowning"));
             }
         } else if p.actor_state.air_lost > 0 {
             p.actor_state.air_lost = (p.actor_state.air_lost - 5).max(0);
         }
 
         if suffocating && ticks % 10 == 0 {
-            hurts.push((1.0, format!("§c{name} sufocou dentro de uma parede"), true));
+            hurts.push((1.0, format!("§c{name} sufocou dentro de uma parede"), true, "suffocation"));
         }
 
         // air changes every tick under water; the bar only needs a few updates a second
@@ -82,8 +82,8 @@ impl Server {
         if changed {
             self.sync_actor_state(sid);
         }
-        for (dmg, msg, bypass) in hurts {
-            self.damage_player(sid, dmg, &msg, bypass, None);
+        for (dmg, msg, bypass, cause) in hurts {
+            self.damage_player(sid, dmg, &msg, bypass, None, combat::Source::of(cause));
         }
     }
 }

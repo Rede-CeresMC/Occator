@@ -1,0 +1,125 @@
+//! Delivering events. Two kinds:
+//! - news (`plugin_event`, `plugin_event_all`): queued, delivered when no plugin is running;
+//! - questions (`plugins_ask`, `plugins_allow`): asked on the spot, and a plugin may cancel them or
+//!   change their fields. When a plugin's own request causes one, the *other* plugins are asked;
+//!   the plugin itself is not (it is busy, and it already knows).
+
+use super::*;
+
+/// events one event may cause in a chain (a menu replaced by another closes the first...)
+const MAX_EVENT_CHAIN: usize = 256;
+/// questions inside questions (plugin A hurts a player, B answers by hurting another...)
+const MAX_DEPTH: usize = 8;
+/// Frequent events: only for the plugins that asked for them (`listen`).
+const OPT_IN: [&str; 6] = ["move", "tick", "input", "swing", "exhaust", "block_update"];
+
+type Fields = serde_json::Map<String, Value>;
+
+impl Server {
+    fn wants(&self, idx: usize, kind: &str) -> bool {
+        self.plugins.list.get(idx).is_some_and(|p| p.enabled && (!OPT_IN.contains(&kind) || p.listen.contains(kind)))
+    }
+
+    /// Whether any plugin would get this event (to skip building it).
+    pub(crate) fn any_listener(&self, kind: &str) -> bool {
+        (0..self.plugins.list.len()).any(|i| self.wants(i, kind))
+    }
+
+    /// Queues an event for a plugin and delivers everything queued.
+    pub(crate) fn plugin_event(&mut self, idx: usize, event: Value) {
+        self.plugins.queue.push_back((idx, event));
+        self.drain_plugin_queue();
+    }
+
+    /// Event for every enabled plugin.
+    pub(crate) fn plugin_event_all(&mut self, event: Value) {
+        let kind = event["event"].as_str().unwrap_or_default().to_string();
+        for idx in 0..self.plugins.list.len() {
+            if self.wants(idx, &kind) {
+                self.plugins.queue.push_back((idx, event.clone()));
+            }
+        }
+        self.drain_plugin_queue();
+    }
+
+    fn drain_plugin_queue(&mut self) {
+        if self.plugins.depth > 0 {
+            return; // caused by a plugin request: delivered by the outer loop
+        }
+        let mut delivered = 0;
+        while let Some((idx, event)) = self.plugins.queue.pop_front() {
+            delivered += 1;
+            if delivered > MAX_EVENT_CHAIN {
+                eprintln!("[Plugins] too many chained events, the rest were dropped");
+                self.plugins.queue.clear();
+                break;
+            }
+            self.deliver_now(idx, &event);
+        }
+    }
+
+    /// Delivers one event. None when it could not be delivered.
+    fn deliver_now(&mut self, idx: usize, event: &Value) -> Option<host::Outcome> {
+        let kind = event["event"].as_str().unwrap_or_default();
+        let is_disable = kind == "disable";
+        let p = self.plugins.list.get_mut(idx)?;
+        if !p.enabled && !is_disable {
+            return None;
+        }
+        let mut rt = p.rt.take()?; // None: this plugin is the one running
+        let bytes = serde_json::to_vec(event).unwrap_or_default();
+        self.plugins.depth += 1;
+        let started = Instant::now();
+        let server: *mut Server = self;
+        let result = crate::prof::time(crate::prof::Stage::PluginWasm, || rt.deliver(server, idx, &bytes));
+        let took = started.elapsed();
+        self.plugins.depth -= 1;
+        let p = self.plugins.list.get_mut(idx)?;
+        p.rt = Some(rt);
+        p.events += 1;
+        p.busy += took;
+        p.slowest = p.slowest.max(took);
+        match result {
+            Ok(outcome) => Some(outcome),
+            Err(e) => {
+                let name = p.name.clone();
+                eprintln!("[Plugins] {name} failed during {kind:?}: {e}");
+                if !is_disable {
+                    eprintln!("[Plugins] {name} was disabled");
+                    self.plugins.queue.retain(|(i, _)| *i != idx);
+                    self.disable_plugin_after_error(idx);
+                }
+                None
+            }
+        }
+    }
+
+    /// Asks every enabled plugin about something that is about to happen. None: one of them
+    /// cancelled it. Otherwise the fields they changed (a later plugin sees the earlier changes).
+    pub(crate) fn plugins_ask(&mut self, mut event: Value) -> Option<Fields> {
+        let kind = event["event"].as_str().unwrap_or_default().to_string();
+        let mut set = Fields::new();
+        if self.plugins.depth >= MAX_DEPTH {
+            return Some(set);
+        }
+        let mut allowed = true;
+        for idx in 0..self.plugins.list.len() {
+            if !self.wants(idx, &kind) {
+                continue;
+            }
+            let Some(outcome) = self.deliver_now(idx, &event) else { continue };
+            allowed &= !outcome.cancelled;
+            if let Some(e) = event.as_object_mut() {
+                e.extend(outcome.set.clone());
+            }
+            set.extend(outcome.set);
+        }
+        self.drain_plugin_queue();
+        allowed.then_some(set)
+    }
+
+    /// A cancellable event (chat, block break/place, attack...): false if a plugin cancelled it.
+    pub(crate) fn plugins_allow(&mut self, event: Value) -> bool {
+        self.plugins_ask(event).is_some()
+    }
+}

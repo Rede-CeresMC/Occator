@@ -47,7 +47,7 @@ impl Server {
             .collect();
         let pops = ["monster", "animal", "water_animal", "ambient", "monster", "cat"];
         for (k, (world, feet)) in players.into_iter().enumerate() {
-            if self.worlds.worlds[world].void_world {
+            if self.worlds.worlds[world].void_world || !self.rules(world).mob_spawning {
                 continue;
             }
             let pop = pops[((self.ticks / 10) as usize + k) % pops.len()];

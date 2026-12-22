@@ -31,7 +31,7 @@ impl Server {
                         continue;
                     }
                     let name = p.name.clone();
-                    if self.damage_player(sid, 5.0, &format!("§c{name} foi atingido por um raio"), false, None) {
+                    if self.damage_player(sid, 5.0, &format!("§c{name} foi atingido por um raio"), false, None, combat::Source::of("lightning")) {
                         if let Some(p) = self.players.get_mut(&sid) {
                             p.fire_ticks = p.fire_ticks.max(160);
                         }

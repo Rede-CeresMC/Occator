@@ -64,11 +64,80 @@ impl WorldManager {
         if self.worlds.iter().any(|w| w.folder.eq_ignore_ascii_case(folder)) {
             return Err(format!("world \"{folder}\" already exists"));
         }
+        valid_folder(folder)?;
         if self.root.join(folder).exists() {
             return Err(format!("the folder \"{folder}\" already exists"));
         }
         let w = World::create(&self.root.join(folder), folder, generator, gd)?;
-        self.worlds.push(w);
-        Ok(self.worlds.len() - 1)
+        Ok(self.add(w))
     }
+
+    /// Puts a world in a free place (one left by an unloaded world) or at the end.
+    fn add(&mut self, w: World) -> usize {
+        match self.worlds.iter().position(|o| !o.is_open()) {
+            Some(i) => {
+                self.worlds[i] = w;
+                i
+            }
+            None => {
+                self.worlds.push(w);
+                self.worlds.len() - 1
+            }
+        }
+    }
+
+    pub fn index_of(&self, folder: &str) -> Option<usize> {
+        self.worlds.iter().position(|w| w.is_open() && w.folder.eq_ignore_ascii_case(folder))
+    }
+
+    /// Opens a world folder that is not loaded.
+    pub fn load_world(&mut self, folder: &str) -> Res<usize> {
+        if let Some(i) = self.index_of(folder) {
+            return Ok(i);
+        }
+        valid_folder(folder)?;
+        let dir = self.root.join(folder);
+        if !dir.join("level.dat").is_file() {
+            return Err(format!("there is no world \"{folder}\""));
+        }
+        let w = World::open(&dir)?;
+        Ok(self.add(w))
+    }
+
+    /// Copies a world that is not loaded (a map kept as a template) to a new folder.
+    pub fn copy_world(&mut self, from: &str, to: &str) -> Res<()> {
+        valid_folder(from)?;
+        valid_folder(to)?;
+        if self.index_of(from).is_some() {
+            return Err(format!("world \"{from}\" is loaded: unload it before copying"));
+        }
+        let (src, dst) = (self.root.join(from), self.root.join(to));
+        if !src.join("level.dat").is_file() {
+            return Err(format!("there is no world \"{from}\""));
+        }
+        if dst.exists() {
+            return Err(format!("the folder \"{to}\" already exists"));
+        }
+        copy_dir(&src, &dst).map_err(|e| format!("copying \"{from}\": {e}"))
+    }
+}
+
+/// Plugins give these names: only a plain folder inside the worlds folder is accepted.
+pub fn valid_folder(name: &str) -> Res<()> {
+    let bad = name.is_empty() || name.len() > 64 || name.starts_with('.') || name.contains(['/', '\\', ':', '\0']);
+    if bad { Err(format!("\"{name}\" is not a valid world name")) } else { Ok(()) }
+}
+
+fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(to)?;
+    for e in std::fs::read_dir(from)? {
+        let e = e?;
+        let kind = e.file_type()?;
+        if kind.is_dir() {
+            copy_dir(&e.path(), &to.join(e.file_name()))?;
+        } else if kind.is_file() && e.file_name() != "LOCK" {
+            std::fs::copy(e.path(), to.join(e.file_name()))?;
+        }
+    }
+    Ok(())
 }

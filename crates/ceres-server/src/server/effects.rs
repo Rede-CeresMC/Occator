@@ -95,7 +95,7 @@ impl Player {
 
     /// Movement attribute with Speed and Slowness applied.
     pub(crate) fn movement_speed(&self) -> f32 {
-        let mut m = 0.1;
+        let mut m = self.ext.walk_speed;
         if let Some(a) = self.effect_level(effect::SPEED) {
             m *= 1.0 + 0.2 * (a as f32 + 1.0);
         }
@@ -187,7 +187,7 @@ impl Server {
         match id {
             effect::INSTANT_HEALTH => {
                 let Some(p) = self.players.get_mut(&sid) else { return };
-                p.health = (p.health + amount).min(20.0);
+                p.health = (p.health + amount).min(p.ext.max_health);
                 let pk = p.vitals_packet();
                 p.out.push(pk);
             }
@@ -196,7 +196,7 @@ impl Server {
                     return; // creative and spectator players cannot be hurt
                 }
                 let name = self.players.get(&sid).map(|p| p.name.clone()).unwrap_or_default();
-                self.damage_player(sid, amount * 1.5, &format!("§c{name} foi morto por magia"), true, None);
+                self.damage_player(sid, amount * 1.5, &format!("§c{name} foi morto por magia"), true, None, combat::Source::of("magic"));
             }
             effect::SATURATION => {
                 let Some(p) = self.players.get_mut(&sid) else { return };
@@ -243,7 +243,7 @@ impl Server {
         let fatal = p.effects.contains_key(&effect::FATAL_POISON);
         let name = p.name.clone();
         if heal > 0.0 && p.health < 20.0 {
-            p.health = (p.health + heal).min(20.0);
+            p.health = (p.health + heal).min(p.ext.max_health);
             let pk = p.vitals_packet();
             p.out.push(pk);
         }
@@ -257,13 +257,13 @@ impl Server {
             if p.hurt_cooldown > 0 {
                 p.hurt_cooldown = 0;
             }
-            self.damage_player(sid, dmg, &format!("§c{name} morreu envenenado"), true, None);
+            self.damage_player(sid, dmg, &format!("§c{name} morreu envenenado"), true, None, combat::Source::of("poison"));
         }
         if wither > 0.0 {
             if let Some(p) = self.players.get_mut(&sid) {
                 p.hurt_cooldown = 0;
             }
-            self.damage_player(sid, wither, &format!("§c{name} definhou até a morte"), true, None);
+            self.damage_player(sid, wither, &format!("§c{name} definhou até a morte"), true, None, combat::Source::of("wither"));
         }
         for id in expired {
             self.remove_effect(sid, id);

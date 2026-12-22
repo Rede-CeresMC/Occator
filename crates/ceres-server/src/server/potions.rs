@@ -172,7 +172,7 @@ impl Server {
                 strength *= 0.25;
             }
             // with PvP off, a potion thrown by someone else only helps
-            let allow_harmful = self.cfg.pvp || sid == thrower;
+            let allow_harmful = self.rules(world).pvp || sid == thrower;
             self.apply_potion_filtered(sid, potion, strength, allow_harmful);
         }
     }

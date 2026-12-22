@@ -95,6 +95,29 @@ pub(crate) fn parse_proj(def: &defs::EntityDef) -> ProjData {
     }
 }
 
+/// How an explosion behaves.
+#[derive(Clone, Copy)]
+pub(crate) struct Blast {
+    /// TNT 4, creeper 3, fireball 1-3
+    pub power: f32,
+    pub fire: bool,
+    pub breaks: bool,
+    pub source: Option<Ent>,
+    /// the player it belongs to (their kill)
+    pub attacker: Option<SessionId>,
+    /// multiplies the damage to players and mobs
+    pub damage: f32,
+    pub knockback: f32,
+    /// chance of each block to drop (None = vanilla, 1 / power)
+    pub drops: Option<f32>,
+}
+
+impl Default for Blast {
+    fn default() -> Self {
+        Blast { power: 4.0, fire: false, breaks: true, source: None, attacker: None, damage: 1.0, knockback: 1.0, drops: None }
+    }
+}
+
 impl Server {
     // ---------------------------------------------------------------- taking damage
 
@@ -313,7 +336,7 @@ impl Server {
                 let d = (dx * dx + dz * dz).sqrt().max(0.01);
                 let k = 0.4 * (1.0 + knock.unwrap_or(0.0));
                 let msg = format!("§c{name} foi morto por {}", display_name(m.id()));
-                if self.damage_player(sid, dmg, &msg, false, Some([dx / d * k, 0.36, dz / d * k])) {
+                if self.damage_player(sid, dmg, &msg, false, Some([dx / d * k, 0.36, dz / d * k]), combat::Source::mob("mob", eid)) {
                     let tick = self.ticks;
                     self.mobsys.player_hurt_by.insert(sid, (Ent::Mob(eid), tick));
                     if let Some((name, secs)) = effect {
@@ -517,7 +540,7 @@ impl Server {
                     let name = self.players.get(&sid).map(|p| p.name.clone()).unwrap_or_default();
                     let (dx, dz) = (tp[0] - m.pos[0], tp[2] - m.pos[2]);
                     let dd = (dx * dx + dz * dz).sqrt().max(0.01);
-                    self.damage_player(sid, 10.0, &format!("§c{name} foi obliterado por um grito sônico"), true, Some([dx / dd * 2.5, 0.5, dz / dd * 2.5]));
+                    self.damage_player(sid, 10.0, &format!("§c{name} foi obliterado por um grito sônico"), true, Some([dx / dd * 2.5, 0.5, dz / dd * 2.5]), combat::Source::mob("mob", m.entity_id));
                 } else {
                     self.mob_hit(m, target, 10.0, Some(2.0));
                 }
@@ -753,7 +776,7 @@ impl Server {
                         3 => dmg * 1.5,
                         _ => dmg,
                     };
-                    let landed = self.damage_player(sid, dmg, &format!("§c{name} foi alvejado por {}", pr.owner_name), false, kb);
+                    let landed = self.damage_player(sid, dmg, &format!("§c{name} foi alvejado por {}", pr.owner_name), false, kb, combat::Source::mob("mob", pr.owner));
                     if landed {
                         let tick = self.ticks;
                         self.mobsys.player_hurt_by.insert(sid, (Ent::Mob(pr.owner), tick));
@@ -803,7 +826,7 @@ impl Server {
             for e in self.entities_near(world, at, 4.0, Some(pr.owner)) {
                 if let Ent::Player(sid) = e {
                     let name = self.players.get(&sid).map(|p| p.name.clone()).unwrap_or_default();
-                    self.damage_player(sid, 3.0, &format!("§c{name} morreu pelo sopro do dragão"), true, None);
+                    self.damage_player(sid, 3.0, &format!("§c{name} morreu pelo sopro do dragão"), true, None, combat::Source::mob("mob", pr.owner));
                 }
             }
         }
@@ -824,13 +847,20 @@ impl Server {
 
     /// An explosion: hurts and pushes what is near, and (when allowed) breaks blocks.
     pub(crate) fn explode(&mut self, world: usize, at: [f32; 3], power: f32, fire: bool, breaks: bool, source: Option<Ent>) {
+        self.explode_with(world, at, &Blast { power, fire, breaks, source, ..Default::default() });
+    }
+
+    pub(crate) fn explode_with(&mut self, world: usize, at: [f32; 3], blast: &Blast) {
+        let Blast { power, fire, breaks, source, attacker, damage, knockback, drops } = *blast;
+        let breaks = breaks && self.rules(world).explosions;
         self.broadcast(&protocol::level_sound_event("explode", at, -1), |_, q| q.world == world);
         self.broadcast(&protocol::level_event(2025, at, (power * 10.0) as i32), |_, q| q.world == world); // ParticlesExplosion
         let reach = power * 2.0;
-        let who = source.and_then(|s| match s {
-            Ent::Mob(e) => self.mob_ref(e).map(|m| display_name(m.id())),
+        let who = match (attacker, source) {
+            (Some(a), _) => self.players.get(&a).map(|p| p.name.clone()),
+            (_, Some(Ent::Mob(e))) => self.mob_ref(e).map(|m| display_name(m.id())),
             _ => None,
-        });
+        };
         for e in self.entities_near(world, at, reach, None) {
             let Some(pos) = self.subj(e).map(|s| s.feet()) else { continue };
             let body = [pos[0], pos[1] + 0.9, pos[2]];
@@ -842,11 +872,14 @@ impl Server {
             let impact = (1.0 - d / reach) * exposure;
             let dmg = ((impact * impact + impact) / 2.0 * 7.0 * reach + 1.0).floor();
             let l = d.max(0.1);
-            let kb = [(body[0] - at[0]) / l * impact, (body[1] - at[1]) / l * impact * 0.6 + 0.2 * impact, (body[2] - at[2]) / l * impact];
+            let dmg = dmg * damage;
+            let push = impact * knockback;
+            let kb = [(body[0] - at[0]) / l * push, (body[1] - at[1]) / l * push * 0.6 + 0.2 * push, (body[2] - at[2]) / l * push];
             match e {
                 Ent::Player(sid) => {
                     let name = self.players.get(&sid).map(|p| p.name.clone()).unwrap_or_default();
                     let dmg = match self.cfg.difficulty {
+                        _ if attacker.is_some() => dmg, // between players the difficulty does not count
                         0 => 0.0,
                         1 => (dmg / 2.0 + 1.0).min(dmg),
                         3 => dmg * 1.5,
@@ -856,7 +889,8 @@ impl Server {
                         Some(w) => format!("§c{name} foi explodido por {w}"),
                         None => format!("§c{name} explodiu"),
                     };
-                    self.damage_player(sid, dmg, &msg, false, Some(kb));
+                    let entity = source.and_then(|s| self.ent_eid(s));
+                    self.damage_player(sid, dmg, &msg, false, Some(kb), combat::Source { attacker, entity, ..combat::Source::of("explosion") });
                 }
                 Ent::Mob(eid) => {
                     if Some(Ent::Mob(eid)) == source {
@@ -902,12 +936,32 @@ impl Server {
                 }
             }
         }
+        // plugins may cancel the breaking or keep some blocks ("blocks": the ones that do break)
+        if self.any_listener("explode") {
+            let list: Vec<serde_json::Value> = broken
+                .iter()
+                .filter_map(|(b, old)| old.map(|id| serde_json::json!([b[0], b[1], b[2], self.gd.block_name(id)])))
+                .collect();
+            let ev = serde_json::json!({
+                "event": "explode", "world": self.worlds.worlds[world].folder, "x": at[0], "y": at[1], "z": at[2],
+                "power": power, "player": attacker.and_then(|a| self.players.get(&a)).map(|p| p.name.clone()),
+                "entity": source.and_then(|s| self.ent_eid(s)), "blocks": list,
+            });
+            let Some(set) = self.plugins_ask(ev) else { return };
+            if let Some(keep) = set.get("blocks").and_then(|v| v.as_array()) {
+                let breaking: std::collections::HashSet<[i32; 3]> = keep
+                    .iter()
+                    .filter_map(|v| Some([v[0].as_i64()? as i32, v[1].as_i64()? as i32, v[2].as_i64()? as i32]))
+                    .collect();
+                broken.retain(|(b, old)| old.is_none() || breaking.contains(b));
+            }
+        }
         let fire_id = self.gd.default_block("minecraft:fire");
         for (b, old) in broken {
             match old {
                 Some(id) => {
                     self.change_block(world, b, air);
-                    if rand::random::<f32>() < 1.0 / power.max(1.0) {
+                    if rand::random::<f32>() < drops.unwrap_or(1.0 / power.max(1.0)) {
                         if let Some(ce) = self.gd.block_to_item.get(&id).cloned() {
                             if let Some(it) = self.simple_item(&ce.name, 1) {
                                 self.drop_at(world, [b[0] as f32 + 0.5, b[1] as f32 + 0.5, b[2] as f32 + 0.5], it);

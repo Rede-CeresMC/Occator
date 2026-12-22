@@ -172,7 +172,7 @@ impl Server {
             self.wear_held_item(sid, false);
         }
         self.exhaust(sid, food::exhaustion::MINE);
-        if gm == 0 && self.gd.can_harvest(old, held) {
+        if gm == 0 && self.rules(world).block_drops && self.gd.can_harvest(old, held) {
             let xp = if silk_touch { 0 } else { xp::block_xp(self.gd.block_name(old)) };
             if xp > 0 {
                 self.spawn_xp(world, center, xp);

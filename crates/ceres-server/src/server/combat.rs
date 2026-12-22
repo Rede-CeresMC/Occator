@@ -50,6 +50,43 @@ fn item_attack_damage(name: &str) -> f32 {
     }
 }
 
+/// What hurt a player.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Source {
+    /// "attack", "projectile", "explosion", "fall", "void", "fire", "lava", "drowning", "suffocation",
+    /// "magic", "poison", "wither", "starvation", "lightning", "mob", "command", "plugin"...
+    pub cause: &'static str,
+    pub attacker: Option<SessionId>,
+    pub projectile: Option<&'static str>,
+    /// entity id of the mob (or plugin entity) behind it
+    pub entity: Option<i64>,
+}
+
+impl Source {
+    pub(crate) fn of(cause: &'static str) -> Source {
+        Source { cause, attacker: None, projectile: None, entity: None }
+    }
+    pub(crate) fn by(cause: &'static str, attacker: SessionId) -> Source {
+        Source { attacker: Some(attacker), ..Source::of(cause) }
+    }
+    pub(crate) fn shot(projectile: &'static str, attacker: SessionId) -> Source {
+        Source { attacker: Some(attacker), projectile: Some(projectile), ..Source::of("projectile") }
+    }
+    pub(crate) fn mob(cause: &'static str, entity: i64) -> Source {
+        Source { entity: Some(entity), ..Source::of(cause) }
+    }
+}
+
+/// [x, y, z] of a JSON array.
+pub(crate) fn json_vec3(v: &serde_json::Value) -> Option<[f32; 3]> {
+    let a = v.as_array().filter(|a| a.len() == 3)?;
+    let mut out = [0.0; 3];
+    for (o, v) in out.iter_mut().zip(a) {
+        *o = v.as_f64().filter(|v| v.is_finite() && v.abs() < 3.0e7)? as f32;
+    }
+    Some(out)
+}
+
 const ENCHANT_PROTECTION: i16 = 0;
 const ENCHANT_FEATHER_FALLING: i16 = 2;
 const ENCHANT_SHARPNESS: i16 = 9;
@@ -108,33 +145,53 @@ impl Server {
     pub(crate) fn damage_player(
         &mut self,
         sid: SessionId,
-        raw_damage: f32,
+        mut raw_damage: f32,
         death_msg: &str,
         bypass_armor: bool,
-        knockback: Option<[f32; 3]>,
+        mut knockback: Option<[f32; 3]>,
+        src: Source,
     ) -> bool {
         let Some(p) = self.players.get(&sid) else { return false };
         if p.state != State::Spawned || p.dead || p.hurt_cooldown > 0 {
             return false;
         }
-        let name = p.name.clone();
-        if !self.plugins_allow(serde_json::json!({"event": "damage", "player": name, "amount": raw_damage})) {
-            return false;
-        }
-        let Some(p) = self.players.get(&sid) else { return false };
         // peaceful only removes monsters and hunger: players still hurt each other (vanilla)
         if !bypass_armor && (p.gamemode == 1 || p.gamemode == 6) {
             return false;
         }
-        let reduction = if bypass_armor { 0.0 } else { self.armor_reduction(p) };
-        // Protection enchantments: 1 point per level, 4% each, at most 20 points
-        let epf = if bypass_armor { 0 } else { armor_enchant_points(p, &[(ENCHANT_PROTECTION, 1)]) };
-        let mut dmg = raw_damage * (1.0 - reduction) * (1.0 - epf as f32 * 0.04) * (1.0 - p.resistance());
-        if raw_damage > 0.0 {
-            dmg = dmg.max(0.5); // a snowball hurts nothing, anything else at least half a heart
+        let rules = *self.rules(p.world);
+        let forbidden = match src.cause {
+            "fall" => !rules.fall_damage,
+            "fire" | "lava" => !rules.fire_damage,
+            "drowning" => !rules.drowning,
+            _ => src.attacker.is_some_and(|a| a != sid) && !rules.pvp,
+        };
+        if forbidden {
+            return false;
         }
-
+        if self.plugins.list.iter().any(|q| q.enabled) {
+            let attacker = src.attacker.and_then(|a| self.players.get(&a)).map(|a| a.name.clone());
+            let final_damage = self.reduced_damage(p, raw_damage, bypass_armor);
+            let ev = serde_json::json!({
+                "event": "damage", "player": p.name, "amount": raw_damage, "final": final_damage, "cause": src.cause,
+                "attacker": attacker, "projectile": src.projectile, "entity": src.entity,
+                "health": p.health + p.absorption, "knockback": knockback,
+            });
+            let Some(set) = self.plugins_ask(ev) else { return false };
+            if let Some(v) = set.get("amount").and_then(|v| v.as_f64()).filter(|v| v.is_finite()) {
+                raw_damage = v.max(0.0) as f32;
+            }
+            if let Some(v) = set.get("knockback") {
+                knockback = json_vec3(v);
+            }
+        }
+        let Some(p) = self.players.get(&sid).filter(|p| !p.dead) else { return false };
+        let mut dmg = self.reduced_damage(p, raw_damage, bypass_armor);
+        let tick = self.ticks;
         let p = self.players.get_mut(&sid).unwrap();
+        if let Some(a) = src.attacker.filter(|a| *a != sid) {
+            p.ext.last_attacker = Some((a, tick));
+        }
         // a hit that does no damage (snowball) only pushes: no invulnerability frames, no hunger
         if raw_damage <= 0.0 {
             let (world, eid) = (p.world, p.entity_id);
@@ -151,7 +208,7 @@ impl Server {
             p.absorption -= taken;
             dmg -= taken;
         }
-        p.hurt_cooldown = 10; // 0.5s invulnerability frames
+        p.hurt_cooldown = rules.hit_delay;
         let lethal = p.health - dmg <= 0.0;
         // a totem acts before the health ever reaches 0 (the client shows death at 0)
         if lethal && self.try_totem(sid) {
@@ -163,8 +220,10 @@ impl Server {
             p.exhaustion = (p.exhaustion + food::exhaustion::HURT).min(40.0);
         }
         let (world, eid, health) = (p.world, p.entity_id, p.health);
-        let pk = p.vitals_packet();
-        p.out.push(pk);
+        if !lethal {
+            let pk = p.vitals_packet();
+            p.out.push(pk);
+        }
 
         self.broadcast(&protocol::actor_event(eid, actor_event::HURT_ANIMATION, 0), |_, q| q.world == world);
         if let Some(kb) = knockback {
@@ -179,33 +238,78 @@ impl Server {
             self.wear_armor(sid, raw_damage);
         }
         if health <= 0.0 {
-            self.kill_player(sid, death_msg);
+            self.kill_player(sid, death_msg, src);
         }
         true
     }
 
-    pub(crate) fn kill_player(&mut self, sid: SessionId, death_msg: &str) {
+    /// `raw` damage after armor, Protection and Resistance.
+    fn reduced_damage(&self, p: &Player, raw: f32, bypass_armor: bool) -> f32 {
+        let reduction = if bypass_armor { 0.0 } else { self.armor_reduction(p) };
+        // Protection enchantments: 1 point per level, 4% each, at most 20 points
+        let epf = if bypass_armor { 0 } else { armor_enchant_points(p, &[(ENCHANT_PROTECTION, 1)]) };
+        let dmg = raw * (1.0 - reduction) * (1.0 - epf as f32 * 0.04) * (1.0 - p.resistance());
+        // a snowball hurts nothing, anything else at least half a heart
+        if raw > 0.0 { dmg.max(0.5) } else { 0.0 }
+    }
+
+    pub(crate) fn kill_player(&mut self, sid: SessionId, death_msg: &str, src: Source) {
+        let Some(p) = self.players.get(&sid) else { return };
+        if p.dead {
+            return;
+        }
+        let rules = *self.rules(p.world);
+        let (mut message, mut keep, mut instant) = (Some(death_msg.to_string()), rules.keep_inventory, rules.instant_respawn);
+        if self.plugins.list.iter().any(|q| q.enabled) {
+            // whoever hurt them in the last 10 seconds takes the kill (pushed into the void...)
+            let killer = src.attacker.or_else(|| {
+                p.ext.last_attacker.filter(|(_, t)| self.ticks.saturating_sub(*t) < 200).map(|(a, _)| a)
+            });
+            let killer = killer.and_then(|a| self.players.get(&a)).map(|a| a.name.clone());
+            let ev = serde_json::json!({
+                "event": "death", "player": p.name, "killer": killer, "cause": src.cause, "projectile": src.projectile,
+                "message": message, "keep_inventory": keep, "instant_respawn": instant,
+            });
+            match self.plugins_ask(ev) {
+                None => {
+                    // the plugin saved the player
+                    if let Some(p) = self.players.get_mut(&sid) {
+                        p.health = p.health.max(1.0);
+                        let pk = p.vitals_packet();
+                        p.out.push(pk);
+                    }
+                    return;
+                }
+                Some(set) => {
+                    if let Some(v) = set.get("message") {
+                        message = v.as_str().map(str::to_string);
+                    }
+                    keep = set.get("keep_inventory").and_then(|v| v.as_bool()).unwrap_or(keep);
+                    instant = set.get("instant_respawn").and_then(|v| v.as_bool()).unwrap_or(instant);
+                }
+            }
+        }
         self.dismount(sid);
         self.stop_sleeping(sid);
         self.close_menu(sid, true, true);
         self.close_container(sid, true);
         let Some(p) = self.players.get_mut(&sid) else { return };
-        if p.dead {
-            return;
-        }
         p.dead = true;
         p.health = 0.0;
         p.fall_start_y = None;
+        p.ext.last_attacker = None;
         let (world, eid, pos) = (p.world, p.entity_id, p.pos);
         p.eating = None;
         p.absorption = 0.0;
-        let pk = p.vitals_packet();
-        p.out.push(pk);
+        if !instant {
+            let pk = p.vitals_packet();
+            p.out.push(pk);
+        }
         self.clear_effects(sid);
         let Some(p) = self.players.get_mut(&sid) else { return };
 
         // dying costs the experience; up to 7 points per level (max 100) drop as orbs
-        let xp_drop = if self.cfg.keep_inventory || p.gamemode == 1 || p.gamemode == 6 {
+        let xp_drop = if keep || p.gamemode == 1 || p.gamemode == 6 {
             0
         } else {
             let drop = (p.xp_level * 7).min(100);
@@ -213,8 +317,8 @@ impl Server {
             p.xp_points = 0;
             drop
         };
-        let dropped = if self.cfg.keep_inventory { Vec::new() } else { p.inventory.drain_all() };
-        if !self.cfg.keep_inventory {
+        let dropped = if keep { Vec::new() } else { p.inventory.drain_all() };
+        if !keep {
             self.sync_full_inventory(sid);
             self.broadcast_equipment(sid);
         }
@@ -226,9 +330,14 @@ impl Server {
             let rz = (rand::random::<f32>() - 0.5) * 0.25;
             self.spawn_item(world, [pos[0], pos[1] - 0.8, pos[2]], [rx, 0.2, rz], item, 20);
         }
-
+        if let Some(m) = &message {
+            self.broadcast(&protocol::system_message(m), |_, _| true);
+        }
+        if instant {
+            self.respawn_player(sid);
+            return;
+        }
         self.broadcast(&protocol::actor_event(eid, actor_event::DEATH_ANIMATION, 0), |_, q| q.world == world);
-        self.broadcast(&protocol::system_message(death_msg), |_, _| true);
 
         let (_, dest_feet) = self.respawn_destination(sid);
         let dest_eyes = [dest_feet[0], dest_feet[1] + EYE_HEIGHT, dest_feet[2]];
@@ -236,7 +345,7 @@ impl Server {
             // only "searching": the client then shows the death screen, and READY_TO_SPAWN goes
             // out when it presses respawn (sending it now would skip the screen)
             p.out.push(protocol::respawn(dest_eyes, respawn_state::SEARCHING_FOR_SPAWN, eid));
-            p.out.push(protocol::death_info(death_msg));
+            p.out.push(protocol::death_info(message.as_deref().unwrap_or(death_msg)));
         }
     }
 
@@ -249,19 +358,45 @@ impl Server {
         if !dead {
             return Ok(());
         }
-        let (dest_world, dest_feet) = self.respawn_destination(sid);
+        self.respawn_player(sid);
+        Ok(())
+    }
+
+    /// Brings a dead player back at its respawn place (which plugins may change).
+    pub(crate) fn respawn_player(&mut self, sid: SessionId) {
+        let (mut dest_world, mut dest_feet) = self.respawn_destination(sid);
+        let Some(p) = self.players.get(&sid) else { return };
+        let mut yaw = None;
+        let ev = serde_json::json!({
+            "event": "respawn", "player": p.name, "world": self.worlds.worlds[dest_world].folder,
+            "x": dest_feet[0], "y": dest_feet[1], "z": dest_feet[2],
+        });
+        if let Some(set) = self.plugins_ask(ev) {
+            if let Some(w) = set.get("world").and_then(|v| v.as_str()).and_then(|w| self.world_index(w)) {
+                dest_world = w;
+            }
+            for (i, k) in ["x", "y", "z"].into_iter().enumerate() {
+                if let Some(v) = set.get(k).and_then(|v| v.as_f64()).filter(|v| v.abs() < 3.0e7) {
+                    dest_feet[i] = v as f32;
+                }
+            }
+            yaw = set.get("yaw").and_then(|v| v.as_f64()).map(|v| v as f32);
+        }
+        if !self.players.contains_key(&sid) {
+            return;
+        }
         let cur_world = self.players[&sid].world;
         if cur_world != dest_world {
             self.switch_world(sid, dest_world);
         }
         if let Some(p) = self.players.get_mut(&sid) {
             p.dead = false;
-            p.health = 20.0;
+            p.health = p.ext.max_health;
             p.reset_food();
             p.fire_ticks = 0;
             p.hurt_cooldown = 20;
             p.fall_start_y = None;
-            p.actor_state = Default::default();
+            p.actor_state = p.actor_state.reborn();
             let eid = p.entity_id;
             let pk = p.vitals_packet();
             p.out.push(pk);
@@ -271,11 +406,16 @@ impl Server {
         let world = self.players[&sid].world;
         let eid = self.players[&sid].entity_id;
         self.broadcast(&protocol::actor_event(eid, actor_event::RESPAWN, 0), |_, q| q.world == world);
+        if let (Some(p), Some(yaw)) = (self.players.get_mut(&sid), yaw) {
+            p.rot = [0.0, yaw, yaw];
+        }
         self.teleport(sid, dest_feet);
         self.sync_actor_state(sid);
         // the others' clients drop the body after the death animation: add the player again
         self.respawn_for_others(sid);
-        Ok(())
+        if let Some(name) = self.players.get(&sid).map(|p| p.name.clone()) {
+            self.plugin_event_all(serde_json::json!({"event": "respawned", "player": name}));
+        }
     }
 
     /// Damage of a melee hit by this player: weapon, Strength/Weakness, Sharpness, critical.
@@ -314,9 +454,6 @@ impl Server {
             }
             return;
         }
-        if !self.cfg.pvp {
-            return refuse("pvp is off");
-        }
         let Some((&victim_sid, _)) =
             self.players.iter().find(|(_, p)| p.state == State::Spawned && p.entity_id == target_eid)
         else {
@@ -336,11 +473,18 @@ impl Server {
             );
             return refuse(&why);
         }
-        let d2: f32 = (0..3).map(|i| (att.pos[i] - vic.pos[i]).powi(2)).sum();
-        if d2 > 36.0 {
-            return refuse(&format!("out of reach ({:.1} blocks)", d2.sqrt())); // melee reach: 6 blocks
+        let rules = *self.rules(att.world);
+        if !rules.pvp {
+            return refuse("pvp is off");
         }
-        let ev = serde_json::json!({"event": "attack", "player": att.name, "target": vic.name});
+        if vic.ext.hidden.contains(&att.entity_id) || att.ext.hidden.contains(&vic.entity_id) {
+            return refuse("one of them does not see the other");
+        }
+        let d2: f32 = (0..3).map(|i| (att.pos[i] - vic.pos[i]).powi(2)).sum();
+        if d2 > rules.reach * rules.reach {
+            return refuse(&format!("out of reach ({:.1} blocks)", d2.sqrt()));
+        }
+        let ev = serde_json::json!({"event": "attack", "player": att.name, "target": vic.name, "distance": d2.sqrt()});
         if !self.plugins_allow(ev) {
             return;
         }
@@ -358,14 +502,15 @@ impl Server {
         if let Some((fall, density)) = smash {
             dmg += weapons::mace_bonus(fall, density);
         }
-        if att.fall_start_y.is_some_and(|fy| fy - (att.pos[1] - EYE_HEIGHT) > 0.2) && !att.flying {
+        if rules.criticals && att.fall_start_y.is_some_and(|fy| fy - (att.pos[1] - EYE_HEIGHT) > 0.2) && !att.flying {
             dmg *= 1.5; // critical hit
         }
+        dmg *= rules.damage_factor;
         let dx = vic.pos[0] - att.pos[0];
         let dz = vic.pos[2] - att.pos[2];
         let len = (dx * dx + dz * dz).sqrt().max(0.01);
-        let push = 0.4 + 0.5 * knockback_level;
-        let kb = [dx / len * push, 0.36, dz / len * push];
+        let push = rules.kb_horizontal + rules.kb_enchant * knockback_level;
+        let kb = [dx / len * push, rules.kb_vertical, dz / len * push];
         let msg = format!("§c{} foi morto por {}", vic.name, att.name);
         let attacker_pos = att.pos;
         let (victim_pos, world) = (vic.pos, vic.world);
@@ -374,7 +519,7 @@ impl Server {
         if self.shield_blocks(victim_sid, attacker_pos, dmg, axe) {
             return;
         }
-        if self.damage_player(victim_sid, dmg, &msg, false, Some(kb)) {
+        if self.damage_player(victim_sid, dmg, &msg, false, Some(kb), Source::by("attack", attacker_sid)) {
             // only hits that count make the hit sound
             self.broadcast(&protocol::level_sound_event("attack.strong", victim_pos, -1), |_, q| q.world == world);
             if let Some((fall, _)) = smash {
@@ -414,11 +559,15 @@ impl Server {
             // gliding with an elytra is not a fall either
             let flying = p.flying || p.actor_state.gliding;
             let feet_block = [p.pos[0].floor() as i32, (feet_y - 0.05).floor() as i32, p.pos[2].floor() as i32];
+            let body_block = [p.pos[0].floor() as i32, feet_y.floor() as i32, p.pos[2].floor() as i32];
 
             // Void damage (< MIN_Y - 16)
-            if feet_y < (ceres_world::MIN_Y - 16) as f32 && gm != 6 {
-                let msg = format!("§c{name} caiu no vazio");
-                self.damage_player(sid, 4.0, &msg, gm != 1, None);
+            let rules = *self.rules(world);
+            if feet_y < rules.void_y && gm != 6 {
+                if rules.void_damage > 0.0 {
+                    let msg = format!("§c{name} caiu no vazio");
+                    self.damage_player(sid, rules.void_damage, &msg, gm != 1, None, Source::of("void"));
+                }
                 continue;
             }
 
@@ -426,9 +575,16 @@ impl Server {
             // fall damage only in survival / adventure
             if gm != 6 {
                 let on_ground = self.gd.is_solid(self.worlds.worlds[world].get_block(feet_block, &self.gd));
+                let tick = self.ticks;
+                if let Some(p) = self.players.get_mut(&sid) {
+                    p.ext.on_ground = on_ground;
+                    if tick < p.ext.no_fall_until {
+                        p.fall_start_y = None;
+                    }
+                }
                 let in_liquid = {
                     let b = self.worlds.worlds[world]
-                        .get_block([p.pos[0].floor() as i32, feet_y.floor() as i32, p.pos[2].floor() as i32], &self.gd);
+                        .get_block(body_block, &self.gd);
                     self.gd.block_name(b).contains("water")
                 };
                 if in_liquid || flying {
@@ -449,7 +605,7 @@ impl Server {
                             if dmg >= 1.0 {
                                 let msg = format!("§c{name} caiu de um lugar alto");
                                 // armor does not soften falls
-                                self.damage_player(sid, dmg, &msg, true, None);
+                                self.damage_player(sid, dmg, &msg, true, None, Source::of("fall"));
                             }
                         }
                     }

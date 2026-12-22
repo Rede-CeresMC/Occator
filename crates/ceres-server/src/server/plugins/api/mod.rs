@@ -1,0 +1,207 @@
+//! The requests a plugin can make, by subject. Each is carried out on the spot and answered with a
+//! JSON object: `{"ok": true}`, the values asked for, or `{"error": "why"}`.
+
+use super::*;
+
+const EYE_HEIGHT: f32 = 1.62;
+const DAY: u64 = 20 * 60 * 60 * 24;
+
+impl Server {
+    pub(super) fn plugin_request(&mut self, idx: usize, op: &str, a: &Value) -> Value {
+        if let Some(answer) = self.plugin_own_request(idx, op, a) {
+            return answer;
+        }
+        let Some(plugin) = self.plugins.list.get(idx).map(|p| p.name.clone()) else {
+            return json!({"error": "unknown plugin"});
+        };
+        self.player_request(&plugin, op, a)
+    }
+
+    /// What concerns the plugin itself (commands, tasks) and plain reads.
+    fn plugin_own_request(&mut self, idx: usize, op: &str, a: &Value) -> Option<Value> {
+        let now = self.ticks;
+        let key = a["key"].as_str().unwrap_or_default();
+        let who = a["player"].as_str().and_then(|n| self.player_by_name(n));
+        let p = self.plugins.list.get_mut(idx)?;
+        Some(match op {
+            "players" => {
+                let names: Vec<&str> =
+                    self.players.values().filter(|p| p.state == State::Spawned).map(|p| p.name.as_str()).collect();
+                json!({"players": names})
+            }
+            "proxy_value" => json!({"value": self.proxy_values.get(key)}),
+            "player_proxy_value" => {
+                json!({"value": who.and_then(|s| self.players.get(&s)).and_then(|p| p.proxy_values.get(key))})
+            }
+            "protocol" => json!({"protocol": who.and_then(|s| self.players.get(&s)).map_or(0, |p| p.protocol)}),
+            "has_permission" => {
+                let node = a["permission"].as_str().unwrap_or_default();
+                json!({"value": who.is_some_and(|s| self.player_has(s, node))})
+            }
+            "register_command" => {
+                let name = a["name"].as_str().unwrap_or_default().trim().to_ascii_lowercase();
+                let valid = !name.is_empty()
+                    && name.len() <= 32
+                    && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
+                if !valid {
+                    return Some(json!({"error": "bad command name"}));
+                }
+                p.commands.retain(|(c, _)| *c != name);
+                p.commands.push((name, a["description"].as_str().unwrap_or_default().to_string()));
+                json!({"ok": true})
+            }
+            "listen" => {
+                p.listen.extend(a["events"].as_array().into_iter().flatten().filter_map(|e| e.as_str().map(String::from)));
+                json!({"ok": true})
+            }
+            "schedule" => {
+                if p.tasks.len() >= 1000 {
+                    return Some(json!({"error": "too many tasks"}));
+                }
+                let id = p.next_task;
+                p.next_task += 1;
+                let delay = a["delay"].as_u64().unwrap_or(0).clamp(1, DAY);
+                let period = a["period"].as_u64().map(|v| v.clamp(1, DAY));
+                p.tasks.push(Task { id, due: now + delay, period });
+                json!({"task": id})
+            }
+            "cancel_task" => {
+                let id = a["task"].as_u64().unwrap_or(0) as u32;
+                p.tasks.retain(|t| t.id != id);
+                json!({"ok": true})
+            }
+            _ => return None,
+        })
+    }
+
+    /// Screen, inventory and movement of one player, plus the server-wide messages.
+    fn player_request(&mut self, plugin: &str, op: &str, a: &Value) -> Value {
+        let target = a["player"].as_str().and_then(|n| self.player_by_name(n));
+        let text = |k: &str| a[k].as_str().unwrap_or_default().to_string();
+        match op {
+            "log" => println!("[{plugin}] {}", text("text")),
+            "broadcast" => self.broadcast(&protocol::system_message(&text("text")), |_, _| true),
+            "message" => {
+                if let Some(sid) = target {
+                    self.reply(commands::Sender::Player(sid), &text("text"));
+                }
+            }
+            "title" => {
+                if let Some(p) = target.and_then(|s| self.players.get_mut(&s)) {
+                    if !text("subtitle").is_empty() {
+                        p.out.push(protocol::set_title(protocol::title_type::SUBTITLE, &text("subtitle"), 10, 70, 20));
+                    }
+                    p.out.push(protocol::set_title(protocol::title_type::TITLE, &text("title"), 10, 70, 20));
+                }
+            }
+            "teleport" => {
+                if let Some(sid) = target {
+                    let (x, y, z) = (a["x"].as_f64(), a["y"].as_f64(), a["z"].as_f64());
+                    if let (Some(mut x), Some(mut y), Some(mut z)) = (x, y, z) {
+                        if a["relative"].as_bool() == Some(true) {
+                            let p = &self.players[&sid];
+                            x += p.pos[0] as f64;
+                            y += (p.pos[1] - EYE_HEIGHT) as f64;
+                            z += p.pos[2] as f64;
+                        }
+                        if [x, y, z].iter().all(|v| v.is_finite() && v.abs() < 30_000_000.0) {
+                            self.teleport(sid, [x as f32, y as f32, z as f32]);
+                        }
+                    }
+                }
+            }
+            "give" => {
+                if let (Some(sid), Some(item)) = (target, self.menu_item(&a["item"])) {
+                    self.give_item(sid, item);
+                }
+            }
+            "console_command" => self.run_command(commands::Sender::Console, &text("line")),
+            "transfer" => {
+                if let Some(p) = target.and_then(|s| self.players.get_mut(&s)) {
+                    let port = a["port"].as_u64().filter(|&v| (1..=65535).contains(&v)).unwrap_or(19132) as u16;
+                    p.out.push(protocol::transfer(&text("address"), port));
+                }
+            }
+            "clear_inventory" => {
+                if let Some(sid) = target {
+                    if let Some(p) = self.players.get_mut(&sid) {
+                        p.inventory.clear();
+                    }
+                    self.sync_full_inventory(sid);
+                    self.broadcast_equipment(sid);
+                }
+            }
+            "menu_open" => {
+                if let Some(sid) = target {
+                    let size = 27; // entity menus show 27 slots (no entity tried showed 54)
+                    let mut items = vec![ItemDesc::default(); size];
+                    for it in a["items"].as_array().into_iter().flatten() {
+                        let slot = it["slot"].as_u64().unwrap_or(u64::MAX) as usize;
+                        if slot < size {
+                            if let Some(item) = self.menu_item(it) {
+                                items[slot] = item;
+                            }
+                        }
+                    }
+                    self.open_menu(sid, plugin, &text("id"), &text("title"), items);
+                }
+            }
+            "menu_set" => {
+                if let Some(sid) = target {
+                    let slot = a["slot"].as_u64().unwrap_or(u64::MAX) as usize;
+                    let item = if a["item"].is_null() { Some(ItemDesc::default()) } else { self.menu_item(&a["item"]) };
+                    if let Some(item) = item {
+                        self.set_menu_item(sid, plugin, slot, item);
+                    }
+                }
+            }
+            "actionbar" => {
+                if let Some(p) = target.and_then(|s| self.players.get_mut(&s)) {
+                    p.out.push(protocol::set_title(protocol::title_type::ACTIONBAR, &text("text"), 0, 40, 10));
+                }
+            }
+            "scoreboard" => {
+                if let Some(p) = target.and_then(|s| self.players.get_mut(&s)) {
+                    // only remembered here: the flush sends what changed (scoreboard.rs), so a plugin
+                    // may call this every tick
+                    p.sidebar_want = Some(if a["clear"].as_bool() == Some(true) {
+                        None
+                    } else {
+                        let lines = a["lines"].as_array().into_iter().flatten().filter_map(|l| l.as_str());
+                        Some((text("title"), lines.map(str::to_string).collect()))
+                    });
+                }
+            }
+            "bossbar" => {
+                if let Some(p) = target.and_then(|s| self.players.get_mut(&s)) {
+                    let eid = p.entity_id;
+                    if a["clear"].as_bool() == Some(true) {
+                        p.out.push(protocol::boss_event(eid, 2, "", 0.0, 0));
+                    } else {
+                        let title: String = text("title").chars().take(128).collect();
+                        let progress = a["progress"].as_f64().unwrap_or(1.0) as f32;
+                        let color = (a["color"].as_u64().unwrap_or(0) as u8).min(6);
+                        p.out.push(protocol::boss_event(eid, 0, &title, progress, color));
+                    }
+                }
+            }
+            "form" => {
+                if let Some(sid) = target {
+                    self.send_form(sid, plugin, &text("id"), &a["form"]);
+                }
+            }
+            "menu_close" => {
+                if let Some(sid) = target {
+                    if self.players.get(&sid).and_then(|p| p.menu.as_ref()).is_some_and(|m| m.plugin == plugin) {
+                        self.close_menu(sid, true, true);
+                    }
+                }
+            }
+            _ => {
+                eprintln!("[Plugins] {plugin}: unknown request {op:?}");
+                return json!({"error": format!("unknown request {op}")});
+            }
+        }
+        json!({"ok": true})
+    }
+}

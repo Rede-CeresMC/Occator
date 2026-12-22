@@ -18,6 +18,9 @@ impl Server {
     }
 
     pub(crate) fn nametag_of(&self, p: &Player) -> String {
+        if let Some(tag) = &p.ext.nametag {
+            return tag.clone();
+        }
         if p.op { format!("§c[OP] §f{}", p.name) } else { p.name.clone() }
     }
 
@@ -27,9 +30,11 @@ impl Server {
             operator: p.op,
             creative: p.gamemode == 1,
             spectator: p.gamemode == 6,
-            flying: p.flying && (p.gamemode == 1 || p.gamemode == 6 || p.noclip),
+            flying: p.flying && p.can_fly(),
             no_clip: p.noclip,
-            may_fly: p.noclip,
+            may_fly: p.noclip || p.ext.may_fly,
+            fly_speed: p.ext.fly_speed,
+            walk_speed: p.ext.walk_speed,
         }
     }
 
@@ -56,7 +61,7 @@ impl Server {
         self.broadcast(&pk, |other, q| other != sid && q.world == world);
     }
 
-    fn add_player_bundle(&self, p: &Player) -> Option<Vec<Vec<u8>>> {
+    pub(crate) fn add_player_bundle(&self, p: &Player) -> Option<Vec<Vec<u8>>> {
         let info = p.info.as_ref()?;
         let feet = [p.pos[0], p.pos[1] - EYE_HEIGHT, p.pos[2]];
         let nametag = self.nametag_of(p);
@@ -68,6 +73,8 @@ impl Server {
             flying: false,
             no_clip: false,
             may_fly: false,
+            fly_speed: 0.05,
+            walk_speed: 0.1,
         };
         let mut out = vec![protocol::add_player(
             info,
@@ -82,6 +89,9 @@ impl Server {
             &abilities,
         )];
         out.extend(self.equipment_packets_of(p));
+        if !p.ext.score_tag.is_empty() {
+            out.push(protocol::set_actor_metadata(p.entity_id, &[protocol::Meta::Str(84, p.ext.score_tag.clone())]));
+        }
         Some(out)
     }
 
@@ -122,14 +132,14 @@ impl Server {
     pub(crate) fn on_spawned(&mut self, sid: SessionId) {
         let Some(me) = self.players.get(&sid) else { return };
         let Some(info) = me.info.clone() else { return };
-        let world = me.world;
+        let (world, my_eid) = (me.world, me.entity_id);
         let list_add = protocol::player_list_add(&[&info]);
         let my_bundle = self.add_player_bundle(me);
 
         let others: Vec<Vec<u8>> = self
             .players
             .iter()
-            .filter(|(other, p)| **other != sid && p.state == State::Spawned && p.world == world)
+            .filter(|(other, p)| **other != sid && p.state == State::Spawned && p.world == world && !me.ext.hidden.contains(&p.entity_id))
             .filter_map(|(_, p)| self.add_player_bundle(p))
             .flatten()
             .collect();
@@ -137,7 +147,7 @@ impl Server {
         self.broadcast(&list_add, |other, _| other != sid);
         if let Some(bundle) = my_bundle {
             for pk in bundle {
-                self.broadcast(&pk, |other, p| other != sid && p.world == world);
+                self.broadcast(&pk, |other, p| other != sid && p.world == world && !p.ext.hidden.contains(&my_eid));
             }
         }
         let me = self.players.get_mut(&sid).unwrap();
@@ -149,25 +159,26 @@ impl Server {
         self.send_weather_to(sid);
 
         self.plugin_event_all(serde_json::json!({"event": "join", "player": info.name}));
-        let msg = protocol::system_message(&format!("§e{} entrou no jogo", info.name));
-        self.broadcast(&msg, |_, _| true);
+        if let Some(msg) = self.join_message.as_ref().map(|m| m.replace("{player}", &info.name)) {
+            self.broadcast(&protocol::system_message(&msg), |_, _| true);
+        }
     }
 
     /// AddPlayer + equipment between `sid` and everyone already in its world (used when changing worlds).
     pub(crate) fn show_players_in_world(&mut self, sid: SessionId) {
         let Some(me) = self.players.get(&sid) else { return };
-        let world = me.world;
+        let (world, my_eid) = (me.world, me.entity_id);
         let my_bundle = self.add_player_bundle(me);
         let others: Vec<Vec<u8>> = self
             .players
             .iter()
-            .filter(|(other, p)| **other != sid && p.state == State::Spawned && p.world == world)
+            .filter(|(other, p)| **other != sid && p.state == State::Spawned && p.world == world && !me.ext.hidden.contains(&p.entity_id))
             .filter_map(|(_, p)| self.add_player_bundle(p))
             .flatten()
             .collect();
         if let Some(bundle) = my_bundle {
             for pk in bundle {
-                self.broadcast(&pk, |other, p| other != sid && p.world == world);
+                self.broadcast(&pk, |other, p| other != sid && p.world == world && !p.ext.hidden.contains(&my_eid));
             }
         }
         self.players.get_mut(&sid).unwrap().out.extend(others);
@@ -184,7 +195,7 @@ impl Server {
         let Some(bundle) = self.add_player_bundle(me) else { return };
         self.broadcast(&protocol::remove_actor(eid), |other, q| other != sid && q.world == world);
         for pk in bundle {
-            self.broadcast(&pk, |other, q| other != sid && q.world == world);
+            self.broadcast(&pk, |other, q| other != sid && q.world == world && !q.ext.hidden.contains(&eid));
         }
     }
 
@@ -204,7 +215,9 @@ impl Server {
         self.plugin_event_all(serde_json::json!({"event": "quit", "player": p.name}));
         self.broadcast(&protocol::player_list_remove(&info.uuid), |_, _| true);
         self.broadcast(&protocol::remove_actor(info.entity_id), |_, q| q.world == world);
-        self.broadcast(&protocol::system_message(&format!("§e{} saiu do jogo", info.name)), |_, _| true);
+        if let Some(msg) = self.quit_message.as_ref().map(|m| m.replace("{player}", &info.name)) {
+            self.broadcast(&protocol::system_message(&msg), |_, _| true);
+        }
     }
 
     /// PlayerAuthInput: pitch, yaw, position (eyes), move vector, head yaw + flags/actions.
@@ -315,7 +328,7 @@ impl Server {
         } else if tail.has_flag(input_flag::STOP_CRAWLING) {
             p.actor_state.crawling = false;
         }
-        if tail.has_flag(input_flag::START_FLYING) && (p.gamemode == 1 || p.gamemode == 6 || p.noclip) {
+        if tail.has_flag(input_flag::START_FLYING) && p.can_fly() {
             p.flying = true;
             p.fall_start_y = None;
         } else if tail.has_flag(input_flag::STOP_FLYING) {

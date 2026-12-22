@@ -126,3 +126,30 @@ pub fn boss_event(entity_id: i64, event: u8, title: &str, percent: f32, color: u
         w.u8(0); // overlay: progress
     })
 }
+
+/// Text over the hotbar (type tip): small, fades by itself.
+pub fn tip(message: &str) -> Vec<u8> {
+    packet(mp::TEXT, |w| {
+        w.bool(false);
+        w.u8(0);
+        w.u8(5);
+        w.string(message);
+        w.string("");
+        w.string("");
+        w.bool(false);
+    })
+}
+
+/// Popup over the hotbar (type popup, no parameters).
+pub fn popup(message: &str) -> Vec<u8> {
+    packet(mp::TEXT, |w| {
+        w.bool(false);
+        w.u8(2);
+        w.u8(3);
+        w.string(message);
+        w.uvarint(0);
+        w.string("");
+        w.string("");
+        w.bool(false);
+    })
+}

@@ -196,7 +196,7 @@ impl Server {
         let centers: Vec<(usize, [i32; 3])> = self
             .players
             .values()
-            .filter(|p| p.state == State::Spawned)
+            .filter(|p| p.state == State::Spawned && self.rules(p.world).random_ticks)
             .filter(|p| p.pos[0].abs() < 30_000_000.0 && p.pos[2].abs() < 30_000_000.0)
             .map(|p| {
                 let y = (p.pos[1].floor() as i32).clamp(ceres_world::MIN_Y, ceres_world::MAX_Y);

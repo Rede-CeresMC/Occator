@@ -52,6 +52,31 @@ pub struct ActorState {
     pub sleeping: Option<[i32; 3]>,
     /// raising a shield
     pub blocking: bool,
+    /// set by plugins: not drawn (items in hand and armor still are)
+    pub invisible: bool,
+    /// set by plugins: the client does not let the player move
+    pub immobile: bool,
+    /// set by plugins: no name over the head
+    pub hide_nametag: bool,
+    /// set by plugins: size in percent (0 = 100)
+    pub scale: u16,
+}
+
+impl ActorState {
+    /// Standing up after a respawn: only what plugins set stays.
+    pub fn reborn(&self) -> ActorState {
+        ActorState {
+            invisible: self.invisible,
+            immobile: self.immobile,
+            hide_nametag: self.hide_nametag,
+            scale: self.scale,
+            ..Default::default()
+        }
+    }
+
+    pub fn scale_factor(&self) -> f32 {
+        if self.scale == 0 { 1.0 } else { self.scale as f32 / 100.0 }
+    }
 }
 
 /// Ticks of air a full bubble bar holds.
@@ -69,6 +94,15 @@ impl ActorState {
         }
         if self.sneaking {
             f1 |= 1 << 1;
+        }
+        if self.invisible {
+            f1 |= 1 << 5;
+        }
+        if self.immobile {
+            f1 |= 1 << 16;
+        }
+        if self.hide_nametag {
+            f1 &= !((1 << 14) | (1 << 15));
         }
         if self.sprinting {
             f1 |= 1 << 3;
@@ -156,6 +190,9 @@ pub struct Abilities {
     pub no_clip: bool,
     /// may fly outside creative/spectator
     pub may_fly: bool,
+    /// blocks per tick (vanilla 0.05 and 0.1)
+    pub fly_speed: f32,
+    pub walk_speed: f32,
 }
 
 pub fn write_abilities(w: &mut W, a: &Abilities) {
@@ -194,9 +231,9 @@ pub fn write_abilities(w: &mut W, a: &Abilities) {
     }
     w.u32_le(set);
     w.u32_le(values);
-    w.f32_le(0.05); // fly speed
+    w.f32_le(a.fly_speed); // fly speed
     w.f32_le(1.0); // vertical fly speed
-    w.f32_le(0.1); // walk speed
+    w.f32_le(a.walk_speed); // walk speed
 }
 
 pub fn update_abilities(a: &Abilities) -> Vec<u8> {
@@ -218,7 +255,7 @@ fn player_metadata(w: &mut W, name: &str, state: &ActorState) {
     w.uvarint(38);
     w.uvarint(3);
     w.u8(3);
-    w.f32_le(1.0);
+    w.f32_le(state.scale_factor());
     w.uvarint(53);
     w.uvarint(3);
     w.u8(3);
@@ -242,7 +279,7 @@ fn player_metadata(w: &mut W, name: &str, state: &ActorState) {
     w.uvarint(81); // ALWAYS_SHOW_NAMETAG (byte): 1 = the name shows whenever the player is drawn
     w.uvarint(0);
     w.u8(0);
-    w.u8(1);
+    w.u8(!state.hide_nametag as u8);
     w.uvarint(26); // PLAYER_FLAGS (byte): bit 1 = sleeping
     w.uvarint(0);
     w.u8(0);
@@ -643,6 +680,7 @@ pub fn update_attributes_health(entity_id: i64, health: f32) -> Vec<u8> {
 #[derive(Clone, Copy, Debug)]
 pub struct Vitals {
     pub health: f32,
+    pub max_health: f32,
     pub hunger: f32,
     pub saturation: f32,
     pub exhaustion: f32,
@@ -659,6 +697,7 @@ impl Default for Vitals {
     fn default() -> Self {
         Vitals {
             health: 20.0,
+            max_health: 20.0,
             hunger: 20.0,
             saturation: 5.0,
             exhaustion: 0.0,
@@ -688,13 +727,13 @@ pub fn mob_effect(entity_id: i64, event: u8, effect: i32, amplifier: i32, partic
 
 /// Every player attribute, with the real health, hunger, saturation and exhaustion.
 pub fn update_attributes_vitals(entity_id: i64, v: &Vitals) -> Vec<u8> {
-    let Vitals { health, hunger, saturation, exhaustion, absorption, movement, xp_level, xp_progress } = *v;
+    let Vitals { health, max_health, hunger, saturation, exhaustion, absorption, movement, xp_level, xp_progress } = *v;
     let mut attrs: Vec<(&str, f32, f32, f32, f32)> = vec![
         ("minecraft:absorption", 0.0, F32_MAX, absorption.max(0.0), 0.0),
         ("minecraft:player.saturation", 0.0, 20.0, saturation.clamp(0.0, 20.0), 5.0),
         ("minecraft:player.exhaustion", 0.0, 5.0, exhaustion.clamp(0.0, 5.0), 0.0),
         ("minecraft:knockback_resistance", 0.0, 1.0, 0.0, 0.0),
-        ("minecraft:health", 0.0, 20.0, health.clamp(0.0, 20.0), 20.0),
+        ("minecraft:health", 0.0, max_health, health.clamp(0.0, max_health), max_health),
         ("minecraft:player.hunger", 0.0, 20.0, hunger.clamp(0.0, 20.0), 20.0),
         ("minecraft:player.level", 0.0, 24791.0, (xp_level as f32).min(24791.0), 0.0),
         ("minecraft:player.experience", 0.0, 1.0, xp_progress.clamp(0.0, 1.0), 0.0),

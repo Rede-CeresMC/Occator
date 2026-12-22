@@ -684,7 +684,7 @@ impl Server {
                 let targets = self.resolve_targets(sender, args.first().copied());
                 for target in targets {
                     let Some(tname) = self.players.get(&target).map(|p| p.name.clone()) else { continue };
-                    self.kill_player(target, &format!("§c{tname} morreu"));
+                    self.kill_player(target, &format!("§c{tname} morreu"), combat::Source::of("command"));
                 }
             }
             "world" | "mv" => {
@@ -918,19 +918,25 @@ impl Server {
                             &format!("§adoDaylightCycle = {}", self.worlds.worlds[world].do_daylight_cycle),
                         );
                     }
-                    "keepinventory" => {
-                        if let Some(v) = val_opt {
-                            self.cfg.keep_inventory = v;
+                    r => {
+                        // keepInventory and keep_inventory are the same rule
+                        let same = |a: &str| a.replace('_', "") == r.replace('_', "");
+                        let all = self.rules(world).to_json();
+                        let Some(key) = all.as_object().and_then(|o| o.keys().find(|k| same(k)).cloned()) else {
+                            let names: Vec<String> = all.as_object().map(|o| o.keys().cloned().collect()).unwrap_or_default();
+                            return self.reply(sender, &format!("§cRegra desconhecida. Disponíveis: doDaylightCycle, {}", names.join(", ")));
+                        };
+                        if let Some(raw) = args.get(1) {
+                            let value = match raw.parse::<f64>() {
+                                Ok(n) if all[&key].is_number() => serde_json::json!(n),
+                                _ => serde_json::json!(val_opt == Some(true)),
+                            };
+                            let mut rules = *self.rules(world);
+                            rules.apply(&serde_json::json!({key.clone(): value}));
+                            self.world_rules.insert(world, rules);
                         }
-                        self.reply(sender, &format!("§akeepInventory = {}", self.cfg.keep_inventory));
+                        self.reply(sender, &format!("§a{key} = {}", self.rules(world).to_json()[&key]));
                     }
-                    "pvp" => {
-                        if let Some(v) = val_opt {
-                            self.cfg.pvp = v;
-                        }
-                        self.reply(sender, &format!("§apvp = {}", self.cfg.pvp));
-                    }
-                    _ => self.reply(sender, "§cRegra desconhecida. Disponíveis: doDaylightCycle, keepInventory, pvp"),
                 }
             }
             "title" => {

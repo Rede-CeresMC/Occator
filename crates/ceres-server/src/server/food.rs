@@ -91,6 +91,7 @@ impl Player {
             self.entity_id,
             &protocol::Vitals {
                 health: self.health,
+                max_health: self.ext.max_health,
                 hunger: self.hunger,
                 saturation: self.saturation,
                 exhaustion: self.exhaustion,
@@ -108,6 +109,7 @@ impl Player {
             self.entity_id,
             &protocol::Vitals {
                 health: self.health,
+                max_health: self.ext.max_health,
                 hunger: self.hunger,
                 saturation: self.saturation,
                 exhaustion: self.exhaustion,
@@ -284,8 +286,12 @@ impl Server {
                 None => p.eating = None, // switched to something that is not food
             }
         }
+        let rules = self.rules_of(sid);
         let Some(p) = self.players.get_mut(&sid) else { return };
         let survival = p.gamemode == 0 || p.gamemode == 2;
+        if !rules.hunger {
+            p.exhaustion = 0.0;
+        }
         let before = (p.hunger, p.saturation, p.health);
         if difficulty == 0 && p.hunger < 20.0 && ticks % 20 == 0 {
             p.hunger += 1.0;
@@ -300,18 +306,20 @@ impl Server {
         }
         p.food_timer += 1;
         let mut starve = false;
-        if p.health < 20.0 && (p.saturation > 0.0 && p.hunger >= 20.0) {
+        if !rules.natural_regen {
+            // only plugins, potions and food effects heal
+        } else if p.health < p.ext.max_health && (p.saturation > 0.0 && p.hunger >= 20.0) {
             if p.food_timer >= 10 {
                 p.food_timer = 0;
-                p.health = (p.health + 1.0).min(20.0);
+                p.health = (p.health + 1.0).min(p.ext.max_health);
                 if survival {
                     p.exhaustion += exhaustion::REGEN;
                 }
             }
-        } else if p.health < 20.0 && (p.hunger >= 18.0 || difficulty == 0) {
+        } else if p.health < p.ext.max_health && (p.hunger >= 18.0 || difficulty == 0) {
             if p.food_timer >= 80 {
                 p.food_timer = 0;
-                p.health = (p.health + 1.0).min(20.0);
+                p.health = (p.health + 1.0).min(p.ext.max_health);
                 if survival {
                     p.exhaustion += exhaustion::REGEN;
                 }
@@ -331,7 +339,7 @@ impl Server {
             p.out.push(pk);
         }
         if starve {
-            self.damage_player(sid, 1.0, &format!("§c{name} morreu de fome"), true, None);
+            self.damage_player(sid, 1.0, &format!("§c{name} morreu de fome"), true, None, combat::Source::of("starvation"));
         }
     }
 }

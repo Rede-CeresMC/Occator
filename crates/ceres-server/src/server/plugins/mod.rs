@@ -1,0 +1,494 @@
+//! Plugins: Rust compiled to WebAssembly, run isolated (wasmi). A plugin that traps, loops or
+//! eats memory is switched off instead of taking the server down.
+//!
+//! `plugins/` holds:
+//! - folders with `plugin.yml` + `Cargo.toml`: compiled by the server (cargo, target
+//!   wasm32-unknown-unknown) when it starts and on `/reload`;
+//! - folders with `plugin.yml` + `plugin.wasm`, or loose `Name.wasm` files: used as they are.
+//!
+//! The plugin side (crates/ceres-plugin) sends JSON requests through one host function, carried
+//! out on the spot: what a plugin reads right after a change is already the new value.
+//! - `host.rs`: the WebAssembly instance and that function;
+//! - `events.rs`: queueing, delivering and cancelling events;
+//! - `api/`: the requests, by subject (player, inventory, world, entities...).
+
+use super::*;
+use ceres_protocol::ItemDesc;
+use serde_json::{Value, json};
+use std::path::{Path, PathBuf};
+
+mod api;
+mod events;
+mod host;
+
+pub(crate) const DIR: &str = "plugins";
+
+/// A plugin ready to load: its name and compiled code.
+pub(crate) struct PluginSource {
+    pub name: String,
+    pub version: String,
+    pub wasm: Vec<u8>,
+}
+
+/// A form a plugin sent, waiting for the answer.
+pub(crate) struct PendingForm {
+    pub plugin: String,
+    pub id: String,
+    /// "form", "modal" or "custom_form"
+    pub kind: String,
+    /// buttons (simple) or fields (custom)
+    pub entries: usize,
+}
+
+/// A scheduled task: (id, due tick, repeat period)
+pub(crate) struct Task {
+    pub id: u32,
+    pub due: u64,
+    pub period: Option<u64>,
+}
+
+pub(crate) struct LoadedPlugin {
+    pub name: String,
+    pub version: String,
+    pub enabled: bool,
+    /// commands it registered: (name, description)
+    pub commands: Vec<(String, String)>,
+    /// frequent events it asked for with `listen` (see events::OPT_IN)
+    pub listen: HashSet<String>,
+    pub tasks: Vec<Task>,
+    next_task: u32,
+    /// the WebAssembly instance; None while it is handling an event
+    rt: Option<host::Runtime>,
+    /// how much it costs: events handled and time spent, since it was loaded
+    pub events: u64,
+    pub busy: Duration,
+    pub slowest: Duration,
+}
+
+#[derive(Default)]
+pub(crate) struct Plugins {
+    pub list: Vec<LoadedPlugin>,
+    /// events waiting to be delivered: (plugin index, event)
+    pub queue: std::collections::VecDeque<(usize, Value)>,
+    /// how many events are being delivered, one inside the other
+    pub depth: usize,
+    /// a /reload compiling in the background
+    pub building: Option<std::sync::mpsc::Receiver<(Vec<PluginSource>, Vec<String>)>>,
+}
+
+impl Plugins {
+    pub fn index_of(&self, name: &str) -> Option<usize> {
+        self.list.iter().position(|p| p.name.eq_ignore_ascii_case(name))
+    }
+
+    /// The enabled plugin that registered this command.
+    pub fn command_owner(&self, command: &str) -> Option<usize> {
+        self.list.iter().position(|p| p.enabled && p.commands.iter().any(|(c, _)| c.eq_ignore_ascii_case(command)))
+    }
+}
+
+impl LoadedPlugin {
+    fn new(src: PluginSource) -> Result<LoadedPlugin, String> {
+        let rt = host::Runtime::new(&src.wasm)?;
+        Ok(LoadedPlugin {
+            name: src.name,
+            version: src.version,
+            enabled: false,
+            commands: Vec::new(),
+            listen: HashSet::new(),
+            tasks: Vec::new(),
+            next_task: 1,
+            rt: Some(rt),
+            events: 0,
+            busy: Duration::ZERO,
+            slowest: Duration::ZERO,
+        })
+    }
+
+    fn switch_off(&mut self) {
+        self.enabled = false;
+        self.commands.clear();
+        self.tasks.clear();
+        self.listen.clear();
+    }
+}
+
+/// plugin.yml: just `key: value` lines (name, version, description...).
+fn read_plugin_yml(path: &Path) -> HashMap<String, String> {
+    let text = std::fs::read_to_string(path).unwrap_or_default();
+    text.lines()
+        .filter_map(|l| {
+            let l = l.trim();
+            if l.starts_with('#') {
+                return None;
+            }
+            let (k, v) = l.split_once(':')?;
+            Some((k.trim().to_ascii_lowercase(), v.trim().trim_matches('"').trim_matches('\'').to_string()))
+        })
+        .collect()
+}
+
+/// The [package] name of a Cargo.toml.
+fn crate_name(manifest: &Path) -> Option<String> {
+    let text = std::fs::read_to_string(manifest).ok()?;
+    let mut in_package = false;
+    for line in text.lines() {
+        let l = line.trim();
+        if l.starts_with('[') {
+            in_package = l == "[package]";
+        } else if in_package {
+            if let Some(v) = l.strip_prefix("name").map(str::trim).and_then(|v| v.strip_prefix('=')) {
+                return Some(v.trim().trim_matches('"').to_string());
+            }
+        }
+    }
+    None
+}
+
+/// Finds (and compiles when needed) every plugin of `plugins/`. Returns them and the errors.
+pub(crate) fn build_all() -> (Vec<PluginSource>, Vec<String>) {
+    let dir = Path::new(DIR);
+    let mut out = Vec::new();
+    let mut errors = Vec::new();
+    if !dir.exists() {
+        let _ = std::fs::create_dir_all(dir);
+        return (out, errors);
+    }
+    let mut entries: Vec<PathBuf> = std::fs::read_dir(dir).map(|rd| rd.flatten().map(|e| e.path()).collect()).unwrap_or_default();
+    entries.sort();
+    for path in entries {
+        let file_name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+        if file_name.starts_with('.') {
+            continue; // .build and other hidden folders
+        }
+        if path.is_file() {
+            if path.extension().is_some_and(|e| e == "wasm") {
+                let name = path.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+                match std::fs::read(&path) {
+                    Ok(wasm) => out.push(PluginSource { name, version: "?".into(), wasm }),
+                    Err(e) => errors.push(format!("{file_name}: {e}")),
+                }
+            }
+            continue;
+        }
+        let yml = read_plugin_yml(&path.join("plugin.yml"));
+        let name = yml.get("name").cloned().unwrap_or_else(|| file_name.clone());
+        let version = yml.get("version").cloned().unwrap_or_else(|| "?".into());
+        let manifest = path.join("Cargo.toml");
+        let wasm = if manifest.is_file() {
+            match compile(&manifest) {
+                Ok(w) => w,
+                Err(e) => {
+                    errors.push(format!("{name}: {e}"));
+                    continue;
+                }
+            }
+        } else if path.join("plugin.wasm").is_file() {
+            match std::fs::read(path.join("plugin.wasm")) {
+                Ok(w) => w,
+                Err(e) => {
+                    errors.push(format!("{name}: {e}"));
+                    continue;
+                }
+            }
+        } else {
+            continue;
+        };
+        out.push(PluginSource { name, version, wasm });
+    }
+    (out, errors)
+}
+
+/// `cargo build` of one plugin; returns its .wasm.
+fn compile(manifest: &Path) -> Result<Vec<u8>, String> {
+    let krate = crate_name(manifest).ok_or("Cargo.toml without [package] name")?;
+    let target_dir = Path::new(DIR).join(".build");
+    println!("[Plugins] compiling {krate}...");
+    let output = std::process::Command::new("cargo")
+        .args(["build", "--release", "--target", "wasm32-unknown-unknown", "--manifest-path"])
+        .arg(manifest)
+        .env("CARGO_TARGET_DIR", &target_dir)
+        .output()
+        .map_err(|e| format!("cannot run cargo (is Rust installed?): {e}"))?;
+    if !output.status.success() {
+        let err = String::from_utf8_lossy(&output.stderr);
+        // the first error lines are the useful ones
+        let first: Vec<&str> = err.lines().filter(|l| !l.trim_start().starts_with("Compiling")).take(25).collect();
+        return Err(format!("compilation failed:\n{}", first.join("\n")));
+    }
+    let wasm = target_dir.join("wasm32-unknown-unknown").join("release").join(format!("{}.wasm", krate.replace('-', "_")));
+    std::fs::read(&wasm).map_err(|e| format!("{}: {e} (is crate-type = [\"cdylib\"] set?)", wasm.display()))
+}
+
+impl Server {
+    /// Loads compiled plugins and enables them.
+    pub(crate) fn load_plugins(&mut self, sources: Vec<PluginSource>, errors: Vec<String>) {
+        for e in errors {
+            eprintln!("[Plugins] {e}");
+        }
+        for src in sources {
+            if self.plugins.index_of(&src.name).is_some() {
+                eprintln!("[Plugins] two plugins named {}: the second was skipped", src.name);
+                continue;
+            }
+            let name = src.name.clone();
+            match LoadedPlugin::new(src) {
+                Ok(p) => {
+                    self.plugins.list.push(p);
+                    let idx = self.plugins.list.len() - 1;
+                    self.enable_plugin(idx);
+                }
+                Err(e) => eprintln!("[Plugins] {name}: {e}"),
+            }
+        }
+        self.broadcast_available_commands();
+    }
+
+    pub(crate) fn enable_plugin(&mut self, idx: usize) {
+        let Some(p) = self.plugins.list.get_mut(idx) else { return };
+        if p.enabled {
+            return;
+        }
+        p.enabled = true;
+        println!("[Plugins] {} v{} enabled", p.name, p.version);
+        self.plugin_event(idx, json!({"event": "enable"}));
+        // players already online count as joining
+        let names: Vec<String> = self.players.values().filter(|p| p.state == State::Spawned).map(|p| p.name.clone()).collect();
+        for n in names {
+            self.plugin_event(idx, json!({"event": "join", "player": n}));
+        }
+    }
+
+    /// Switches a plugin off: it gets on_disable, its menus close and its commands go away.
+    pub(crate) fn disable_plugin(&mut self, idx: usize) {
+        let Some(p) = self.plugins.list.get(idx) else { return };
+        if !p.enabled {
+            return;
+        }
+        let name = p.name.clone();
+        self.plugin_event(idx, json!({"event": "disable"}));
+        let with_menu: Vec<SessionId> = self
+            .players
+            .iter()
+            .filter(|(_, q)| q.menu.as_ref().is_some_and(|m| m.plugin == name))
+            .map(|(s, _)| *s)
+            .collect();
+        if let Some(p) = self.plugins.list.get_mut(idx) {
+            p.switch_off();
+        }
+        for sid in with_menu {
+            self.close_menu(sid, true, false);
+        }
+        for q in self.players.values_mut() {
+            q.forms.retain(|_, f| f.plugin != name);
+        }
+        println!("[Plugins] {name} disabled");
+    }
+
+    pub(super) fn disable_plugin_after_error(&mut self, idx: usize) {
+        let Some(p) = self.plugins.list.get_mut(idx) else { return };
+        p.switch_off();
+        let name = p.name.clone();
+        let with_menu: Vec<SessionId> = self
+            .players
+            .iter()
+            .filter(|(_, q)| q.menu.as_ref().is_some_and(|m| m.plugin == name))
+            .map(|(s, _)| *s)
+            .collect();
+        for sid in with_menu {
+            self.close_menu(sid, true, false);
+        }
+        self.broadcast_available_commands();
+    }
+
+    /// "item_use": the player uses the item in hand (air or block). False if a plugin cancelled it.
+    pub(crate) fn item_use_allowed(&mut self, sid: SessionId) -> bool {
+        let Some(p) = self.players.get(&sid) else { return true };
+        let held = p.inventory.held_item();
+        if held.is_empty() {
+            return true;
+        }
+        let item = self.gd.items_by_id.get(&held.id).map(|i| i.name.clone()).unwrap_or_default();
+        let name = p.name.clone();
+        self.plugins_allow(json!({"event": "item_use", "player": name, "item": item}))
+    }
+
+    /// "item_drop": the player throws item `id` on the ground. False if a plugin cancelled it.
+    pub(crate) fn item_drop_allowed(&mut self, sid: SessionId, id: i16) -> bool {
+        let Some(p) = self.players.get(&sid) else { return true };
+        let item = self.gd.items_by_id.get(&id).map(|i| i.name.clone()).unwrap_or_default();
+        let name = p.name.clone();
+        self.plugins_allow(json!({"event": "item_drop", "player": name, "item": item}))
+    }
+
+    pub(crate) fn player_by_name(&self, name: &str) -> Option<SessionId> {
+        self.players.iter().find(|(_, p)| p.state == State::Spawned && p.name.eq_ignore_ascii_case(name)).map(|(s, _)| *s)
+    }
+
+    pub(super) fn send_form(&mut self, sid: SessionId, plugin: &str, id: &str, form: &Value) {
+        let kind = form["type"].as_str().unwrap_or_default().to_string();
+        let entries = match kind.as_str() {
+            "form" => form["buttons"].as_array().map_or(0, |a| a.len()),
+            "custom_form" => form["content"].as_array().map_or(0, |a| a.len()),
+            "modal" => 2,
+            _ => return,
+        };
+        let json = form.to_string();
+        if json.len() > 256 * 1024 {
+            return;
+        }
+        let form_id = self.next_form_id;
+        self.next_form_id = self.next_form_id.wrapping_add(1).max(1);
+        let Some(p) = self.players.get_mut(&sid) else { return };
+        if p.forms.len() >= 16 {
+            return; // the client only shows one at a time anyway
+        }
+        p.forms.insert(form_id, PendingForm { plugin: plugin.to_string(), id: id.to_string(), kind, entries });
+        p.out.push(protocol::modal_form_request(form_id, &json));
+    }
+
+    /// The answer to a form: checked against what was sent, then given to the plugin.
+    pub(crate) fn on_form_response(&mut self, sid: SessionId, form_id: u32, data: Option<String>) {
+        let Some(p) = self.players.get_mut(&sid) else { return };
+        let Some(f) = p.forms.remove(&form_id) else { return };
+        let name = p.name.clone();
+        let answer: Value = data.as_deref().and_then(|d| serde_json::from_str(d.trim()).ok()).unwrap_or(Value::Null);
+        let valid = match (f.kind.as_str(), &answer) {
+            (_, Value::Null) => Value::Null,
+            ("form", Value::Number(n)) if n.as_u64().is_some_and(|i| (i as usize) < f.entries) => answer.clone(),
+            ("modal", Value::Bool(_)) => answer.clone(),
+            // some clients add values at the end: keep one per field
+            ("custom_form", Value::Array(a)) if a.len() >= f.entries => Value::Array(a[..f.entries].to_vec()),
+            _ => Value::Null,
+        };
+        if let Some(idx) = self.plugins.index_of(&f.plugin) {
+            self.plugin_event(idx, json!({"event": "form", "player": name, "form": f.id, "kind": f.kind, "response": valid}));
+        }
+    }
+
+    /// Adds an item to the player's inventory; the rest drops at their feet.
+    pub(crate) fn give_item(&mut self, sid: SessionId, item: ItemDesc) {
+        let Some(p) = self.players.get_mut(&sid) else { return };
+        let (changed, leftover) = p.inventory.add_item(item.clone(), &self.gd);
+        for s in &changed {
+            let idx = *s as usize;
+            p.out.push(protocol::inventory_slot(protocol::window::INVENTORY as u32, idx as u32, &p.inventory.main[idx]));
+        }
+        if changed.contains(&p.inventory.held_slot) {
+            self.broadcast_equipment(sid);
+        }
+        if leftover > 0 {
+            let mut rest = item;
+            rest.count = leftover;
+            self.drop_from_player(sid, rest);
+        }
+    }
+
+    /// `/plugins`, `/reload`, `/plugin enable|disable <name>`
+    pub(crate) fn plugin_admin_command(&mut self, sender: commands::Sender, name: &str, args: &[&str]) {
+        match name {
+            "plugins" => {
+                let list: Vec<String> = self
+                    .plugins
+                    .list
+                    .iter()
+                    .map(|p| format!("{}{} v{}", if p.enabled { "§a" } else { "§c" }, p.name, p.version))
+                    .collect();
+                let msg = if list.is_empty() {
+                    "§7Nenhum plugin carregado (pasta plugins/).".to_string()
+                } else {
+                    format!("§6Plugins ({}):§r {}", list.len(), list.join("§r, "))
+                };
+                self.reply(sender, &msg);
+            }
+            "reload" => {
+                if self.plugins.building.is_some() {
+                    return self.reply(sender, "§eJá está recarregando...");
+                }
+                self.reply(sender, "§eRecarregando plugins (compilando se precisar)...");
+                let (tx, rx) = std::sync::mpsc::channel();
+                std::thread::spawn(move || {
+                    let _ = tx.send(build_all());
+                });
+                self.plugins.building = Some(rx);
+            }
+            "plugin" => {
+                let usage = "§cUso: /plugin <enable|disable> <nome>";
+                let (Some(action), Some(pname)) = (args.first(), args.get(1)) else { return self.reply(sender, usage) };
+                let Some(idx) = self.plugins.index_of(pname) else {
+                    return self.reply(sender, &format!("§cPlugin não encontrado: {pname}"));
+                };
+                match action.to_ascii_lowercase().as_str() {
+                    "enable" | "ligar" => self.enable_plugin(idx),
+                    "disable" | "desligar" => self.disable_plugin(idx),
+                    _ => return self.reply(sender, usage),
+                }
+                self.broadcast_available_commands();
+                let state = if self.plugins.list[idx].enabled { "§aligado" } else { "§cdesligado" };
+                let pname = self.plugins.list[idx].name.clone();
+                self.reply(sender, &format!("§ePlugin {pname} {state}§e."));
+            }
+            _ => {}
+        }
+    }
+
+    /// A finished /reload: the old plugins go, the new ones come.
+    pub(crate) fn poll_plugin_reload(&mut self) {
+        let Some(rx) = &self.plugins.building else { return };
+        let Ok((sources, errors)) = rx.try_recv() else { return };
+        self.plugins.building = None;
+        for idx in 0..self.plugins.list.len() {
+            self.disable_plugin(idx);
+        }
+        self.plugins.list.clear();
+        let count = sources.len();
+        let failed = errors.len();
+        self.load_plugins(sources, errors);
+        let loaded = self.plugins.list.iter().filter(|p| p.enabled).count();
+        let msg = format!("§aPlugins recarregados: {loaded} de {count} ligados{}.", if failed > 0 {
+            format!(", §c{failed} com erro (veja o console)")
+        } else {
+            String::new()
+        });
+        println!("[Plugins] reloaded: {loaded}/{count} enabled, {failed} failed");
+        let ops: Vec<SessionId> = self.players.iter().filter(|(_, p)| p.op).map(|(s, _)| *s).collect();
+        for sid in ops {
+            self.reply(commands::Sender::Player(sid), &msg);
+        }
+    }
+
+    /// Delivers the tasks that are due.
+    pub(crate) fn tick_plugin_tasks(&mut self) {
+        let now = self.ticks;
+        for idx in 0..self.plugins.list.len() {
+            let p = &mut self.plugins.list[idx];
+            if !p.enabled {
+                continue;
+            }
+            let mut due = Vec::new();
+            p.tasks.retain_mut(|t| {
+                if t.due > now {
+                    return true;
+                }
+                due.push(t.id);
+                match t.period {
+                    Some(period) => {
+                        t.due = now + period;
+                        true
+                    }
+                    None => false,
+                }
+            });
+            for id in due {
+                self.plugin_event(idx, json!({"event": "task", "task": id}));
+            }
+        }
+    }
+
+    /// The plugins get their last event before the server stops.
+    pub(crate) fn disable_all_plugins(&mut self) {
+        for idx in 0..self.plugins.list.len() {
+            self.disable_plugin(idx);
+        }
+    }
+}

@@ -4,8 +4,16 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+# CERES_TEST_PART=2/4: only that part of the tests, on its own port and folder (see run_tests_parallel.sh)
+PART=${CERES_TEST_PART:-1/1}
+PART_N=${PART%/*}
+PARTS=${PART#*/}
 PORT=19140
 RUN=target/test-run
+if [ "$PARTS" -gt 1 ]; then
+    PORT=$((19140 + PART_N * 10))
+    RUN=target/test-run-$PART_N
+fi
 stop_server() {
     # kill only the test copy; on Windows `kill` does not reach the native process
     if command -v taskkill >/dev/null 2>&1; then taskkill //IM ceres-test.exe //F >/dev/null 2>&1 || true
@@ -106,57 +114,71 @@ if [ $# -gt 0 ]; then
     [ $status -eq 0 ] && echo "ALL TESTS PASSED" || echo "SOME TESTS FAILED"
     exit $status
 fi
-python -I tools/smoke_client.py || status=1
-python -I tools/blocks_test.py || status=1
-python -I tools/inventory_test.py || status=1
-python -I tools/commands_test.py || status=1
-python -I tools/containers_test.py || status=1
-python -I tools/enderchest_test.py || status=1
-python -I tools/crafting_test.py || status=1
-python -I tools/mining_test.py || status=1
-python -I tools/food_test.py || status=1
-python -I tools/effects_test.py || status=1
-python -I tools/furnace_test.py || status=1
-python -I tools/twopart_test.py || status=1
-python -I tools/doublechest_test.py || status=1
-python -I tools/falling_test.py || status=1
-python -I tools/liquids_test.py || status=1
-python -I tools/xp_test.py || status=1
-python -I tools/environment_test.py || status=1
-python -I tools/farming_test.py || status=1
-python -I tools/projectiles_test.py || status=1
-python -I tools/weapons_test.py || status=1
-python -I tools/sleep_test.py || status=1
-python -I tools/hopper_test.py || status=1
-python -I tools/potions_test.py || status=1
-python -I tools/noclip_test.py || status=1
-python -I tools/defense_test.py || status=1
-python -I tools/brewing_test.py || status=1
-python -I tools/music_test.py || status=1
-python -I tools/enchanting_test.py || status=1
-python -I tools/smithing_test.py || status=1
-python -I tools/beacon_test.py || status=1
-python -I tools/admin_test.py "$RUN" || status=1
-python -I tools/perms_test.py || status=1
-python -I tools/worldgen_test.py || status=1
-python -I tools/javagen_test.py || status=1
-python -I tools/trade_test.py || status=1
-python -I tools/piston_test.py || status=1
-python -I tools/cauldron_test.py || status=1
-python -I tools/redstone_test.py || status=1
-python -I tools/gameplay_test.py || status=1
-python -I tools/packs_test.py || status=1
-python -I tools/plugins_test.py || status=1
-python -I tools/plugin_api_test.py || status=1
-python -I tools/mobs_test.py || status=1
+# these leave things behind that are checked after a restart; the slow one (mobs) goes to the last part
+RESTART_TESTS=()
+if [ "$PART_N" -eq 1 ]; then RESTART_TESTS+=(blocks_test.py containers_test.py); fi
+if [ "$PART_N" -eq "$PARTS" ]; then RESTART_TESTS+=(mobs_test.py); fi
+TESTS=(
+    "smoke_client.py"
+    "inventory_test.py"
+    "commands_test.py"
+    "enderchest_test.py"
+    "crafting_test.py"
+    "mining_test.py"
+    "food_test.py"
+    "effects_test.py"
+    "furnace_test.py"
+    "twopart_test.py"
+    "doublechest_test.py"
+    "falling_test.py"
+    "liquids_test.py"
+    "xp_test.py"
+    "environment_test.py"
+    "farming_test.py"
+    "projectiles_test.py"
+    "weapons_test.py"
+    "sleep_test.py"
+    "hopper_test.py"
+    "potions_test.py"
+    "noclip_test.py"
+    "defense_test.py"
+    "brewing_test.py"
+    "music_test.py"
+    "enchanting_test.py"
+    "smithing_test.py"
+    "beacon_test.py"
+    "admin_test.py $RUN"
+    "perms_test.py"
+    "worldgen_test.py"
+    "javagen_test.py"
+    "trade_test.py"
+    "piston_test.py"
+    "cauldron_test.py"
+    "redstone_test.py"
+    "gameplay_test.py"
+    "packs_test.py"
+    "plugins_test.py"
+    "plugin_api_test.py"
+)
+i=0
+# with several parts, the last one only has the mobs
+SHARE=$((PARTS > 1 ? PARTS - 1 : 1))
+for t in "${TESTS[@]}"; do
+    if [ $((i % SHARE + 1)) -eq "$PART_N" ]; then echo "== $t"; python -I tools/$t || { status=1; echo "FAILED: $t"; }; fi
+    i=$((i + 1))
+done
+if [ ${#RESTART_TESTS[@]} -gt 0 ]; then
+for t in "${RESTART_TESTS[@]}"; do echo "== $t"; python -I "tools/$t" || { status=1; echo "FAILED: $t"; }; done
 
 stop_server
 (cd "$RUN" && exec "$EXE" > server2.out 2>&1) &
 SERVER=$!
 for _ in $(seq 1 100); do grep -q "Done" "$RUN/server2.out" 2>/dev/null && break; sleep 0.1; done
+# mobs first: left alone, the warden and the dragon of that test kill the pig it looks for
+if [ "$PART_N" -eq "$PARTS" ]; then python -I tools/mobs_test.py check || status=1; fi
+if [ "$PART_N" -eq 1 ]; then
 python -I tools/blocks_test.py check || status=1
 python -I tools/containers_test.py check || status=1
-python -I tools/mobs_test.py check || status=1
 
 # third run: Xbox Live verification on, fake logins must be refused
 stop_server
@@ -168,6 +190,8 @@ for _ in $(seq 1 100); do grep -q "Done" "$RUN/server3.out" 2>/dev/null && break
 for _ in $(seq 1 150); do grep -q "Xbox Live keys loaded" "$RUN/server3.out" 2>/dev/null && break; sleep 0.1; done
 python -I tools/auth_test.py || status=1
 python -I tools/nethernet_identity_test.py "$RUN/server3.out" || status=1
+fi
+fi
 
 if grep -E "bad packet|panicked" "$RUN"/server*.out; then status=1; fi
 [ $status -eq 0 ] && echo "ALL TESTS PASSED" || echo "SOME TESTS FAILED"

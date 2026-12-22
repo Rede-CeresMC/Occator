@@ -512,7 +512,7 @@ impl Server {
         match target {
             mobs::Ent::Mob(eid) => self.attack_mob(sid, eid, dmg),
             mobs::Ent::Player(o) => {
-                if !self.cfg.pvp || o == sid {
+                if !self.rules_of(sid).pvp || o == sid {
                     return false;
                 }
                 let (Some(att), Some(vic)) = (self.players.get(&sid), self.players.get(&o)) else { return false };
@@ -526,7 +526,7 @@ impl Server {
                 if self.shield_blocks(o, attacker_pos, dmg, false) {
                     return false;
                 }
-                self.damage_player(o, dmg, &format!("§c{victim} foi atravessado por {attacker}"), false, Some(kb))
+                self.damage_player(o, dmg, &format!("§c{victim} foi atravessado por {attacker}"), false, Some(kb), combat::Source::by("attack", sid))
             }
         }
     }

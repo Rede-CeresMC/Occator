@@ -212,3 +212,61 @@ pub fn open_sign(pos: [i32; 3], front: bool) -> Vec<u8> {
         w.bool(front);
     })
 }
+
+/// PlaySound (0x56): `position` is where it comes from; bypassing the listener range check.
+pub fn play_sound(name: &str, pos: [f32; 3], volume: f32, pitch: f32) -> Vec<u8> {
+    packet(0x56, |w| {
+        w.string(name);
+        for v in pos {
+            w.varint((v * 8.0) as i32);
+        }
+        w.f32_le(volume);
+        w.f32_le(pitch);
+        w.varint(0); // loop count
+        w.bool(false); // checked against the distance the sound allows
+        w.bool(false); // no server sound handle
+        w.bool(false); // no playback position
+    })
+}
+
+/// StopSound (0x57); an empty name stops every sound.
+pub fn stop_sound(name: &str) -> Vec<u8> {
+    packet(0x57, |w| {
+        w.string(name);
+        w.bool(name.is_empty());
+        w.bool(false);
+    })
+}
+
+/// SpawnParticleEffect (0x76): a particle by name ("minecraft:villager_happy", or one from a pack),
+/// optionally stuck to an entity and with MoLang variables (JSON).
+pub fn spawn_particle(name: &str, pos: [f32; 3], entity: Option<i64>, molang: Option<&str>) -> Vec<u8> {
+    packet(0x76, |w| {
+        w.u8(0); // overworld
+        w.varlong(entity.unwrap_or(-1));
+        for v in pos {
+            w.f32_le(v);
+        }
+        w.string(name);
+        w.bool(molang.is_some());
+        if let Some(m) = molang {
+            w.string(m);
+        }
+    })
+}
+
+/// AnimateEntity (0x9e): plays an animation of the resource pack on some entities.
+pub fn animate_entity(animation: &str, next: &str, controller: &str, blend_out: f32, entities: &[i64]) -> Vec<u8> {
+    packet(0x9e, |w| {
+        w.string(animation);
+        w.string(next);
+        w.string("query.any_animation_finished");
+        w.i32_le(0);
+        w.string(controller);
+        w.f32_le(blend_out);
+        w.uvarint(entities.len() as u32);
+        for e in entities {
+            w.uvarlong(*e as u64);
+        }
+    })
+}

@@ -77,7 +77,10 @@ pub struct World {
     level_dat_version: i32,
     level_dat: Tag,
     level_dat_dirty: bool,
-    db: DB,
+    /// None once the world was unloaded (its place in the list stays, empty, to be used again)
+    db: Option<DB>,
+    /// false: changes stay in memory and `reset` throws them away (match maps)
+    pub autosave: bool,
     columns: HashMap<(i32, i32), Column>,
     /// compressed LevelChunk batch per chunk
     cache: HashMap<(i32, i32), Rc<Vec<u8>>>,
@@ -129,7 +132,8 @@ impl World {
             level_dat_version,
             level_dat: ld,
             level_dat_dirty: false,
-            db,
+            db: Some(db),
+            autosave: true,
             columns: HashMap::new(),
             cache: HashMap::new(),
             cache_2193: HashMap::new(),
@@ -201,6 +205,9 @@ impl World {
     }
 
     pub fn save_level_dat(&mut self) -> Res<()> {
+        if self.db.is_none() || !self.autosave {
+            return Ok(());
+        }
         self.level_dat.set("SpawnX", Tag::Int(self.spawn[0]));
         self.level_dat.set("SpawnY", Tag::Int(self.spawn[1]));
         self.level_dat.set("SpawnZ", Tag::Int(self.spawn[2]));
@@ -259,7 +266,7 @@ impl World {
     /// The column at chunk x/z, loading it (or making it from the flat template) if needed.
     fn column(&mut self, x: i32, z: i32, gd: &GameData) -> &mut Column {
         if !self.columns.contains_key(&(x, z)) {
-            let col = match Column::load(&mut self.db, x, z, gd) {
+            let col = match self.load_column(x, z, gd) {
                 Ok(Some(c)) => c,
                 Ok(None) => self.missing_column(x, z, gd),
                 Err(e) => {
@@ -270,6 +277,42 @@ impl World {
             self.columns.insert((x, z), col);
         }
         self.columns.get_mut(&(x, z)).unwrap()
+    }
+
+    fn load_column(&mut self, x: i32, z: i32, gd: &GameData) -> Res<Option<Column>> {
+        match self.db.as_mut() {
+            Some(db) => Column::load(db, x, z, gd),
+            None => Ok(None),
+        }
+    }
+
+    pub fn is_open(&self) -> bool {
+        self.db.is_some()
+    }
+
+    /// Forgets every change since the last save: the world is again what is on disk.
+    pub fn reset(&mut self) {
+        self.columns.clear();
+        self.cache.clear();
+        self.cache_2193.clear();
+        self.fluid_ticks.clear();
+    }
+
+    /// Closes the files (saving first when `autosave` is on). What is left is an empty void world
+    /// with no name.
+    pub fn close(&mut self, gd: &GameData) -> Res<()> {
+        let saved = self.save(gd).and_then(|_| self.save_level_dat());
+        self.reset();
+        self.java = None;
+        self.db = None;
+        self.generator = Generator::None;
+        self.flat_template = None;
+        self.void_world = true;
+        self.flat = false;
+        self.do_daylight_cycle = false;
+        self.weather = Weather::Clear;
+        self.folder.clear();
+        saved
     }
 
     fn missing_column(&mut self, x: i32, z: i32, gd: &GameData) -> Column {
@@ -287,7 +330,7 @@ impl World {
         if self.flat && !self.void_world {
             if self.flat_template.is_none() {
                 let (sx, sz) = (self.spawn[0] >> 4, self.spawn[2] >> 4);
-                if let Ok(Some(mut c)) = Column::load(&mut self.db, sx, sz, gd) {
+                if let Ok(Some(mut c)) = self.load_column(sx, sz, gd) {
                     c.block_entities.clear();
                     c.entities_raw = None;
                     self.flat_template = Some(c);
@@ -328,7 +371,8 @@ impl World {
         if self.java.as_ref().is_some_and(|j| j.is_pending(x, z)) {
             return false;
         }
-        if self.db.get(&chunk_key(x, z, TAG_VERSION, None)).is_some() || self.db.get(&chunk_key(x, z, TAG_VERSION_OLD, None)).is_some() {
+        let on_disk = |db: &mut DB, tag| db.get(&chunk_key(x, z, tag, None)).is_some();
+        if self.db.as_mut().is_some_and(|db| on_disk(db, TAG_VERSION) || on_disk(db, TAG_VERSION_OLD)) {
             return true;
         }
         match self.java_gen(gd) {
@@ -463,7 +507,14 @@ impl World {
     }
 
     /// Writes every changed chunk and dirty level.dat to disk. Returns how many chunks were written.
+    /// Worlds with `autosave` off are left alone (see `save_now`).
     pub fn save(&mut self, gd: &GameData) -> Res<usize> {
+        if self.autosave { self.save_now(gd) } else { Ok(0) }
+    }
+
+    /// Like `save`, even when `autosave` is off.
+    pub fn save_now(&mut self, gd: &GameData) -> Res<usize> {
+        let Some(db) = self.db.as_mut() else { return Ok(0) };
         let mut batch = WriteBatch::default();
         let mut n = 0;
         for ((x, z), col) in self.columns.iter_mut() {
@@ -473,8 +524,8 @@ impl World {
             }
         }
         if n > 0 {
-            self.db.write(batch, false).map_err(|e| format!("leveldb write: {e}"))?;
-            self.db.flush().map_err(|e| format!("leveldb flush: {e}"))?;
+            db.write(batch, false).map_err(|e| format!("leveldb write: {e}"))?;
+            db.flush().map_err(|e| format!("leveldb flush: {e}"))?;
         }
         if self.level_dat_dirty {
             let _ = self.save_level_dat();

@@ -250,6 +250,9 @@ impl Server {
             self.liquid_queue.remove(key);
         }
         for (world, pos) in due {
+            if !self.rules(world).liquids {
+                continue;
+            }
             self.flow(world, pos);
         }
     }

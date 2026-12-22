@@ -122,7 +122,7 @@ impl Server {
             .players
             .iter()
             // with PvP off a rocket only hurts the player who launched it
-            .filter(|(s, q)| q.world == world && q.state == State::Spawned && !q.dead && (self.cfg.pvp || **s == f.owner))
+            .filter(|(s, q)| q.world == world && q.state == State::Spawned && !q.dead && (self.rules(world).pvp || **s == f.owner))
             .map(|(s, q)| (*s, ((q.pos[0] - f.pos[0]).powi(2) + (q.pos[1] - 0.8 - f.pos[1]).powi(2) + (q.pos[2] - f.pos[2]).powi(2)).sqrt()))
             .filter(|(_, d)| *d <= 5.0)
             .collect();
@@ -130,7 +130,7 @@ impl Server {
             let dmg = force * (5.0 - dist).max(0.0) / 5.0;
             if dmg > 0.0 {
                 let name = self.players.get(&sid).map(|p| p.name.clone()).unwrap_or_default();
-                self.damage_player(sid, dmg, &format!("§c{name} explodiu com fogos de artifício"), false, None);
+                self.damage_player(sid, dmg, &format!("§c{name} explodiu com fogos de artifício"), false, None, combat::Source { attacker: Some(f.owner), ..combat::Source::of("firework") });
             }
         }
     }

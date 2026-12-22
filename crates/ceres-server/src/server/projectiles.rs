@@ -38,6 +38,18 @@ impl Kind {
             Kind::XpBottle => "minecraft:xp_bottle",
         }
     }
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Kind::Snowball => "snowball",
+            Kind::Egg => "egg",
+            Kind::EnderPearl => "ender_pearl",
+            Kind::Arrow => "arrow",
+            Kind::SplashPotion => "splash_potion",
+            Kind::LingeringPotion => "lingering_potion",
+            Kind::Trident => "trident",
+            Kind::XpBottle => "xp_bottle",
+        }
+    }
     fn gravity(self) -> f32 {
         match self {
             Kind::Arrow | Kind::SplashPotion | Kind::LingeringPotion | Kind::Trident => 0.05,
@@ -412,13 +424,21 @@ impl Server {
         let speed = (pr.motion[0].powi(2) + pr.motion[1].powi(2) + pr.motion[2].powi(2)).sqrt();
         let horizontal = (pr.motion[0].powi(2) + pr.motion[2].powi(2)).sqrt().max(0.01);
         let owner_name = self.players.get(&pr.owner).map(|p| p.name.clone()).unwrap_or_default();
+        let ev = serde_json::json!({
+            "event": "projectile_hit", "player": owner_name, "projectile": pr.kind.name(),
+            "world": self.worlds.worlds[pr.world].folder, "x": at[0], "y": at[1], "z": at[2],
+            "target": target.and_then(|t| self.players.get(&t)).map(|t| t.name.clone()),
+        });
+        if !self.plugins_allow(ev) {
+            return;
+        }
         match pr.kind {
             Kind::EnderPearl => {
                 // the thrower lands where the pearl did, and the landing hurts
                 if self.players.get(&pr.owner).is_some_and(|p| p.world == pr.world && !p.dead) {
                     self.teleport(pr.owner, [at[0], at[1].floor() + 0.1, at[2]]);
                     let name = owner_name.clone();
-                    self.damage_player(pr.owner, 5.0, &format!("§c{name} caiu"), true, None);
+                    self.damage_player(pr.owner, 5.0, &format!("§c{name} caiu"), true, None, combat::Source::of("fall"));
                 }
             }
             Kind::Arrow => {
@@ -434,7 +454,7 @@ impl Server {
                     let push = 0.4 + 0.5 * pr.punch as f32;
                     let kb = [pr.motion[0] / horizontal * push, 0.3, pr.motion[2] / horizontal * push];
                     let victim_name = self.players.get(&victim).map(|p| p.name.clone()).unwrap_or_default();
-                    self.damage_player(victim, dmg, &format!("§c{victim_name} foi flechado por {owner_name}"), false, Some(kb));
+                    self.damage_player(victim, dmg, &format!("§c{victim_name} foi flechado por {owner_name}"), false, Some(kb), combat::Source::shot("arrow", pr.owner));
                 } else if pr.pickup {
                     // the arrow lands as an item that can be picked up again
                     if let Some(info) = self.gd.items_by_name.get("minecraft:arrow") {
@@ -466,7 +486,7 @@ impl Server {
                     // no damage to players, only a push (and the hurt flash)
                     let kb = [pr.motion[0] / horizontal * 0.4, 0.3, pr.motion[2] / horizontal * 0.4];
                     let victim_name = self.players.get(&victim).map(|p| p.name.clone()).unwrap_or_default();
-                    self.damage_player(victim, 0.0, &victim_name, false, Some(kb));
+                    self.damage_player(victim, 0.0, &victim_name, false, Some(kb), combat::Source::shot(pr.kind.name(), pr.owner));
                 }
             }
         }
@@ -546,7 +566,7 @@ impl Server {
                     let dmg = 8.0 + if wet { 2.5 * impaling } else { 0.0 };
                     let origin = [pos[0] - motion[0], pos[1], pos[2] - motion[2]];
                     if !self.shield_blocks(victim, origin, dmg, false) {
-                        self.damage_player(victim, dmg, &format!("§c{name} foi empalado por {owner_name}"), false, Some(kb));
+                        self.damage_player(victim, dmg, &format!("§c{name} foi empalado por {owner_name}"), false, Some(kb), combat::Source::shot("trident", owner));
                     }
                 }
             }
@@ -633,7 +653,7 @@ impl Server {
                 let name = self.players.get(&victim).map(|p| p.name.clone()).unwrap_or_default();
                 let owner_name = self.players.get(&owner).map(|p| p.name.clone()).unwrap_or_default();
                 let kb = [motion[0] / h * 0.4, 0.3, motion[2] / h * 0.4];
-                self.damage_player(victim, dmg, &format!("§c{name} foi flechado por {owner_name}"), false, Some(kb));
+                self.damage_player(victim, dmg, &format!("§c{name} foi flechado por {owner_name}"), false, Some(kb), combat::Source::shot("arrow", owner));
             }
             mobs::Ent::Mob(eid) => {
                 let from = [pos[0] - motion[0] * 5.0, pos[1], pos[2] - motion[2] * 5.0];
