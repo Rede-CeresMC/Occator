@@ -164,9 +164,11 @@ class Client:
                 continue
             if d[0] == 0x06:
                 break
-        mtu = struct.unpack(">H", d[26:28])[0]
+        # a server that wants proof of our address gives a cookie, to be sent back
+        cookie = d[26:30] + b"\x00" if d[25] else b""
+        mtu = struct.unpack(">H", d[-2:])[0]
         port = self.addr[1]
-        second = (b"\x07" + MAGIC + b"\x04" + bytes([128, 255, 255, 254]) + struct.pack(">H", port)
+        second = (b"\x07" + MAGIC + cookie + b"\x04" + bytes([128, 255, 255, 254]) + struct.pack(">H", port)
                   + struct.pack(">H", mtu) + struct.pack(">Q", random.getrandbits(63)))
         for attempt in range(4):
             self.s.sendto(second, self.addr)

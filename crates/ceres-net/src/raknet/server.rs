@@ -12,6 +12,9 @@ pub struct RakNetServer {
     pub(crate) pong: Vec<u8>,
     pub(crate) buf: Vec<u8>,
     pub(crate) start: Instant,
+    /// sessions that did not finish the handshake
+    pub(crate) half_open: usize,
+    secret: std::hash::RandomState,
 }
 
 const SOCKET_BUFFER: usize = 8 << 20;
@@ -35,10 +38,23 @@ impl RakNetServer {
             pong: Vec::new(),
             buf: vec![0u8; 2048],
             start: Instant::now(),
+            half_open: 0,
+            secret: std::hash::RandomState::new(),
         })
     }
 
-    pub(crate) fn handle_offline(&mut self, data: &[u8], from: SocketAddr) -> Result<(), String> {
+    /// Only who receives at `from` knows it: a forged address cannot answer with it.
+    pub(crate) fn cookie(&self, from: SocketAddr) -> u32 {
+        std::hash::BuildHasher::hash_one(&self.secret, from) as u32
+    }
+
+    /// Whether a handshake from this address must bring its cookie: it would end someone's connection,
+    /// or there is a flood of them.
+    fn needs_cookie(&self, from: &SocketAddr) -> bool {
+        self.half_open >= HALF_OPEN_CALM || self.sessions.get(from).is_some_and(|s| s.connected)
+    }
+
+    pub(crate) fn handle_offline(&mut self, data: &[u8], from: SocketAddr, out: &mut Vec<NetEvent>) -> Result<(), String> {
         let mut r = R::new(data);
         let id = r.u8()?;
         match id {
@@ -78,7 +94,12 @@ impl RakNetServer {
                 w.u8(ID_OPEN_CONNECTION_REPLY_1);
                 w.bytes(&MAGIC);
                 w.u64_be(self.guid);
-                w.u8(0);
+                if self.needs_cookie(&from) {
+                    w.u8(1);
+                    w.u32_be(self.cookie(from));
+                } else {
+                    w.u8(0);
+                }
                 w.u16_be(mtu as u16);
                 let _ = self.sock.send_to(&w.0, from);
             }
@@ -86,12 +107,26 @@ impl RakNetServer {
                 if r.take(16)? != MAGIC {
                     return Err("bad magic".into());
                 }
+                // cookie (4) and "client supports security" (1) before the address, when we gave one
+                let cookie = if matches!(data.len(), 39 | 61) {
+                    let c = r.u32_be()?;
+                    r.u8()?;
+                    Some(c)
+                } else {
+                    None
+                };
                 skip_address(&mut r)?;
                 let mtu = r.u16_be()? as usize;
                 if crate::debug_enabled() {
                     println!("[RakNet] OpenConnectionRequest2 from {from} (mtu {mtu})");
                 }
                 if mtu < MIN_MTU {
+                    return Ok(());
+                }
+                if self.half_open >= HALF_OPEN_MAX || (self.needs_cookie(&from) && cookie != Some(self.cookie(from))) {
+                    return Ok(()); // a player who tries again gets one
+                }
+                if self.sessions.get(&from).is_some_and(|s| s.connected && s.since.elapsed() < RECONNECT_AFTER) {
                     return Ok(());
                 }
                 let mtu = mtu.min(MAX_MTU);
@@ -105,7 +140,12 @@ impl RakNetServer {
                 let _ = self.sock.send_to(&w.0, from);
                 if let Some(old) = self.sessions.remove(&from) {
                     self.by_id.remove(&old.id);
+                    if old.connected {
+                        // the same game came back before the old connection timed out
+                        out.push(NetEvent::Disconnected(old.id, "connected again".into()));
+                    }
                 }
+                self.half_open += 1;
                 let id = self.next_id;
                 self.next_id += 1;
                 self.sessions.insert(from, Session::new(id, from, mtu));
@@ -216,7 +256,7 @@ impl Transport for RakNetServer {
                     continue;
                 }
             }
-            if let Err(e) = self.handle_offline(&data, from) {
+            if let Err(e) = self.handle_offline(&data, from, out) {
                 eprintln!("[RakNet] bad offline message from {from}: {e}");
             }
         }
@@ -235,18 +275,19 @@ impl Transport for RakNetServer {
         let now = Instant::now();
         let mut dead = Vec::new();
         for (addr, s) in self.sessions.iter_mut() {
-            if now.duration_since(s.last_recv) > SESSION_TIMEOUT {
-                dead.push(*addr);
+            if let Some(why) = s.over(now) {
+                dead.push((*addr, why));
                 continue;
             }
             s.flush(&self.sock);
         }
-        for addr in dead {
+        for (addr, why) in dead {
             if let Some(s) = self.sessions.remove(&addr) {
                 self.by_id.remove(&s.id);
-                out.push(NetEvent::Disconnected(s.id, "timeout".into()));
+                out.push(NetEvent::Disconnected(s.id, why.into()));
             }
         }
+        self.half_open = self.sessions.values().filter(|s| !s.connected).count();
     }
 
     fn close(&mut self, id: SessionId) {

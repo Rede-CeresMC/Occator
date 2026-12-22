@@ -18,6 +18,7 @@ pub(crate) struct Session {
     pub(crate) addr: SocketAddr,
     pub(crate) mtu: usize,
     pub(crate) connected: bool,
+    pub(crate) since: Instant,
     pub(crate) last_recv: Instant,
     // receive side
     pub(crate) ack_queue: Vec<u32>,
@@ -45,6 +46,7 @@ impl Session {
             addr,
             mtu,
             connected: false,
+            since: Instant::now(),
             last_recv: Instant::now(),
             ack_queue: Vec::new(),
             nack_queue: Vec::new(),
@@ -60,6 +62,19 @@ impl Session {
             split_id: 0,
             out_frames: VecDeque::new(),
             in_flight: HashMap::new(),
+        }
+    }
+
+    /// Why this session must end now, if it must.
+    pub(crate) fn over(&self, now: Instant) -> Option<&'static str> {
+        if now.duration_since(self.last_recv) > SESSION_TIMEOUT {
+            Some("timeout")
+        } else if !self.connected && now.duration_since(self.since) > HALF_OPEN_TIMEOUT {
+            Some("unfinished handshake")
+        } else if self.in_flight.len() + self.out_frames.len() > MAX_UNCONFIRMED {
+            Some("not confirming what it gets")
+        } else {
+            None
         }
     }
 

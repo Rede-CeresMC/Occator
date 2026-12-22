@@ -40,6 +40,16 @@ if a:
     check('"count":7' in text.replace(" ", ""), f"with what they had ({text[-60:]!r})")
     text = command(a, "/list")
     check(text.count("BotApi") == 1, "and only once in the list")
+    # the game restarts and gets the same port: the old connection must not stay as a ghost
+    port = a.s.getsockname()[1]; a.s.close(); time.sleep(0.2)
+    a = Client("BotApi"); a.s.bind(("0.0.0.0", port)); t = time.time(); a.join(); a.pump(0.4)
+    text = command(a, "/list")
+    check(text.count("BotApi") == 1, f"back on the same port ({time.time() - t:.1f} s), once in the list")
+    # someone pretending to be that address (here: without the cookie) changes nothing
+    a.pump(3.2)
+    a.s.sendto(b"\x07" + bytes.fromhex("00ffff00fefefefefdfdfdfd12345678") + b"\x04\x80\xff\xff\xfe\x00\x09" + struct.pack(">HQ", 1400, 1 << 63), a.addr)
+    a.pump(0.3)
+    check("BotApi" in command(a, "/list"), "a handshake without the cookie does not end a connection")
     command(a, "/clear"); a.close(); a.pump(0.2)
 print("PASS" if ok else "FAILED")
 sys.exit(0 if ok else 1)

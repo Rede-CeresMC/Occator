@@ -59,8 +59,9 @@ Meta: fazer um servidor inteiro (BedWars, FFA, duels, rankup...) só com plugins
 - [x] pacotes estragados não derrubam o servidor (277 mil em quatro rodadas, nenhuma queda): `tools/run_fuzz.sh [segundos] [semente]`
 - [x] 7 partidas de BedWars cheias ao mesmo tempo (56 bots), 3 rodadas: 9% de um núcleo, 137 MB sem crescer: `tools/run_bedwars.sh many [rodadas]`
 - [x] lixo mandado para a porta não enche mais o log (até 40 linhas por segundo da rede)
+- [x] reconectar pela mesma porta não deixa jogador fantasma; endereço falsificado não derruba ninguém (cookie do RakNet, pedido só quando preciso); limite de conexões pela metade e de quem não confirma o que recebe
 
-## Situação em 22/12, 18h55
+## Situação em 22/12, 19h15
 - Feito: base síncrona dos plugins (pedido respondido na hora, eventos que o plugin altera), regras por mundo,
   causa e autor de cada dano, explosão configurável com evento, mundos que descarregam/copiam/resetam.
 - `ceres-plugin` tem os tipos: `Item`, `Player`, `World`, `Storage`, eventos alteráveis (dano, morte, renascer, explosão...).

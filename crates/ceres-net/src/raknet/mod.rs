@@ -24,6 +24,16 @@ const MAX_MTU: usize = 1492;
 const MIN_MTU: usize = 400;
 const UDP_OVERHEAD: usize = 28;
 const SESSION_TIMEOUT: Duration = Duration::from_secs(15);
+/// to finish the handshake
+const HALF_OPEN_TIMEOUT: Duration = Duration::from_secs(10);
+/// with this many handshakes unfinished, new ones must prove their address (a cookie)
+const HALF_OPEN_CALM: usize = 256;
+/// and with this many, new ones wait
+const HALF_OPEN_MAX: usize = 4096;
+/// a second handshake from the address of a player just connected is a late repetition
+const RECONNECT_AFTER: Duration = Duration::from_secs(3);
+/// datagrams kept for a peer that never confirms them (some 50 MB)
+const MAX_UNCONFIRMED: usize = 40_000;
 const RESEND_AFTER: Duration = Duration::from_millis(500);
 // limits from go-raknet / tokio-raknet (cinnabar-mc/axolotl-stack), which real clients stay within
 const MAX_SPLIT_PARTS: u32 = 512;
@@ -132,5 +142,49 @@ mod tests {
         let bad = [0x84, 0, 0, 0, 0x00, 0x00, 0x80];
         assert!(s.handle_datagram(&bad, &mut Vec::new()).is_err());
         assert!(s.ack_queue.is_empty());
+    }
+
+    #[test]
+    fn a_forged_handshake_does_not_end_a_connection() {
+        let mut srv = RakNetServer::bind("127.0.0.1:0".parse().unwrap(), 1).unwrap();
+        let from: SocketAddr = "127.0.0.1:9".parse().unwrap();
+        let request = |cookie: Option<u32>| {
+            let mut w = W::new();
+            w.u8(ID_OPEN_CONNECTION_REQUEST_2);
+            w.bytes(&MAGIC);
+            if let Some(c) = cookie {
+                w.u32_be(c);
+                w.u8(0);
+            }
+            w.bytes(&[4, 128, 255, 255, 254, 0, 9]);
+            w.u16_be(1400);
+            w.u64_be(7);
+            w.0
+        };
+        let mut out = Vec::new();
+        srv.handle_offline(&request(None), from, &mut out).unwrap();
+        assert_eq!(srv.sessions[&from].id, 1);
+        let s = srv.sessions.get_mut(&from).unwrap();
+        s.connected = true;
+        s.since -= RECONNECT_AFTER;
+        srv.handle_offline(&request(None), from, &mut out).unwrap();
+        srv.handle_offline(&request(Some(srv.cookie(from) ^ 1)), from, &mut out).unwrap();
+        assert!(srv.sessions[&from].id == 1 && out.is_empty());
+        // the owner of the address: the game hears that the old connection ended
+        srv.handle_offline(&request(Some(srv.cookie(from))), from, &mut out).unwrap();
+        assert!(srv.sessions[&from].id == 2 && matches!(out[..], [NetEvent::Disconnected(1, _)]));
+    }
+
+    #[test]
+    fn a_flood_of_handshakes_stops_at_the_cookie() {
+        let mut srv = RakNetServer::bind("127.0.0.1:0".parse().unwrap(), 1).unwrap();
+        let mut w = W::new();
+        w.u8(ID_OPEN_CONNECTION_REQUEST_2);
+        w.bytes(&MAGIC);
+        w.bytes(&[4, 128, 255, 255, 254, 0, 9, 5, 120, 0, 0, 0, 0, 0, 0, 0, 7]);
+        for port in 1..5000u16 {
+            srv.handle_offline(&w.0, SocketAddr::new("127.0.0.1".parse().unwrap(), port), &mut Vec::new()).unwrap();
+        }
+        assert_eq!(srv.sessions.len(), HALF_OPEN_CALM);
     }
 }
