@@ -50,7 +50,7 @@ let vidro = Item::new("black_stained_glass_pane").name(" "); // nome em branco: 
 <table>
   <tr><th>Método</th><th>Significado</th></tr>
   <tr><td><code>Menu::new(id, título, MenuSize::Chest)</code></td><td><code>id</code> é como você reconhece o menu nos cliques. O título é cortado em 64 caracteres.</td></tr>
-  <tr><td><code>.set(slot, item)</code></td><td>coloca um item num slot (0–26), substituindo o que havia. Slots fora do menu são ignorados.</td></tr>
+  <tr><td><code>.set(slot, item)</code></td><td>coloca um item num slot (0–26 ou 0–53), substituindo o que havia. Slots fora do menu são ignorados.</td></tr>
   <tr><td><code>.fill(item)</code></td><td>preenche todos os slots ainda vazios que não são livres. Chame por último.</td></tr>
   <tr><td><code>.free(slots)</code></td><td>deixa esses slots para o jogador pôr e tirar itens (veja <a href="#free">abaixo</a>)</td></tr>
 </table>
@@ -80,8 +80,8 @@ let vidro = Item::new("black_stained_glass_pane").name(" "); // nome em branco: 
   <li><strong>Um menu por jogador.</strong> Abrir outro substitui o atual.</li>
 </ul>
 
-<h2 id="size">Por que só 27 slots</h2>
-<p><code>MenuSize::Chest</code> (27 slots, 3 linhas) é o único tamanho por enquanto: o menu é o inventário de uma entidade, e o cliente Bedrock mostra 27 slots para todos os tipos de entidade testados. Para mais itens, use páginas.</p>
+<h2 id="size">Tamanhos</h2>
+<p><code>MenuSize::Chest</code> tem 27 slots e nenhum baú em lugar nenhum: é o inventário de uma entidade invisível, que acompanha o jogador. <code>MenuSize::DoubleChest</code> tem 54. O cliente só mostra 54 slots com um baú duplo de verdade, então só aquele jogador recebe um, escondido embaixo do chão (ou atrás dele, se o chão for fino), que some ao fechar. Esse menu fecha se o jogador for teleportado para longe.</p>
 
 <h2 id="pages">Páginas</h2>
 <p>Mantenha a janela aberta e troque os slots com <code>set_menu_item</code>. O <code>/menupaginas</code> do plugin de exemplo faz exatamente isso:</p>

@@ -188,21 +188,26 @@ pub enum BossBarColor {
     White = 6,
 }
 
-/// Chest menu size. Only 27 slots for now: the menu is an invisible entity's inventory and the
-/// client shows 27 slots for every entity tried. For more items, use pages.
+/// Chest menu size.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MenuSize {
-    /// 27 slots (3 rows)
+    /// 27 slots (3 rows), with no chest anywhere: the window follows the player.
     Chest,
+    /// 54 slots (6 rows). The client only shows them for a real double chest: this player is sent one
+    /// hidden under the floor (behind them if it is thin), and a long teleport closes the menu.
+    DoubleChest,
 }
 
 impl MenuSize {
     pub fn slots(self) -> u32 {
-        27
+        match self {
+            MenuSize::Chest => 27,
+            MenuSize::DoubleChest => 54,
+        }
     }
 }
 
-/// A chest-looking menu, without any chest in the world. Nobody can take its items: each click
+/// A chest-looking menu ([`MenuSize`]). Nobody can take its items: each click
 /// becomes [`Plugin::on_menu_click`]. Slots made free with [`Menu::free`] are the exception: there the
 /// player puts and takes items as in a chest, and [`Plugin::on_menu_items`] tells what they hold.
 #[derive(Debug, Clone)]

@@ -172,7 +172,7 @@ As ações pedidas pelo plugin são feitas pelo servidor logo depois do evento q
 
 ## Menus de baú (InvMenu)
 
-`Menu::new(id, título, MenuSize::Chest)` cria um menu de 27 slots. Por enquanto não há menus de 54: o Minecraft mostra 27 slots para todas as entidades testadas. Para mais itens, use páginas, trocando os slots com `set_menu_item`. A janela continua aberta. O `/menupaginas` do exemplo mostra como.
+`Menu::new(id, título, MenuSize::Chest)` cria um menu de 27 slots. `MenuSize::DoubleChest` cria um de 54, com um baú duplo que só aquele jogador recebe, escondido embaixo do chão. Para mais itens, use páginas, trocando os slots com `set_menu_item`. A janela continua aberta. O `/menupaginas` do exemplo mostra como.
 
 - **Não existe baú no mundo.** O menu é o inventário de uma entidade invisível, sem modelo, colisão ou nome. Só aquele jogador recebe essa entidade, e ela acompanha o jogador a cada tick. Por isso o menu não fecha por distância, nem voando de élitro.
 - **Os itens não saem.** Todo clique é recusado e vira `on_menu_click`. Nada é tirado nem colocado.

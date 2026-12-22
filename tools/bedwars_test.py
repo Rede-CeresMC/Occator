@@ -189,39 +189,41 @@ iron = count(a, "iron_ingot")
 n = len(a.received)
 visit(a, shop)
 check(got(a, n, 0x2e), "clicking the shopkeeper opens the shop")
+tiles = [d for d in got(a, n, 0x38) if b"pairx" in d and "Loja de Itens".encode() in d]
+check(len(tiles) == 2 and got(a, n, 0x31) and read_uvarint(got(a, n, 0x31)[-1], 1)[0] == 54, f"as a double chest of 54 slots ({len(tiles)} halves)")
 click_menu(a, 2)   # blocks
-click_menu(a, 10)
+click_menu(a, 19)
 wool = f"{ta['color']}_wool"
 check(count(a, wool) == 16 and iron - count(a, "iron_ingot") in range(0, 5), f"16 wool of the team for 4 iron ({count(a, wool)}, {iron}->{count(a, 'iron_ingot')})")
 click_menu(a, 3)   # weapons
-click_menu(a, 11)  # iron sword
+click_menu(a, 20)  # iron sword
 i = inv(a)["main"]
 check(i[0]["id"] == "minecraft:iron_sword" and not any(x and x["id"] == "minecraft:wooden_sword" for x in i), f"the iron sword takes the place of the wooden one ({i[0]})")
 for page in (2, 5, 6, 7): click_menu(a, page)
 click_menu(a, 4)
-click_menu(a, 10)
+click_menu(a, 19)
 check(inv(a)["armor"][0]["id"] == "minecraft:chainmail_helmet", f"permanent armor ({inv(a)['armor'][0]['id']})")
 # a favorite: the book, the product, a slot of the first page
 n = len(a.received)
-click_menu(a, 26); click_menu(a, 2); click_menu(a, 10)
+click_menu(a, 49); click_menu(a, 2); click_menu(a, 19)
 check(said(a, n, "Item removido dos favoritos"), "a favorite of the first page taken out")
-click_menu(a, 2); click_menu(a, 10)
+click_menu(a, 2); click_menu(a, 19)
 check(said(a, n, "Escolha um slot vazio"), "a product chosen as a favorite")
-click_menu(a, 10)
+click_menu(a, 19)
 check(said(a, n, "Favorito salvo"), "and saved in a slot")
-click_menu(a, 26)
+click_menu(a, 49)
 before = count(a, wool)
-click_menu(a, 10)
+click_menu(a, 19)
 check(count(a, wool) == before + 16, f"which sells it ({before} -> {count(a, wool)})")
 api("inv.remove", player=a.name, id=wool, count=16)
 n = len(a.received)
 api("player.close_window", player=a.name)
 visit(a, ups)
 check(got(a, n, 0x2e), "the upgrades shop opens")
-click_menu(a, 2); click_menu(a, 3)
+click_menu(a, 20); click_menu(a, 21)
 i = inv(a)
 check(i["main"][0].get("enchants", {}).get("sharpness") == 1 and i["armor"][0]["enchants"].get("protection") == 1, "Sharpness and Protection for the team")
-click_menu(a, 13)
+click_menu(a, 31)
 check(count(a, "diamond") == 20 - 4 - 2 - 1, f"upgrades and a trap paid in diamonds ({count(a, 'diamond')})")
 api("player.close_window", player=a.name)
 
@@ -278,9 +280,26 @@ if not REAL:
     check(count(a, "egg") == 0, "and is used up")
     put_in_hand(a, "fire_charge", "fireball")
     tp(a, 7.5, 64, 0.5, yaw=-90.0, pitch=20.0)
+    n = len(a.received)
     click_air(a); pump(1.0)
     left = [x for x in range(9, 50, 3) if "minecraft:" + wool in (block([x, 64, 0]), block([x, 63, 0]), block([x, 62, 0]))]
     check(len(left) < len(bridge), f"a fireball breaks part of it ({len(bridge)} -> {len(left)})")
+    # at the feet: the explosion and the fireball push together
+    pump(2.2)
+    tp(a, 7.5, 64, 5.5, yaw=-90.0, pitch=70.0)
+    put_in_hand(a, "fire_charge", "fireball")
+    n = len(a.received)
+    click_air(a); pump(0.8)
+    pushes = [struct.unpack("<fff", d[read_uvarint(d, 0)[1]:][:12]) for d in got(a, n, 0x28) if read_uvarint(d, 0)[0] == info(a)["entity"]]
+    check(pushes and abs(pushes[-1][1] - 0.95) < 0.03 and abs(pushes[-1][0] - 0.62) < 0.05, f"a fireball at the feet throws as in PocketMine ({pushes})")
+    # and in the air, over it: far higher
+    pump(2.3)
+    tp(a, 6.5, 65.2, 5.5, yaw=-90.0, pitch=80.0)
+    put_in_hand(a, "fire_charge", "fireball")
+    n = len(a.received)
+    click_air(a); pump(0.5)
+    pushes = [struct.unpack("<fff", d[read_uvarint(d, 0)[1]:][:12]) for d in got(a, n, 0x28) if read_uvarint(d, 0)[0] == info(a)["entity"]]
+    check(pushes and 1.5 < pushes[-1][1] < 1.85, f"more so in the middle of a jump ({pushes})")
     put_in_hand(a, "potion", "speed")
     click_air(a); pump(1.9); click_air(a)
     check(info(a)["effects"].get("speed", {}).get("level") == 2 and count(a, "potion") == 0, f"Speed II from the potion ({info(a)['effects']})")

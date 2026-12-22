@@ -70,7 +70,7 @@ impl WorldRules {
             void_y: (ceres_world::MIN_Y - 16) as f32,
             void_damage: 4.0,
             kb_horizontal: 0.4,
-            kb_vertical: 0.36,
+            kb_vertical: 0.4,
             kb_enchant: 0.5,
             hit_delay: 10,
             reach: 6.0,

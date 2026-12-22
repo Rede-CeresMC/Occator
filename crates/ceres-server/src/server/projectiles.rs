@@ -103,8 +103,7 @@ pub(crate) struct Projectile {
 
 /// ticks a fireball stays against who it hit, to be sent back
 const FIREBALL_WAIT: u32 = 5;
-/// half of the side of a fireball, and how far from its centre a player is hit
-const FIREBALL_HALF: f32 = 0.155;
+/// how far from the centre of a fireball a player is hit
 const FIREBALL_REACH: f32 = 0.6;
 /// side of the box a client can click on a fireball
 const FIREBALL_TARGET: f32 = 1.0;
@@ -134,7 +133,7 @@ fn throwable(name: &str) -> Option<Kind> {
 }
 
 /// Unit vector of where a player looks.
-fn look_vector(pitch: f32, yaw: f32) -> [f32; 3] {
+pub(super) fn look_vector(pitch: f32, yaw: f32) -> [f32; 3] {
     let (p, y) = (pitch.to_radians(), yaw.to_radians());
     [-y.sin() * p.cos(), -p.sin(), y.cos() * p.cos()]
 }
@@ -167,7 +166,9 @@ impl Server {
         let (world, pos, rot) = (p.world, p.pos, p.rot);
         let dir = look_vector(rot[0], rot[1] + yaw_offset);
         let motion = [dir[0] * speed, dir[1] * speed, dir[2] * speed];
-        let start = [pos[0] + dir[0] * 0.5, pos[1] - 0.1 + dir[1] * 0.5, pos[2] + dir[2] * 0.5];
+        // a fireball leaves from the eyes themselves, so that it bursts where they look
+        let (ahead, below) = if kind == Kind::Fireball { (0.0, 0.0) } else { (0.5, 0.1) };
+        let start = [pos[0] + dir[0] * ahead, pos[1] - below + dir[1] * ahead, pos[2] + dir[2] * ahead];
         let eid = self.next_entity_id;
         self.next_entity_id += 1;
         let aux = matches!(kind, Kind::SplashPotion | Kind::LingeringPotion).then_some(potion as i16);
@@ -382,8 +383,17 @@ impl Server {
                     break;
                 }
                 let b = self.worlds.worlds[world].get_block(bpos, &self.gd);
-                if self.gd.is_solid(b) || (kind == Kind::Fireball && self.fireball_touches(world, at)) {
-                    hit = Some((at, None));
+                if self.gd.is_solid(b) {
+                    // a fireball bursts at the face of the block, not inside it: what it throws depends on it
+                    let (mut free, mut inside) = ((s - 1) as f32 / steps as f32, t);
+                    for _ in 0..if kind == Kind::Fireball { 10 } else { 0 } {
+                        let half = (free + inside) / 2.0;
+                        let c: [i32; 3] = std::array::from_fn(|k| (from[k] + motion[k] * half).floor() as i32);
+                        let there = self.worlds.worlds[world].get_block(c, &self.gd);
+                        if self.gd.is_solid(there) { inside = half } else { free = half }
+                    }
+                    let t = if kind == Kind::Fireball { free } else { t };
+                    hit = Some((std::array::from_fn(|k| from[k] + motion[k] * t), None));
                     break;
                 }
             }
@@ -476,19 +486,6 @@ impl Server {
         }
     }
 
-    /// Whether the sides of a fireball centred here touch a block.
-    fn fireball_touches(&mut self, world: usize, at: [f32; 3]) -> bool {
-        let h = FIREBALL_HALF;
-        [[h, 0.0, 0.0], [-h, 0.0, 0.0], [0.0, h, 0.0], [0.0, -h, 0.0], [0.0, 0.0, h], [0.0, 0.0, -h]].into_iter().any(|d| {
-            let b: [i32; 3] = std::array::from_fn(|k| (at[k] + d[k]).floor() as i32);
-            if !self.worlds.worlds[world].is_loaded(b) {
-                return false;
-            }
-            let id = self.worlds.worlds[world].get_block(b, &self.gd);
-            self.gd.is_solid(id)
-        })
-    }
-
     /// A player hit a fireball: it goes where they look, and is theirs from now on. False when the
     /// entity is not one.
     pub(crate) fn return_fireball(&mut self, sid: SessionId, eid: i64) -> bool {
@@ -544,8 +541,8 @@ impl Server {
                     if pr.power > 0 {
                         dmg *= 1.0 + 0.25 * (pr.power as f32 + 1.0);
                     }
-                    let push = 0.4 + 0.5 * pr.punch as f32;
-                    let kb = [pr.motion[0] / horizontal * push, 0.3, pr.motion[2] / horizontal * push];
+                    let push = 0.4 + 0.6 * pr.punch as f32;
+                    let kb = [pr.motion[0] / horizontal * push, if pr.punch > 0 { 0.5 } else { 0.4 }, pr.motion[2] / horizontal * push];
                     let victim_name = self.players.get(&victim).map(|p| p.name.clone()).unwrap_or_default();
                     self.damage_player(victim, dmg, &format!("§c{victim_name} foi flechado por {owner_name}"), false, Some(kb), combat::Source::shot("arrow", pr.owner));
                 } else if pr.pickup {
@@ -578,7 +575,7 @@ impl Server {
             Kind::Snowball | Kind::Egg => {
                 if let Some(victim) = target {
                     // no damage to players, only a push (and the hurt flash)
-                    let kb = [pr.motion[0] / horizontal * 0.4, 0.3, pr.motion[2] / horizontal * 0.4];
+                    let kb = [pr.motion[0] / horizontal * 0.4, 0.4, pr.motion[2] / horizontal * 0.4];
                     let victim_name = self.players.get(&victim).map(|p| p.name.clone()).unwrap_or_default();
                     self.damage_player(victim, 0.0, &victim_name, false, Some(kb), combat::Source::shot(pr.kind.name(), pr.owner));
                 }
@@ -653,7 +650,7 @@ impl Server {
         let item = self.projectiles[i].item.clone().unwrap_or_default();
         let impaling = blocks::enchant_level(&item, ENCHANT_IMPALING) as f32;
         let h = (motion[0].powi(2) + motion[2].powi(2)).sqrt().max(0.01);
-        let kb = [motion[0] / h * 0.4, 0.3, motion[2] / h * 0.4];
+        let kb = [motion[0] / h * 0.4, 0.4, motion[2] / h * 0.4];
         let owner_name = self.players.get(&owner).map(|p| p.name.clone()).unwrap_or_default();
         match target {
             mobs::Ent::Player(victim) => {
@@ -750,7 +747,7 @@ impl Server {
                 }
                 let name = self.players.get(&victim).map(|p| p.name.clone()).unwrap_or_default();
                 let owner_name = self.players.get(&owner).map(|p| p.name.clone()).unwrap_or_default();
-                let kb = [motion[0] / h * 0.4, 0.3, motion[2] / h * 0.4];
+                let kb = [motion[0] / h * 0.4, 0.4, motion[2] / h * 0.4];
                 self.damage_player(victim, dmg, &format!("§c{name} foi flechado por {owner_name}"), false, Some(kb), combat::Source::shot("arrow", owner));
             }
             mobs::Ent::Mob(eid) => {

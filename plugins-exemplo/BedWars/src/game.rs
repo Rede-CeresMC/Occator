@@ -25,6 +25,8 @@ const TNT_FUSE: u64 = 60;
 const FIREBALL_REST: u64 = 3 * SECOND;
 /// how far a fireball pushes
 const FIREBALL_RADIUS: f64 = 5.0;
+/// how far any explosion is felt
+const BLAST_REACH: f64 = 8.0;
 
 /// (second of the match, what it is, name on the scoreboard)
 const EVENTS: [(u32, Event, &str); 6] = [
@@ -1419,7 +1421,7 @@ impl Game {
     fn open_shop(&mut self, i: usize, category: Option<usize>) {
         let slots = self.shop_slots(i, category);
         let title = if category.is_some() { "§8Loja de Itens" } else { "§8Upgrades" };
-        let mut menu = Menu::new("shop", title, MenuSize::Chest);
+        let mut menu = Menu::new("shop", title, MenuSize::DoubleChest);
         for (slot, _, item) in &slots {
             menu.set(*slot, item.clone());
         }
@@ -1453,7 +1455,7 @@ impl Game {
         let new = self.shop_slots(i, category);
         let m = &mut self.members[i];
         let Some((_, old)) = m.shop.take() else { return };
-        for slot in 0..27 {
+        for slot in 0..MenuSize::DoubleChest.slots() {
             let at = |s: &shop::Slots| s.iter().find(|(n, _, _)| *n == slot).map(|(_, _, it)| it.clone());
             let item = at(&new);
             if item != at(&old) {
@@ -1698,6 +1700,7 @@ impl Game {
         match key {
             "fireball" => {
                 player.shoot_with_gravity("fireball", 1.5, 0.002);
+                self.members[i].no_fall_until = self.now + 5 * SECOND;
                 self.members[i].safe_until = 0;
                 player.play_sound("mob.blaze.shoot", 1.0, 1.0);
             }
@@ -1803,8 +1806,9 @@ impl Game {
             if t.at <= self.now {
                 t.entity.remove();
                 let owner = self.members.iter().position(|m| m.player.name == t.owner);
-                self.blast([t.pos[0], t.pos[1] + 0.5, t.pos[2]]);
-                self.push_from_tnt(t.pos, owner);
+                let middle = [t.pos[0], t.pos[1] + 0.49, t.pos[2]];
+                self.blast(middle);
+                self.push_from_tnt(middle, owner);
                 continue;
             }
             // it falls like the real one
@@ -1831,21 +1835,23 @@ impl Game {
             }
             let Some(info) = self.members[i].player.info() else { continue };
             let d = dist(info.pos, at);
-            if d > RADIUS {
+            if d > BLAST_REACH {
                 continue;
             }
-            let player = self.members[i].player.clone();
-            if owner.is_some_and(|o| self.members[o].team == self.members[i].team) {
+            // its own push, and then the one of the explosion
+            let mut push = [0.0; 3];
+            if d <= RADIUS && owner.is_some_and(|o| self.members[o].team == self.members[i].team) {
                 let flat = look(info.yaw, 0.0);
-                player.launch([flat[0] * 1.6, 0.55, flat[2] * 1.6], 100);
-                self.members[i].no_fall_until = self.now + 5 * SECOND;
-                continue;
+                push = [flat[0] * 1.6, 0.55, flat[2] * 1.6];
+            } else if d <= RADIUS && owner.is_some() {
+                let near = 1.0 - d / RADIUS;
+                self.hurt(i, (7.0 * near) as f32, owner, "tnt");
+                let out = away(at, info.pos).map(|c| c * 1.2 * near);
+                push = [out[0], out[1].max(0.3), out[2]];
             }
-            let near = 1.0 - d / RADIUS;
-            self.hurt(i, (7.0 * near) as f32, owner, "tnt");
             if self.members[i].life == Life::Alive {
-                let push = away(at, info.pos).map(|c| c * 1.2 * near);
-                player.launch([push[0], push[1].max(0.3), push[2]], 0);
+                let safe = self.members[i].safe_until > self.now;
+                self.throw(i, self.blast_push(at, info.pos, push, !safe));
             }
         }
     }
@@ -1868,31 +1874,67 @@ impl Game {
             }
             let Some(info) = self.members[i].player.info() else { continue };
             let d = dist(info.pos, e.pos);
-            if d > FIREBALL_RADIUS {
+            if d > BLAST_REACH {
                 continue;
             }
-            let player = &self.members[i].player;
+            let safe = self.members[i].safe_until > self.now;
+            // the explosion pushes first, and the fireball on top of it
+            let mut push = self.blast_push(e.pos, info.pos, [0.0; 3], !safe);
             if Some(i) == shooter {
-                // the fireball jump: where it was shot, on top of how they were moving
-                let flat = (e.motion[0].powi(2) + e.motion[2].powi(2)).sqrt().max(0.001);
-                let far = if flat > 0.01 { 1.95 / flat } else { 0.0 };
-                player.push([e.motion[0] * far, 0.55, e.motion[2] * far], 100);
-                self.members[i].no_fall_until = self.now + 5 * SECOND;
+                // the fireball jump: along the way it was shot
+                if d <= FIREBALL_RADIUS {
+                    let flat = (e.motion[0].powi(2) + e.motion[2].powi(2)).sqrt();
+                    let aim = if flat < 0.0002 { [0.0, 1.0] } else { [e.motion[0] / flat, e.motion[2] / flat] };
+                    push = [push[0] + aim[0] * 1.95, push[1] + 0.55, push[2] + aim[1] * 1.95];
+                }
+                self.throw(i, push);
                 continue;
             }
-            let mate = shooter.is_some_and(|s| self.members[s].team == self.members[i].team);
-            if mate || self.members[i].safe_until > self.now {
-                continue;
+            if d <= FIREBALL_RADIUS {
+                let out = away(e.pos, info.pos).map(|c| c * 1.5 * (1.0 - d / FIREBALL_RADIUS));
+                push = [push[0] + out[0], push[1] + out[1].max(0.3), push[2] + out[2]];
             }
-            let near = 1.0 - d / FIREBALL_RADIUS;
-            let push = away(e.pos, info.pos).map(|c| c * 1.5 * near);
-            player.push([push[0], push[1].max(0.3), push[2]], 100);
-            self.members[i].no_fall_until = self.now + 5 * SECOND;
-            if shooter.is_some() {
+            self.throw(i, push);
+            if shooter.is_some_and(|s| self.members[s].team != self.members[i].team) {
                 self.members[i].last_hit = Some((e.player.name.clone(), self.now));
             }
         }
         true
+    }
+
+    /// How an explosion of force 4 throws someone who was going to move `before`: the hit (0.4 away
+    /// and up, halving what they had) and then the blast, less with distance and behind blocks.
+    fn blast_push(&self, at: [f64; 3], feet: [f64; 3], before: [f64; 3], hit: bool) -> [f64; 3] {
+        let d = dist(feet, at);
+        let mut push = before;
+        let (x, z) = (feet[0] - at[0], feet[2] - at[2]);
+        let flat = (x * x + z * z).sqrt();
+        if hit && flat > 0.0 {
+            push = [push[0] / 2.0 + x / flat * 0.4, (push[1] / 2.0 + 0.4).min(0.4), push[2] / 2.0 + z / flat * 0.4];
+        }
+        let force = (1.0 - d / BLAST_REACH).max(0.0) * self.exposure(at, feet);
+        let out = away(at, feet);
+        std::array::from_fn(|k| push[k] + out[k] * force)
+    }
+
+    /// How much of a player an explosion sees, 0 to 1.
+    fn exposure(&self, at: [f64; 3], feet: [f64; 3]) -> f64 {
+        let mut known: HashMap<[i32; 3], bool> = HashMap::new();
+        let points = [0.1, 0.6, 1.2, 1.7].map(|up| [feet[0], feet[1] + up, feet[2]]);
+        let seen = points.iter().filter(|p| {
+            let steps = (dist(at, **p) / 0.3).ceil().max(1.0) as u32;
+            (0..steps).all(|s| {
+                let here = cell(std::array::from_fn(|k| at[k] + (p[k] - at[k]) * s as f64 / steps as f64));
+                !*known.entry(here).or_insert_with(|| self.world.block(here[0], here[1], here[2]).is_some_and(|n| strength(&n) > 0.0))
+            })
+        });
+        seen.count() as f64 / points.len() as f64
+    }
+
+    /// Throws a player, keeping what is left of their protection against falls.
+    fn throw(&self, i: usize, push: [f64; 3]) {
+        let m = &self.members[i];
+        m.player.launch(push, m.no_fall_until.saturating_sub(self.now) as u32);
     }
 
     /// Breaks the blocks players put around `at`. The map, glass and what is behind it stay.

@@ -169,7 +169,7 @@ impl Server {
             }
             "menu_open" => {
                 if let Some(sid) = target {
-                    let size = 27; // entity menus show 27 slots (no entity tried showed 54)
+                    let size = if a["size"] == 54 { 54 } else { 27 };
                     let mut items = vec![ItemDesc::default(); size];
                     for it in a["items"].as_array().into_iter().flatten() {
                         let slot = it["slot"].as_u64().unwrap_or(u64::MAX) as usize;

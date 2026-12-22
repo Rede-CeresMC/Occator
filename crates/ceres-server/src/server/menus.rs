@@ -3,12 +3,15 @@
 //! the player every tick, so the menu never closes for distance (flying, elytra, teleports) and
 //! nothing appears in the world. It has 27 slots (the client keeps the chest minecart's size: no
 //! entity tried showed 54).
+//! With 54 slots the client needs a double chest: only that player is sent one, under the floor
+//! where nobody looks, or behind them when the floor is thin. It is gone when the menu closes.
 //! Nobody can take the items: each click is refused and reported to the plugin. Except in the slots
 //! the plugin left free, where the player puts and takes items as in a chest (`free`): what they
 //! hold is told to the plugin after each change and when the menu closes.
 
 use super::*;
 use crate::server::inventory::OpenContainer;
+use ceres_codec::nbt::Tag;
 use ceres_protocol::ItemDesc;
 use serde_json::json;
 
@@ -28,7 +31,14 @@ pub(crate) struct FakeMenu {
     /// tick the window opens (the client must have the entity first)
     pub open_at: Option<u64>,
     pub window_type: u8,
+    /// 54 slots: the double chest only this player sees (world, halves), instead of the entity
+    pub chest: Option<(usize, [[i32; 3]; 2])>,
 }
+
+/// Ticks the client takes to have the double chest ready to open.
+const CHEST_DELAY: u64 = 3;
+/// Further than this from its chest the client closes the window.
+const CHEST_REACH: f32 = 6.0;
 
 impl Server {
     fn feet_of(&self, sid: SessionId) -> Option<[f32; 3]> {
@@ -53,12 +63,27 @@ impl Server {
         let entity = self.next_entity_id;
         self.next_entity_id += 1;
         let feet = self.feet_of(sid).unwrap_or_default();
+        let chest = (items.len() > 27).then(|| self.place_for_chest(sid, feet));
+        let chest_block = self.gd.default_block("minecraft:chest").unwrap_or_default();
         let tick = self.ticks;
         let Some(p) = self.players.get_mut(&sid) else { return };
         p.window_counter = p.window_counter % 99 + 1;
         let title: String = title.chars().take(64).collect();
         let window_type = protocol::WINDOW_TYPE_CONTAINER;
-        p.out.push(protocol::add_menu_entity(entity, "minecraft:chest_minecart", feet, &title, items.len() as i32));
+        if let Some((_, halves)) = chest {
+            for (at, other) in [(halves[0], halves[1]), (halves[1], halves[0])] {
+                let tile = Tag::Compound(vec![
+                    ("id".into(), Tag::String("Chest".into())),
+                    ("CustomName".into(), Tag::String(title.clone())),
+                    ("pairx".into(), Tag::Int(other[0])),
+                    ("pairz".into(), Tag::Int(other[2])),
+                ]);
+                p.out.push(protocol::update_block(at, chest_block));
+                p.out.push(protocol::block_actor_data(at, &tile));
+            }
+        } else {
+            p.out.push(protocol::add_menu_entity(entity, "minecraft:chest_minecart", feet, &title, items.len() as i32));
+        }
         p.menu = Some(FakeMenu {
             plugin: plugin.to_string(),
             id: id.to_string(),
@@ -67,9 +92,54 @@ impl Server {
             window: p.window_counter,
             entity,
             entity_pos: feet,
-            open_at: Some(tick + 1),
+            open_at: Some(tick + if chest.is_some() { CHEST_DELAY } else { 1 }),
             window_type,
+            chest,
         });
+    }
+
+    /// Where the client is shown the double chest of a menu.
+    fn place_for_chest(&mut self, sid: SessionId, feet: [f32; 3]) -> (usize, [[i32; 3]; 2]) {
+        let p = &self.players[&sid];
+        let (world, look) = (p.world, projectiles::look_vector(p.rot[0], p.rot[1]));
+        let [x, y, z] = feet.map(|c| c.floor() as i32);
+        let pair = |a: [i32; 3]| [a, [a[0] + 1, a[1], a[2]]];
+        let gd = &self.gd;
+        let w = &mut self.worlds.worlds[world];
+        for depth in [2, 3] {
+            for (dx, dz) in [(0, 0), (-1, 0), (0, 1), (0, -1), (-1, 1), (-1, -1)] {
+                let halves = pair([x + dx, y - depth, z + dz]);
+                let hidden = halves.iter().all(|h| {
+                    gd.is_opaque_cube(w.get_block(*h, gd))
+                        && gd.is_opaque_cube(w.get_block([h[0], h[1] + 1, h[2]], gd))
+                        && w.get_block_entity(*h, gd).is_none()
+                });
+                if hidden {
+                    return (world, halves);
+                }
+            }
+        }
+        let behind = [feet[0] - look[0] * 1.6, feet[1] - look[1] * 2.8, feet[2] - look[2] * 1.6].map(|c| c.floor() as i32);
+        let free = [0, 1, 2, -1].map(|up| pair([behind[0], behind[1] + up, behind[2]]));
+        let halves = free.into_iter().find(|h| h.iter().all(|at| w.get_block_entity(*at, gd).is_none()));
+        (world, halves.unwrap_or(free[0]))
+    }
+
+    /// The player sees again what is really where the chest of the menu was.
+    fn take_chest_away(&mut self, sid: SessionId, chest: Option<(usize, [[i32; 3]; 2])>) {
+        let Some((world, halves)) = chest else { return };
+        if self.players.get(&sid).is_none_or(|p| p.world != world) {
+            return;
+        }
+        for at in halves {
+            let w = &mut self.worlds.worlds[world];
+            let real = protocol::update_block(at, w.get_block(at, &self.gd));
+            let tile = w.get_block_entity(at, &self.gd).map(|t| protocol::block_actor_data(at, &t));
+            if let Some(p) = self.players.get_mut(&sid) {
+                p.out.push(real);
+                p.out.extend(tile);
+            }
+        }
     }
 
     /// Changes one slot of the open menu of this plugin.
@@ -97,7 +167,10 @@ impl Server {
             p.out.push(protocol::container_close(m.window, m.window_type, true));
         }
         let name = p.name.clone();
-        p.out.push(protocol::remove_actor(m.entity));
+        if m.chest.is_none() {
+            p.out.push(protocol::remove_actor(m.entity));
+        }
+        self.take_chest_away(sid, m.chest);
         // the player's own inventory may have been touched by refused clicks
         self.sync_full_inventory(sid);
         if notify {
@@ -200,13 +273,16 @@ impl Server {
             let feet = [p.pos[0], p.pos[1] - EYE_HEIGHT, p.pos[2]];
             let block = [feet[0].floor() as i32, feet[1].floor() as i32, feet[2].floor() as i32];
             let Some(m) = p.menu.as_mut() else { continue };
-            if m.entity_pos != feet {
+            if m.chest.is_none() && m.entity_pos != feet {
                 m.entity_pos = feet;
                 p.out.push(protocol::move_actor_absolute(m.entity, feet, false, true));
             }
             if m.open_at.is_some_and(|t| t <= tick) {
                 m.open_at = None;
-                p.out.push(protocol::open_entity_container(m.window, m.window_type, block, m.entity));
+                p.out.push(match m.chest {
+                    Some((_, halves)) => protocol::open_block_container(m.window, m.window_type, halves[0]),
+                    None => protocol::open_entity_container(m.window, m.window_type, block, m.entity),
+                });
                 p.out.push(protocol::inventory_content(m.window as u32, &m.items));
             }
         }
@@ -244,11 +320,18 @@ impl Server {
         true
     }
 
-    /// After a teleport: the menu entity jumps along with the player (the window stays open).
+    /// After a teleport: the menu entity jumps along with the player (the window stays open). A
+    /// double chest cannot: the menu closes when it is left behind.
     pub(crate) fn follow_menu(&mut self, sid: SessionId) {
         let Some(feet) = self.feet_of(sid) else { return };
         let Some(p) = self.players.get_mut(&sid) else { return };
         let Some(m) = p.menu.as_mut() else { return };
+        if let Some((_, halves)) = m.chest {
+            if (0..3).any(|k| (halves[0][k] as f32 + 0.5 - feet[k]).abs() > CHEST_REACH) {
+                self.close_menu(sid, true, true);
+            }
+            return;
+        }
         m.entity_pos = feet;
         p.out.push(protocol::move_actor_absolute(m.entity, feet, false, true));
     }

@@ -132,9 +132,9 @@ pub const CATEGORIES: [Category; 7] = [
     },
 ];
 
-/// Slots of the products: two rows of seven under the categories.
-pub const PLACES: [u32; 14] = [10, 11, 12, 13, 14, 15, 16, 19, 20, 21, 22, 23, 24, 25];
-const MANAGE: u32 = 26;
+/// Slots of the products: three rows of seven, one row below the categories.
+pub const PLACES: [u32; 21] = [19, 20, 21, 22, 23, 24, 25, 28, 29, 30, 31, 32, 33, 34, 37, 38, 39, 40, 41, 42, 43];
+const MANAGE: u32 = 49;
 
 /// What a player put in each slot of the first page, kept between matches.
 #[derive(Debug, Clone, Default)]
@@ -444,9 +444,9 @@ pub const TRAPS: [Trap; 4] = [
     Trap { name: "Alarme", icon: "minecraft:bell", about: "Remove a invisibilidade do invasor ao entrar na base." },
 ];
 
-const UPGRADE_PLACES: [u32; 7] = [2, 3, 4, 5, 6, 11, 12];
-const TRAP_PLACES: [u32; 4] = [13, 14, 15, 20];
-const QUEUE_PLACES: [u32; MAX_TRAPS] = [22, 23, 24];
+const UPGRADE_PLACES: [u32; 7] = [20, 21, 22, 23, 24, 29, 30];
+const TRAP_PLACES: [u32; 4] = [31, 32, 33, 40];
+const QUEUE_PLACES: [u32; MAX_TRAPS] = [48, 49, 50];
 
 /// The upgrades shop: upgrades, traps, and the traps waiting.
 pub fn upgrade_shop(levels: &[u8; 7], traps: &[usize], buyer: &Buyer) -> Slots {

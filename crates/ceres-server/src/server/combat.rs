@@ -525,7 +525,8 @@ impl Server {
         let dx = vic.pos[0] - att.pos[0];
         let dz = vic.pos[2] - att.pos[2];
         let len = (dx * dx + dz * dz).sqrt().max(0.01);
-        let push = rules.kb_horizontal + rules.kb_enchant * knockback_level;
+        // Knockback is a second push, that halves the one of the hit
+        let push = if knockback_level > 0.0 { rules.kb_horizontal / 2.0 + rules.kb_enchant * knockback_level } else { rules.kb_horizontal };
         let kb = [dx / len * push, rules.kb_vertical, dz / len * push];
         let msg = format!("§c{} foi morto por {}", vic.name, att.name);
         let attacker_pos = att.pos;

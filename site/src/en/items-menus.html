@@ -49,7 +49,7 @@
 <table>
   <tr><th>Method</th><th>Meaning</th></tr>
   <tr><td><code>Menu::new(id, title, MenuSize::Chest)</code></td><td><code>id</code> is how you recognise the menu in clicks. The title is cut at 64 characters.</td></tr>
-  <tr><td><code>.set(slot, item)</code></td><td>puts an item in a slot (0–26), replacing what was there. Slots outside the menu are ignored.</td></tr>
+  <tr><td><code>.set(slot, item)</code></td><td>puts an item in a slot (0–26 or 0–53), replacing what was there. Slots outside the menu are ignored.</td></tr>
   <tr><td><code>.fill(item)</code></td><td>fills every slot still empty that is not free. Call it last.</td></tr>
   <tr><td><code>.free(slots)</code></td><td>leaves these slots for the player to put and take items (see <a href="#free">below</a>)</td></tr>
 </table>
@@ -79,8 +79,8 @@
   <li><strong>One menu per player.</strong> Opening another replaces it.</li>
 </ul>
 
-<h2 id="size">Why only 27 slots</h2>
-<p><code>MenuSize::Chest</code> (27 slots, 3 rows) is the only size for now: the menu is an entity's inventory, and the Bedrock client shows 27 slots for every entity type tested. For more items, use pages.</p>
+<h2 id="size">Sizes</h2>
+<p><code>MenuSize::Chest</code> has 27 slots and no chest anywhere: it is the inventory of an invisible entity that follows the player. <code>MenuSize::DoubleChest</code> has 54. The client only shows 54 slots for a real double chest, so only that player is sent one, hidden under the floor (or behind them when it is thin), gone when the menu closes. That menu closes if the player is teleported far away.</p>
 
 <h2 id="pages">Pages</h2>
 <p>Keep the window open and swap the slots with <code>set_menu_item</code>. The example plugin's <code>/menupaginas</code> does exactly this:</p>
