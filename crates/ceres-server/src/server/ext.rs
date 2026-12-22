@@ -24,7 +24,7 @@ pub(crate) struct PlayerExt {
     pub clicks: VecDeque<u64>,
     /// who hurt this player last, and when (tick)
     pub last_attacker: Option<(SessionId, u64)>,
-    pub joined_tick: u64,
+    pub last_puppet_click: u64,
     /// fall damage is skipped until this tick (a plugin launched the player)
     pub no_fall_until: u64,
     /// the player's inventory cannot be rearranged (menus, spectator items)
@@ -45,7 +45,7 @@ impl Default for PlayerExt {
             velocity: [0.0; 3],
             clicks: VecDeque::new(),
             last_attacker: None,
-            joined_tick: 0,
+            last_puppet_click: 0,
             no_fall_until: 0,
             lock_inventory: false,
         }

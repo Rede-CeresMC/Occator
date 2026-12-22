@@ -355,6 +355,9 @@ impl Server {
                             // the 2225 client sends hits on a player as ITEM_INTERACT (ATTACK is kept for
                             // other clients); on itself ITEM_INTERACT is just using the held item
                             let me = self.players.get(&sid).map(|p| p.entity_id);
+                            if self.click_puppet(sid, target_eid, action == entity_use_action::ATTACK) {
+                                return Ok(());
+                            }
                             if action == entity_use_action::INTERACT {
                                 self.interact_mob(sid, target_eid);
                             }

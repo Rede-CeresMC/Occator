@@ -56,6 +56,10 @@ impl Server {
             return;
         }
         p.last_swing_tick = tick;
+        while p.ext.clicks.front().is_some_and(|t| tick.saturating_sub(*t) >= 20) {
+            p.ext.clicks.pop_front();
+        }
+        p.ext.clicks.push_back(tick);
         let (world, eid) = (p.world, p.entity_id);
         let pk = protocol::animate_swing(eid);
         self.broadcast(&pk, |other, q| other != sid && q.world == world);
@@ -156,6 +160,7 @@ impl Server {
         self.send_world_items(sid);
         self.send_world_mobs(sid);
         self.send_world_orbs(sid);
+        self.send_world_puppets(sid);
         self.send_weather_to(sid);
 
         self.plugin_event_all(serde_json::json!({"event": "join", "player": info.name}));
@@ -185,6 +190,7 @@ impl Server {
         self.send_world_items(sid);
         self.send_world_mobs(sid);
         self.send_world_orbs(sid);
+        self.send_world_puppets(sid);
         self.send_weather_to(sid);
     }
 
@@ -256,12 +262,13 @@ impl Server {
                 p.exhaustion = (p.exhaustion + d * food::exhaustion::SPRINT_PER_BLOCK).min(40.0);
             }
         }
+        p.ext.velocity = std::array::from_fn(|i| pos[i] - p.pos[i]);
         p.pos = pos;
         p.rot = [pitch, yaw, head_yaw];
         let (world, eid, spawned) = (p.world, p.entity_id, p.state == State::Spawned);
         if moved && spawned {
             let pk = protocol::move_player(eid, pos, pitch, yaw, head_yaw, 0, true);
-            self.broadcast(&pk, |other, q| other != sid && q.world == world);
+            self.broadcast(&pk, |other, q| other != sid && q.world == world && !q.ext.hidden.contains(&eid));
         }
         self.update_view(sid);
         if !spawned {

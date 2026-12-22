@@ -1,0 +1,250 @@
+//! Entities that belong to plugins: shopkeepers, floating text, items and blocks on show, primed
+//! TNT. They do nothing by themselves (no AI, no physics, no saving): the plugin moves them and
+//! gets the clicks. They can be shown to everyone in the world or to some players only.
+
+use super::*;
+use ceres_protocol::{ItemDesc, Meta, PlayerInfo, meta_key};
+use serde_json::json;
+
+const CLICK_REACH: f32 = 8.0;
+
+pub(crate) enum Look {
+    /// any entity of the game or of a pack ("minecraft:villager_v2")
+    Entity(String),
+    Text,
+    Item(ItemDesc),
+    Block(i32),
+    /// a person, with the skin of someone who was online
+    Person(Box<PlayerInfo>),
+}
+
+pub(crate) struct Puppet {
+    pub eid: i64,
+    pub plugin: String,
+    pub world: usize,
+    pub pos: [f32; 3],
+    pub yaw: f32,
+    pub pitch: f32,
+    pub look: Look,
+    /// text over it (or the floating text itself); lines split by \n
+    pub name: String,
+    pub scale: f32,
+    pub hand: ItemDesc,
+    pub armor: [ItemDesc; 4],
+    /// names (lowercase) of the only players who see it
+    pub viewers: Option<HashSet<String>>,
+    /// turns to players closer than this
+    pub watches: f32,
+    /// ticks of the TNT flash
+    pub fuse: Option<i32>,
+}
+
+impl Puppet {
+    fn seen_by(&self, p: &Player) -> bool {
+        p.world == self.world && self.viewers.as_ref().is_none_or(|v| v.contains(&p.name.to_ascii_lowercase()))
+    }
+
+    fn meta(&self, air: i32) -> Vec<Meta> {
+        let mut flags: i64 = 1 << 16; // immobile, no gravity
+        if !self.name.is_empty() {
+            flags |= (1 << 14) | (1 << 15); // name shown, from any distance
+        }
+        let mut m = Vec::new();
+        if let Some(f) = self.fuse {
+            flags |= 1 << 10; // ignited
+            m.push(Meta::Int(meta_key::FUSE_LENGTH, f));
+        }
+        m.push(Meta::Long(meta_key::FLAGS, flags));
+        m.push(Meta::Str(meta_key::NAMETAG, self.name.clone()));
+        m.push(Meta::Byte(meta_key::ALWAYS_SHOW_NAMETAG, !self.name.is_empty() as u8));
+        match self.look {
+            Look::Text => {
+                // an air block no one can see or hit: only its name is left
+                m.push(Meta::Int(meta_key::VARIANT, air));
+                m.push(Meta::Float(meta_key::SCALE, 0.01));
+                m.push(Meta::Float(meta_key::BOUNDING_BOX_WIDTH, 0.0));
+                m.push(Meta::Float(meta_key::BOUNDING_BOX_HEIGHT, 0.0));
+            }
+            Look::Block(id) => {
+                m.push(Meta::Int(meta_key::VARIANT, id));
+                m.push(Meta::Float(meta_key::SCALE, self.scale));
+            }
+            _ => m.push(Meta::Float(meta_key::SCALE, self.scale)),
+        }
+        m
+    }
+
+    fn packets(&self, air: i32) -> Vec<Vec<u8>> {
+        let meta = self.meta(air);
+        let entity = |kind: &str| protocol::add_entity(self.eid, kind, self.pos, [0.0; 3], self.pitch, self.yaw, self.yaw, &[], &meta);
+        let mut out = match &self.look {
+            Look::Entity(kind) => vec![entity(kind)],
+            Look::Text | Look::Block(_) => vec![entity("minecraft:falling_block")],
+            Look::Item(it) => vec![protocol::add_item_actor(self.eid, it, self.pos, [0.0; 3]), protocol::set_actor_metadata(self.eid, &meta)],
+            Look::Person(info) => {
+                let abilities = protocol::Abilities {
+                    entity_id: self.eid,
+                    operator: false,
+                    creative: false,
+                    spectator: false,
+                    flying: false,
+                    no_clip: false,
+                    may_fly: false,
+                    fly_speed: 0.05,
+                    walk_speed: 0.1,
+                };
+                let state = ActorState { immobile: true, ..Default::default() };
+                vec![
+                    protocol::player_list_add(&[info]),
+                    protocol::add_player(info, self.pos, self.pitch, self.yaw, self.yaw, 0, &self.hand, &self.name, &state, &abilities),
+                    protocol::set_actor_metadata(self.eid, &meta),
+                    // out of the tab list: it was only needed for the skin
+                    protocol::player_list_remove(&info.uuid),
+                ]
+            }
+        };
+        if matches!(self.look, Look::Entity(_) | Look::Person(_)) {
+            if !self.hand.is_empty() {
+                out.push(protocol::mob_equipment(self.eid, &self.hand, 0, 0, protocol::window::INVENTORY));
+            }
+            if self.armor.iter().any(|a| !a.is_empty()) {
+                out.push(protocol::mob_armor_equipment(self.eid, &self.armor, &ItemDesc::default()));
+            }
+        }
+        out
+    }
+}
+
+impl Server {
+    fn to_viewers(&mut self, i: usize, pks: Vec<Vec<u8>>) {
+        let pup = &self.puppets[i];
+        for p in self.players.values_mut().filter(|p| p.state == State::Spawned && pup.seen_by(p)) {
+            p.out.extend(pks.iter().cloned());
+        }
+    }
+
+    pub(crate) fn add_puppet(&mut self, mut pup: Puppet) -> i64 {
+        pup.eid = self.next_entity_id;
+        self.next_entity_id += 1;
+        if let Look::Person(info) = &mut pup.look {
+            info.entity_id = pup.eid;
+        }
+        let eid = pup.eid;
+        self.puppets.push(pup);
+        self.show_puppet(self.puppets.len() - 1);
+        eid
+    }
+
+    fn show_puppet(&mut self, i: usize) {
+        let pks = self.puppets[i].packets(self.gd.air_id);
+        self.to_viewers(i, pks);
+    }
+
+    fn hide_puppet(&mut self, i: usize) {
+        let pk = protocol::remove_actor(self.puppets[i].eid);
+        self.to_viewers(i, vec![pk]);
+    }
+
+    /// The puppet of this plugin with this entity id.
+    pub(crate) fn puppet_index(&self, plugin: &str, eid: i64) -> Option<usize> {
+        self.puppets.iter().position(|p| p.eid == eid && p.plugin == plugin)
+    }
+
+    pub(crate) fn remove_puppet(&mut self, i: usize) {
+        self.hide_puppet(i);
+        self.puppets.swap_remove(i);
+    }
+
+    /// Changes a puppet; `rebuild` when it must be drawn again from scratch.
+    pub(crate) fn change_puppet(&mut self, i: usize, rebuild: bool, change: impl FnOnce(&mut Puppet)) {
+        if rebuild {
+            self.hide_puppet(i);
+            change(&mut self.puppets[i]);
+            self.show_puppet(i);
+        } else {
+            change(&mut self.puppets[i]);
+            let pk = protocol::set_actor_metadata(self.puppets[i].eid, &self.puppets[i].meta(self.gd.air_id));
+            self.to_viewers(i, vec![pk]);
+        }
+    }
+
+    pub(crate) fn move_puppet(&mut self, i: usize, pos: [f32; 3], yaw: f32, pitch: f32) {
+        let p = &mut self.puppets[i];
+        (p.pos, p.yaw, p.pitch) = (pos, yaw, pitch);
+        let pk = self.puppet_move_packet(i, yaw, pitch);
+        self.to_viewers(i, vec![pk]);
+    }
+
+    fn puppet_move_packet(&self, i: usize, yaw: f32, pitch: f32) -> Vec<u8> {
+        let p = &self.puppets[i];
+        match p.look {
+            // a person is moved like a player, by the eyes
+            Look::Person(_) => protocol::move_player(p.eid, [p.pos[0], p.pos[1] + 1.62, p.pos[2]], pitch, yaw, yaw, 0, true),
+            _ => protocol::move_entity(p.eid, p.pos, pitch, yaw, yaw, true),
+        }
+    }
+
+    pub(crate) fn remove_puppets_of(&mut self, plugin: &str) {
+        for i in (0..self.puppets.len()).rev() {
+            if self.puppets[i].plugin == plugin {
+                self.remove_puppet(i);
+            }
+        }
+    }
+
+    pub(crate) fn send_world_puppets(&mut self, sid: SessionId) {
+        let air = self.gd.air_id;
+        let Some(p) = self.players.get_mut(&sid) else { return };
+        for pup in &self.puppets {
+            if pup.seen_by(p) {
+                p.out.extend(pup.packets(air));
+            }
+        }
+    }
+
+    /// A click on an entity: true when it was a puppet. Its plugin hears about it.
+    pub(crate) fn click_puppet(&mut self, sid: SessionId, eid: i64, attack: bool) -> bool {
+        let Some(pup) = self.puppets.iter().find(|p| p.eid == eid) else { return false };
+        let tick = self.ticks;
+        let Some(p) = self.players.get(&sid) else { return true };
+        let d2: f32 = (0..3).map(|i| (p.pos[i] - pup.pos[i]).powi(2)).sum();
+        // a click arrives as more than one packet: once is enough
+        if p.dead || !pup.seen_by(p) || d2 > CLICK_REACH * CLICK_REACH || tick < p.ext.last_puppet_click + 4 {
+            return true;
+        }
+        let (plugin, name) = (pup.plugin.clone(), p.name.clone());
+        self.players.get_mut(&sid).unwrap().ext.last_puppet_click = tick;
+        if let Some(idx) = self.plugins.index_of(&plugin) {
+            self.plugin_event(idx, json!({"event": "entity_click", "player": name, "entity": eid, "attack": attack}));
+        }
+        true
+    }
+
+    /// The ones that watch turn to each player nearby (every player sees them looking at themselves).
+    pub(crate) fn tick_puppets(&mut self) {
+        if self.ticks % 4 != 0 {
+            return;
+        }
+        for i in 0..self.puppets.len() {
+            let pup = &self.puppets[i];
+            if pup.watches <= 0.0 {
+                continue;
+            }
+            let (at, range) = (pup.pos, pup.watches);
+            let mut turned = Vec::new();
+            for (sid, p) in self.players.iter().filter(|(_, p)| p.state == State::Spawned && pup.seen_by(p)) {
+                let d = [p.pos[0] - at[0], p.pos[1] - (at[1] + 1.62), p.pos[2] - at[2]];
+                let flat = (d[0] * d[0] + d[2] * d[2]).sqrt();
+                if flat < range && flat > 0.1 {
+                    turned.push((*sid, (-d[0]).atan2(d[2]).to_degrees(), (-d[1]).atan2(flat).to_degrees()));
+                }
+            }
+            for (sid, yaw, pitch) in turned {
+                let pk = self.puppet_move_packet(i, yaw, pitch);
+                if let Some(p) = self.players.get_mut(&sid) {
+                    p.out.push(pk);
+                }
+            }
+        }
+    }
+}

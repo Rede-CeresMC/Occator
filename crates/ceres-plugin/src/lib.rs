@@ -29,12 +29,14 @@
 
 pub use serde_json::{Value, json};
 
+mod entity;
 mod event;
 mod item;
 mod player;
 mod storage;
 mod world;
 
+pub use entity::{Entity, EntityBuilder};
 pub use event::{AttackEvent, DamageEvent, DeathEvent, ExplodeEvent, ProjectileHitEvent, RespawnEvent};
 pub use item::{Item, ItemLock};
 pub use player::{GameMode, PlayerInfo, Slot};
@@ -388,6 +390,13 @@ pub trait Plugin {
     fn on_explode(&mut self, event: &mut ExplodeEvent) {}
     /// A player's projectile hit something. Cancelling removes it with no effect.
     fn on_projectile_hit(&mut self, event: &mut ProjectileHitEvent) {}
+    /// A player clicked an entity of this plugin (`attack`: hit it).
+    fn on_entity_click(&mut self, player: &Player, entity: Entity, attack: bool) {}
+    /// A player is about to pick an item up; only after `listen(&["pickup"])`. Return false to
+    /// leave it on the ground.
+    fn on_pickup(&mut self, player: &Player, item: &Item) -> bool {
+        true
+    }
     /// A player answered (or closed) a form this plugin sent.
     fn on_form(&mut self, player: &Player, form: &str, response: FormResponse) {}
     /// A task from [`schedule`] / [`schedule_repeating`] is due.
@@ -530,6 +539,12 @@ pub fn dispatch(plugin: &mut dyn Plugin, event: &[u8]) {
             let mut ev = RespawnEvent::read(&e);
             plugin.on_respawn(&mut ev);
             ev.finish();
+        }
+        "entity_click" => plugin.on_entity_click(&player(), Entity::from_id(e["entity"].as_i64().unwrap_or(0)), e["attack"] == true),
+        "pickup" => {
+            if Item::read(&e["item"]).is_some_and(|item| !plugin.on_pickup(&player(), &item)) {
+                call(json!({"op": "cancel"}));
+            }
         }
         "respawned" => plugin.on_respawned(&player()),
         "explode" => {

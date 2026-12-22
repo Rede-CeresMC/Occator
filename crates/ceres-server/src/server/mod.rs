@@ -62,6 +62,7 @@ mod plants;
 mod players;
 mod potions;
 mod projectiles;
+mod puppets;
 mod skin;
 mod spawners;
 mod support;
@@ -261,6 +262,8 @@ pub struct Server {
     /// players charging with a spear: where they were last tick
     spear_prev: HashMap<SessionId, [f32; 3]>,
     projectiles: Vec<projectiles::Projectile>,
+    /// entities of plugins
+    puppets: Vec<puppets::Puppet>,
     fireworks: Vec<fireworks::Firework>,
     /// sound handle of the record each jukebox plays, to stop it
     jukebox_sounds: HashMap<(usize, [i32; 3]), u64>,
@@ -332,6 +335,7 @@ impl Server {
             redstone: redstone::Redstone::default(),
             spear_prev: HashMap::new(),
             projectiles: Vec::new(),
+            puppets: Vec::new(),
             fireworks: Vec::new(),
             jukebox_sounds: HashMap::new(),
             next_sound_handle: 1,

@@ -13,6 +13,7 @@ struct Teste {
 
 impl Plugin for Teste {
     fn on_enable(&mut self) {
+        listen(&["pickup"]);
         register_command("formteste", "Teste de formulário");
         register_command("formcampos", "Teste de formulário com campos");
         register_command("placar", "Teste de scoreboard e bossbar");
@@ -108,6 +109,15 @@ impl Plugin for Teste {
         if self.mode == "arena" {
             player.add_item(&Item::new("golden_apple"));
         }
+    }
+
+    fn on_entity_click(&mut self, player: &Player, entity: Entity, attack: bool) {
+        entity.set_name("clicado");
+        player.send_message(&format!("clique {} {attack}", entity.id()));
+    }
+
+    fn on_pickup(&mut self, _player: &Player, item: &Item) -> bool {
+        item.id != "minecraft:bedrock"
     }
 
     fn on_chat(&mut self, _player: &Player, message: &str) -> bool {

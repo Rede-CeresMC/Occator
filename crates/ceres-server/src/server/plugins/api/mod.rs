@@ -3,6 +3,7 @@
 
 use super::*;
 
+mod entity;
 mod inventory;
 mod item;
 mod player;
@@ -25,6 +26,7 @@ impl Server {
             Some("inv") => self.inventory_api(op, a),
             Some("world") => self.world_api(op, a),
             Some("block") => self.block_api(op, a),
+            Some("entity") => self.entity_api(&plugin, op, a),
             Some("file") => storage::file_api(&plugin, op, a),
             _ => return self.player_request(&plugin, op, a),
         };

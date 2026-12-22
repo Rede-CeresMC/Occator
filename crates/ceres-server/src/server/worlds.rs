@@ -91,6 +91,7 @@ impl Server {
         self.clear_entities(world);
         self.mobs.retain(|m| m.world != world);
         self.reindex();
+        self.puppets.retain(|p| p.world != world);
         self.forget_world_work(world);
         self.world_rules.remove(&world);
         for p in self.players.values_mut() {

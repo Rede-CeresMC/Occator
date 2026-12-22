@@ -24,6 +24,8 @@ pub(crate) enum Kind {
     LingeringPotion,
     Trident,
     XpBottle,
+    /// only plugins shoot it: flies straight and explodes
+    Fireball,
 }
 
 impl Kind {
@@ -36,6 +38,7 @@ impl Kind {
             Kind::SplashPotion | Kind::LingeringPotion => "minecraft:splash_potion",
             Kind::Trident => "minecraft:thrown_trident",
             Kind::XpBottle => "minecraft:xp_bottle",
+            Kind::Fireball => "minecraft:fireball",
         }
     }
     pub(crate) fn name(self) -> &'static str {
@@ -48,12 +51,18 @@ impl Kind {
             Kind::LingeringPotion => "lingering_potion",
             Kind::Trident => "trident",
             Kind::XpBottle => "xp_bottle",
+            Kind::Fireball => "fireball",
         }
+    }
+    pub(crate) fn from_name(name: &str) -> Option<Kind> {
+        let all = [Kind::Snowball, Kind::Egg, Kind::EnderPearl, Kind::Arrow, Kind::SplashPotion, Kind::XpBottle, Kind::Fireball];
+        all.into_iter().find(|k| k.name() == name)
     }
     fn gravity(self) -> f32 {
         match self {
             Kind::Arrow | Kind::SplashPotion | Kind::LingeringPotion | Kind::Trident => 0.05,
             Kind::XpBottle => 0.1,
+            Kind::Fireball => 0.0,
             _ => 0.03,
         }
     }
@@ -87,6 +96,9 @@ pub(crate) struct Projectile {
 impl Projectile {
     pub(crate) fn eid(&self) -> i64 {
         self.entity_id
+    }
+    pub(crate) fn at(&self) -> [f32; 3] {
+        self.pos
     }
 }
 
@@ -481,6 +493,7 @@ impl Server {
                 self.burst_potion(pr.world, at, pr.potion, pr.kind == Kind::LingeringPotion, target, pr.owner);
             }
             Kind::XpBottle => self.burst_xp_bottle(pr.world, at),
+            Kind::Fireball => self.explode_with(pr.world, at, &mobs::fight::Blast { power: 1.0, attacker: Some(pr.owner), ..Default::default() }),
             Kind::Trident => {
                 // stopped where the loaded world ends: it lands there as an item
                 if let Some(it) = pr.item.clone().filter(|_| pr.pickup) {
@@ -536,6 +549,7 @@ impl Server {
                 self.burst_potion(pr.world, at, pr.potion, pr.kind == Kind::LingeringPotion, None, pr.owner);
             }
             Kind::Trident => {}
+            Kind::Fireball => self.explode_with(pr.world, at, &mobs::fight::Blast { power: 1.0, attacker: Some(pr.owner), ..Default::default() }),
             Kind::XpBottle => self.burst_xp_bottle(pr.world, at),
             Kind::EnderPearl => {
                 if self.players.get(&pr.owner).is_some_and(|p| p.world == pr.world && !p.dead) {

@@ -219,6 +219,16 @@ impl Server {
                 if dx * dx + dz * dz > 1.6 * 1.6 || dy.abs() > 1.5 {
                     continue;
                 }
+                if !self.rules(world).item_pickup {
+                    continue;
+                }
+                if self.any_listener("pickup") {
+                    let Some(name) = self.players.get(&sid).map(|p| p.name.clone()) else { continue };
+                    let ev = serde_json::json!({"event": "pickup", "player": name, "item": self.item_view(&item_stack), "entity": item_eid});
+                    if !self.plugins_allow(ev) {
+                        continue;
+                    }
+                }
                 let Some(p) = self.players.get_mut(&sid) else { continue };
                 let (changed, rem) = p.inventory.add_item(item_stack.clone(), &self.gd);
                 if changed.is_empty() && gm != 1 {

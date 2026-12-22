@@ -2,7 +2,7 @@
 passes a JSON request to the server and says the answer in the chat."""
 import sys, os, struct, json, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from bedrock_client import Client, uvarint, string
+from bedrock_client import Client, uvarint, string, svarint
 
 ok = True
 def check(cond, what):
@@ -156,5 +156,40 @@ check(not p["dead"] and p["health"] == 20 and p["x"] == 300.5 and p["y"] > 80, f
 check(api(c, "inv.count", player=ME, id="diamond")["count"] == 3, "the inventory was kept")
 check(api(c, "inv.count", player=ME, id="golden_apple")["count"] == 1, "and the respawn kit arrived")
 command(c, "/modo nada")
+print("entities")
+api(c, "player.teleport", player=ME, x=300.5, y=90, z=300.5)
+n = len(c.received)
+r = api(c, "entity.spawn", world="world", x=302, y=90, z=300.5, look="entity", type="minecraft:villager_v2", name="§aLoja", watches=6)
+shop = r.get("entity", 0)
+check(shop and any(b"villager_v2" in d and "§aLoja".encode() in d for d in got(c, n, 0x0d)), f"a shopkeeper appears ({r})")
+c.pump(0.4)
+check(got(c, n, 0x12), "and looks at who is near")
+n = len(c.received)
+api(c, "entity.spawn", world="world", x=300, y=92, z=300, look="text", name="linha 1\nlinha 2")
+check(any(b"falling_block" in d and b"linha 2" in d for d in got(c, n, 0x0d)), "floating text")
+n = len(c.received)
+api(c, "entity.spawn", world="world", x=300, y=92, z=300, look="text", name="segredo", viewers=["Outro"])
+check(not any(b"segredo" in d for d in got(c, n, 0x0d)), "an entity for someone else is not sent")
+r = api(c, "entity.spawn", world="world", x=299, y=90, z=299, look="person", skin_of=ME, name="Sosia")
+check(r.get("entity") and any(b"Sosia" in d for d in got(c, n, 0x0c)), f"a person with a skin ({r})")
+n = len(c.received)
+c.send(uvarint(0x1e) + svarint(0) + bytes(1) + uvarint(3) + uvarint(0) + uvarint(shop) + uvarint(1) + svarint(0)
+       + bytes(1) + bytes(8) + struct.pack("<fff", *c.pos) + struct.pack("<fff", 0, 0, 0))
+c.pump(0.4)
+check(said(n, f"clique {shop} true"), "hitting it reaches the plugin")
+check(any(b"clicado" in d for d in got(c, n, 0x27)), "which changes its name")
+api(c, "clear_inventory", player=ME)
+for item in ("bedrock", "emerald"):
+    api(c, "world.drop_item", world="world", x=300.5, y=90.5, z=300.5, item={"id": item}, pickup_delay=0)
+c.pump(0.3)
+check(api(c, "inv.count", player=ME, id="emerald")["count"] == 1 and api(c, "inv.count", player=ME, id="bedrock")["count"] == 0, "a plugin decides what can be picked up")
+api(c, "player.teleport", player=ME, x=300.5, y=90, z=300.5, yaw=0, pitch=0)
+api(c, "block.fill", world="world", **{"from": {"x": 298, "y": 89, "z": 308}, "to": {"x": 303, "y": 94, "z": 308}}, block="white_wool")
+r = api(c, "entity.shoot", player=ME, projectile="fireball", speed=1)
+check(r.get("entity"), f"a fireball is shot ({r})")
+c.pump(1.2)
+air = sum(api(c, "block.get", world="world", x=x, y=91, z=308)["block"] == "minecraft:air" for x in (299, 300, 301))
+check(air > 0, f"and explodes on the wall ({air} blocks)")
+check(api(c, "entity.remove", entity=shop).get("ok") and api(c, "entity.get", entity=shop).get("error"), "entity.remove")
 print("PASS" if ok else "FAILED")
 sys.exit(0 if ok else 1)

@@ -13,7 +13,7 @@ Meta: fazer um servidor inteiro (BedWars, FFA, duels, rankup...) só com plugins
 - [x] Inventário: ler/gravar slots, armadura, mão secundária, contar, remover
 - [ ] Eventos de clique e craft no inventário
 - [x] Mundo: blocos, preencher, criar (void/plano/normal), carregar, descarregar, copiar modelo, resetar, regras por mundo
-- [ ] Entidades de plugin: NPC, texto flutuante, item/bloco exposto, projétil com evento de acerto
+- [x] Entidades de plugin: NPC, texto flutuante, item/bloco exposto, cliques, bola de fogo, evento de coleta
 - [x] Combate por mundo: knockback, intervalo de golpes, alcance
 - [x] Explosão com lista de blocos
 

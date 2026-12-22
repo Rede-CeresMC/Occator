@@ -267,6 +267,7 @@ impl Server {
         }
         let name = p.name.clone();
         self.plugin_event(idx, json!({"event": "disable"}));
+        self.remove_puppets_of(&name);
         let with_menu: Vec<SessionId> = self
             .players
             .iter()
@@ -289,6 +290,7 @@ impl Server {
         let Some(p) = self.plugins.list.get_mut(idx) else { return };
         p.switch_off();
         let name = p.name.clone();
+        self.remove_puppets_of(&name);
         let with_menu: Vec<SessionId> = self
             .players
             .iter()

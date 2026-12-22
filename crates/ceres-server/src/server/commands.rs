@@ -426,6 +426,8 @@ impl Server {
         gone.extend(self.items.iter().filter(|it| it.world == old).map(|it| it.entity_id));
         gone.extend(self.mobs.iter().filter(|m| m.world == old).map(|m| m.entity_id));
         gone.extend(self.xp_orbs.iter().filter(|o| o.world == old).map(|o| o.entity_id));
+        gone.extend(self.puppets.iter().filter(|o| o.world == old).map(|o| o.eid));
+        gone.extend(self.projectiles.iter().filter(|o| o.world == old).map(|o| o.eid()));
 
         let spawn = self.worlds.worlds[world].safe_spawn(&self.gd);
         let feet = feet.unwrap_or([spawn[0] as f32 + 0.5, spawn[1] as f32, spawn[2] as f32 + 0.5]);
