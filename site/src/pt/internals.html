@@ -34,7 +34,7 @@
   <li>O servidor pede memória ao plugin (<code>ceres_alloc</code>), escreve o JSON lá e chama <code>ceres_event</code>.</li>
   <li>O <code>dispatch</code> do plugin lê o JSON e chama o método certo de <code>Plugin</code>.</li>
   <li>Cada chamada da API dentro do plugin vira um <strong>pedido</strong>: JSON passado para a função do servidor <code>ceres.call</code>.</li>
-  <li>Quando <code>ceres_event</code> retorna, o servidor executa os pedidos da fila, na ordem.</li>
+  <li>O servidor executa cada pedido na hora e devolve a resposta; quando <code>ceres_event</code> retorna, o evento acabou.</li>
 </ol>
 <p>Cada plugin roda na própria instância do <a href="https://github.com/wasmi-labs/wasmi">wasmi</a>, com memória própria. Os plugins não veem uns aos outros, nem a memória do servidor, arquivos ou a rede.</p>
 
@@ -54,7 +54,7 @@
   <tr><td><code>take_answer</code></td><td><code>(ptr: i32)</code></td><td>copia essa resposta para <code>ptr</code> (que precisa ter espaço)</td></tr>
 </table>
 <p>A macro <code>ceres_plugin::plugin!</code> escreve os dois exports para você, e <code>ceres_plugin::call</code> embrulha os dois imports. Um módulo sem <code>memory</code>, <code>ceres_alloc</code> ou <code>ceres_event</code> não carrega e mostra uma mensagem como “no ceres_alloc: is ceres_plugin::plugin!(...) missing?”.</p>
-<p>Pedidos maiores que 4 MB são cortados em 4 MB (e viram JSON inválido).</p>
+<p>Pedidos maiores que 8 MB são recusados.</p>
 
 <h2 id="events-json">JSON dos eventos</h2>
 <p>Todo evento tem um campo <code>"event"</code>. Os outros dependem do tipo:</p>
@@ -76,8 +76,8 @@
 <p>Campos novos podem aparecer com o tempo; ignore os que você não conhece.</p>
 
 <h2 id="ops">JSON dos pedidos (ops)</h2>
-<p>Todo pedido tem um campo <code>"op"</code>. Quatro são respondidos na hora; o resto entra na fila e responde <code>{"ok": true}</code>.</p>
-<h3 id="immediate">Respondidos na hora</h3>
+<p>Todo pedido tem um campo <code>"op"</code>, e todos são respondidos na hora: <code>{"ok": true}</code>, os dados pedidos ou <code>{"error": "motivo"}</code>.</p>
+<h3 id="immediate">Gerais</h3>
 <table>
   <tr><th><code>op</code></th><th>Campos</th><th>Resposta</th></tr>
   <tr><td><code>players</code></td><td>—</td><td><code>{"players": ["Steve", …]}</code></td></tr>
@@ -85,7 +85,7 @@
   <tr><td><code>schedule</code></td><td><code>delay</code>, <code>period</code> opcional</td><td><code>{"task": id}</code> ou <code>{"error": "too many tasks"}</code></td></tr>
   <tr><td><code>cancel_task</code></td><td><code>task</code></td><td><code>{"ok": true}</code></td></tr>
 </table>
-<h3 id="queued">Na fila até o evento retornar</h3>
+<h3 id="queued">Jogadores, menus e eventos</h3>
 <table>
   <tr><th><code>op</code></th><th>Campos</th></tr>
   <tr><td><code>log</code></td><td><code>text</code></td></tr>
@@ -106,14 +106,20 @@
 </table>
 <p>Um item é <code>{"id": "minecraft:diamond", "count": 1, "meta": 0, "name": null, "lore": []}</code>; só o <code>id</code> é obrigatório. Um <code>op</code> desconhecido aparece no console como “unknown request” e é ignorado.</p>
 
-<h2 id="request-timing">Quando os pedidos rodam</h2>
-<p>Os pedidos da fila rodam <strong>depois</strong> que o plugin retorna do evento, na ordem em que foram feitos. Na prática:</p>
-<ul>
-  <li><code>player.teleport(…)</code> seguido de <code>player.send_message(…)</code> chegam nessa ordem, mas nenhum dos dois aconteceu ainda enquanto seu código está rodando.</li>
-  <li>Nada do que você pede muda o estado que você está olhando durante o evento (<code>online_players()</code> continua igual).</li>
-  <li>Um evento cancelável é cancelado se houve <em>qualquer</em> pedido <code>cancel</code> — a ordem não importa.</li>
-  <li>Até 10.000 pedidos por evento são guardados; os seguintes são descartados.</li>
-</ul>
+<h3 id="ops-more">O resto</h3>
+<p>Usados pelas funções de <code>ceres_plugin</code>; o código dela mostra os campos de cada um.</p>
+<table>
+  <tr><th>Grupo</th><th>ops</th></tr>
+  <tr><td><code>player.*</code></td><td>get, set, teleport, velocity, damage, kill, respawn, effect, clear_effects, visible, sound, stop_sound, particle, title, tip, popup, toast, kick, command, close_window</td></tr>
+  <tr><td><code>inv.*</code></td><td>get, held, set, add, count, remove</td></tr>
+  <tr><td><code>block.*</code></td><td>get, set, set_many, fill</td></tr>
+  <tr><td><code>world.*</code></td><td>list, create, load, copy, delete, unload, reset, clear_entities, get, set, rules, explode, drop_item, sound, particle, lightning</td></tr>
+  <tr><td><code>entity.*</code></td><td>spawn, shoot, get, name, item, move, viewers, remove</td></tr>
+  <tr><td><code>file.*</code></td><td>read, write, delete, list</td></tr>
+</table>
+
+<h2 id="request-timing">Quando os pedidos acontecem</h2>
+<p>Um pedido é executado <strong>na hora</strong>, e a resposta diz como foi: um bloco colocado pelo plugin já pode ser lido na linha seguinte. Eventos causados por um pedido funcionam assim: os que perguntam (canceláveis) vão na hora para os <em>outros</em> plugins; os que só avisam entram na fila e são entregues depois do evento atual.</p>
 
 <h2 id="loading">Carregamento e compilação</h2>
 <ol>

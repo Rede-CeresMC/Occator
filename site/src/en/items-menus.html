@@ -8,6 +8,14 @@
     pub meta: u32,
     pub name: Option&lt;String&gt;,
     pub lore: Vec&lt;String&gt;,
+    pub damage: u32,
+    pub unbreakable: bool,
+    pub enchants: BTreeMap&lt;String, u32&gt;,
+    pub glint: bool,
+    pub color: Option&lt;u32&gt;,
+    pub lock: Option&lt;ItemLock&gt;,
+    pub keep_on_death: bool,
+    pub tag: Value,
 }</code></pre>
 <p>Built with a chain of methods:</p>
 <table>
@@ -17,12 +25,18 @@
   <tr><td><code>.meta(n)</code></td><td>the item's data value (variants of old-style items)</td></tr>
   <tr><td><code>.name("§b…")</code></td><td>custom name (up to 256 characters)</td></tr>
   <tr><td><code>.lore(&amp;["…", "…"])</code></td><td>lines under the name (up to 32 lines, 256 characters each)</td></tr>
+  <tr><td><code>.enchant("sharpness", 3)</code></td><td>any enchantment, any level</td></tr>
+  <tr><td><code>.unbreakable()</code></td><td>never wears out</td></tr>
+  <tr><td><code>.glint()</code></td><td>shines without an enchantment</td></tr>
+  <tr><td><code>.color(0xff0000)</code></td><td>dyes leather armour</td></tr>
+  <tr><td><code>.lock(ItemLock::Slot)</code></td><td>cannot leave its slot (<code>Slot</code>) or the inventory (<code>Inventory</code>); the server enforces it</td></tr>
+  <tr><td><code>.keep_on_death()</code></td><td>stays with the player after dying</td></tr>
+  <tr><td><code>.tag(json!({"kit": 7}))</code></td><td>your plugin's own data: it goes with the item wherever it goes, and comes back in <code>item.tag</code></td></tr>
 </table>
 <p>The server looks the id up in the vanilla item list. An unknown id is dropped: that slot stays empty, and <code>give</code> does nothing.</p>
 <pre><code class="language-rust">let sword = Item::new("diamond_sword")
     .name("§6§lExcalibur")
     .lore(&amp;["§7Damage +5", "§8Legendary"]);
-let pane = Item::new("black_stained_glass_pane").name(" "); // blank name: no tooltip text</code></pre>
 
 <h2 id="menus">Menus</h2>
 <pre><code class="language-rust">pub struct Menu {
@@ -107,7 +121,6 @@ fn shop() -&gt; Menu {
     m.set(11, Item::new("diamond").name("§bDiamond").lore(&amp;["§7Click to get 1 diamond"]));
     m.set(13, Item::new("ender_pearl").name("§dJump").lore(&amp;["§7Takes you 10 blocks up", "§7(the menu goes along)"]));
     m.set(15, Item::new("barrier").name("§cClose"));
-    m.fill(Item::new("black_stained_glass_pane").name(" "));
     m
 }
 

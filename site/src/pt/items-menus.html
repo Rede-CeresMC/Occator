@@ -8,6 +8,14 @@
     pub meta: u32,
     pub name: Option&lt;String&gt;,
     pub lore: Vec&lt;String&gt;,
+    pub damage: u32,
+    pub unbreakable: bool,
+    pub enchants: BTreeMap&lt;String, u32&gt;,
+    pub glint: bool,
+    pub color: Option&lt;u32&gt;,
+    pub lock: Option&lt;ItemLock&gt;,
+    pub keep_on_death: bool,
+    pub tag: Value,
 }</code></pre>
 <p>Montado com métodos encadeados:</p>
 <table>
@@ -17,6 +25,13 @@
   <tr><td><code>.meta(n)</code></td><td>o valor de dado do item (variantes dos itens antigos)</td></tr>
   <tr><td><code>.name("§b…")</code></td><td>nome personalizado (até 256 caracteres)</td></tr>
   <tr><td><code>.lore(&amp;["…", "…"])</code></td><td>linhas embaixo do nome (até 32 linhas de 256 caracteres)</td></tr>
+  <tr><td><code>.enchant("sharpness", 3)</code></td><td>qualquer encantamento, qualquer nível</td></tr>
+  <tr><td><code>.unbreakable()</code></td><td>nunca gasta</td></tr>
+  <tr><td><code>.glint()</code></td><td>brilha sem encantamento</td></tr>
+  <tr><td><code>.color(0xff0000)</code></td><td>tinge armadura de couro</td></tr>
+  <tr><td><code>.lock(ItemLock::Slot)</code></td><td>não sai do slot (<code>Slot</code>) ou do inventário (<code>Inventory</code>); o servidor garante</td></tr>
+  <tr><td><code>.keep_on_death()</code></td><td>continua com o jogador depois de morrer</td></tr>
+  <tr><td><code>.tag(json!({"kit": 7}))</code></td><td>dados do seu plugin: vão com o item para onde ele for, e voltam em <code>item.tag</code></td></tr>
 </table>
 <p>O servidor procura o id na lista de itens vanilla. Um id desconhecido é descartado: o slot fica vazio e o <code>give</code> não faz nada.</p>
 <pre><code class="language-rust">let espada = Item::new("diamond_sword")
@@ -107,7 +122,6 @@ fn loja() -&gt; Menu {
     m.set(11, Item::new("diamond").name("§bDiamante").lore(&amp;["§7Clique para ganhar 1 diamante"]));
     m.set(13, Item::new("ender_pearl").name("§dPular").lore(&amp;["§7Leva você 10 blocos para cima", "§7(o menu vai junto)"]));
     m.set(15, Item::new("barrier").name("§cFechar"));
-    m.fill(Item::new("black_stained_glass_pane").name(" "));
     m
 }
 

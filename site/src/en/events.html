@@ -20,6 +20,27 @@
     fn on_item_drop(&amp;mut self, player: &amp;Player, item: &amp;str) -&gt; bool { true }
     fn on_damage(&amp;mut self, player: &amp;Player, amount: f32) -&gt; bool { true }
     fn on_attack(&amp;mut self, attacker: &amp;Player, target: &amp;Player) -&gt; bool { true }
+    fn on_consume(&amp;mut self, player: &amp;Player, item: &amp;Item) -&gt; bool { true }
+    fn on_craft(&amp;mut self, player: &amp;Player, item: &amp;Item) -&gt; bool { true }
+    fn on_cheat(&amp;mut self, player: &amp;Player, check: &amp;str, detail: &amp;str, score: f32) -&gt; bool { true }
+    // events you can change
+    fn on_login(&amp;mut self, event: &amp;mut LoginEvent) {}
+    fn on_damage_event(&amp;mut self, event: &amp;mut DamageEvent) {}
+    fn on_attack_event(&amp;mut self, event: &amp;mut AttackEvent) {}
+    fn on_death(&amp;mut self, event: &amp;mut DeathEvent) {}
+    fn on_respawn(&amp;mut self, event: &amp;mut RespawnEvent) {}
+    fn on_respawned(&amp;mut self, player: &amp;Player) {}
+    fn on_explode(&amp;mut self, event: &amp;mut ExplodeEvent) {}
+    fn on_projectile_hit(&amp;mut self, event: &amp;mut ProjectileHitEvent) {}
+    fn on_sign(&amp;mut self, event: &amp;mut SignEvent) {}
+    fn on_entity_click(&amp;mut self, player: &amp;Player, entity: Entity, attack: bool) {}
+    // frequent: only after listen(&amp;["..."])
+    fn on_move(&amp;mut self, player: &amp;Player, from: [f64; 3], to: [f64; 3]) -&gt; bool { true }
+    fn on_toggle(&amp;mut self, player: &amp;Player, action: &amp;str, on: bool) -&gt; bool { true }
+    fn on_held_item(&amp;mut self, player: &amp;Player, slot: u32, item: Option&lt;&amp;Item&gt;) -&gt; bool { true }
+    fn on_swing(&amp;mut self, player: &amp;Player) {}
+    fn on_pickup(&amp;mut self, player: &amp;Player, item: &amp;Item) -&gt; bool { true }
+    fn on_inventory_move(&amp;mut self, event: &amp;InventoryMove) -&gt; bool { true }
 }</code></pre>
 
 <h2 id="lifecycle">Lifecycle</h2>
@@ -114,6 +135,48 @@
 <p>A player hits another player: a melee hit (within 6 blocks, same world) or a spear thrust. Only fired when the hit is possible at all: <code>pvp=on</code>, neither player is dead, both are in the same world, and the target is not in creative or spectator. Cancelled: the hit does nothing. If it goes through, <code>on_damage</code> follows for the target.</p>
 <p>Arrows, tridents and other projectiles do not fire <code>on_attack</code>; the target still gets <code>on_damage</code>, so cancel there to protect a player from everything.</p>
 
+<h2 id="changeable">Events you can change</h2>
+<p>These receive an event whose fields can be changed; most also have <code>event.cancel()</code>. When several plugins listen, each one sees what the previous ones changed.</p>
+<table>
+  <tr><th>Event</th><th>When</th><th>What can be changed</th></tr>
+  <tr><td><code>on_login</code></td><td>someone is logging in, before anything is loaded: <code>name</code>, <code>xuid</code>, <code>address</code>, <code>verified</code>, <code>op</code></td><td><code>event.refuse("reason")</code> keeps them out</td></tr>
+  <tr><td><code>on_damage_event</code></td><td>damage of any kind, with <code>cause</code>, <code>attacker</code>, <code>projectile</code>, <code>final_amount</code> and <code>is_lethal()</code></td><td><code>amount</code>, <code>knockback</code>, cancel</td></tr>
+  <tr><td><code>on_attack_event</code></td><td>a player hits another; <code>distance</code></td><td>cancel</td></tr>
+  <tr><td><code>on_death</code></td><td>about to die; <code>killer</code> also counts who pushed them into the void</td><td><code>message</code>, <code>keep_inventory</code>, <code>instant_respawn</code>, cancel (stays alive)</td></tr>
+  <tr><td><code>on_respawn</code></td><td>coming back from death</td><td><code>world</code>, <code>pos</code>, <code>yaw</code></td></tr>
+  <tr><td><code>on_explode</code></td><td>an explosion is about to break blocks</td><td><code>blocks</code> (take out the ones to keep), cancel</td></tr>
+  <tr><td><code id="on_projectile_hit">on_projectile_hit</code></td><td>a projectile hit a player (<code>target</code>) or a block</td><td>cancel (it disappears with no effect)</td></tr>
+  <tr><td><code>on_sign</code></td><td>a sign was written; <code>back</code> says which side</td><td><code>text</code>, cancel</td></tr>
+</table>
+<pre><code class="language-rust">fn on_damage_event(&amp;mut self, event: &amp;mut DamageEvent) {
+    if event.cause == "void" &amp;&amp; self.playing(&amp;event.player) {
+        event.amount = 1000.0; // out at once
+    } else if self.teammates(&amp;event.player, event.attacker.as_ref()) {
+        event.cancel();
+    }
+}</code></pre>
+
+<h2 id="listen">Frequent events</h2>
+<p>These can happen many times a second, so they only come to a plugin that asked, usually in <code>on_enable</code>: <code>listen(&amp;["move", "toggle"])</code>. All but <code>on_swing</code> return <code>false</code> to refuse.</p>
+<table>
+  <tr><th>listen</th><th>Event</th><th>When</th></tr>
+  <tr><td><code>move</code></td><td><code>on_move</code></td><td>walked into another block (not every small step). Refused: back to where they were</td></tr>
+  <tr><td><code>toggle</code></td><td><code>on_toggle</code></td><td>started or stopped <code>sneak</code>, <code>sprint</code>, <code>swim</code>, <code>glide</code>, <code>crawl</code>, <code>fly</code>, or a <code>jump</code>. Only <code>fly</code> can be refused</td></tr>
+  <tr><td><code>held_item</code></td><td><code>on_held_item</code></td><td>chose another hotbar slot</td></tr>
+  <tr><td><code>swing</code></td><td><code>on_swing</code></td><td>swung the arm, even at the air</td></tr>
+  <tr><td><code>pickup</code></td><td><code>on_pickup</code></td><td>is about to take an item from the ground</td></tr>
+  <tr><td><code>inventory</code></td><td><code>on_inventory_move</code></td><td>moves an item in the inventory or in an open container: <code>item</code>, <code>count</code>, <code>from</code>, <code>to</code>, <code>replaced</code>, <code>container</code></td></tr>
+</table>
+<pre><code class="language-rust">// double jump: allowed to fly, but the attempt becomes a jump
+fn on_toggle(&amp;mut self, player: &amp;Player, action: &amp;str, on: bool) -&gt; bool {
+    if action == "fly" &amp;&amp; on {
+        player.launch([0.0, 0.9, 0.0], 60);
+        return false;
+    }
+    true
+}</code></pre>
+<p><code>on_craft</code> and <code>on_consume</code> (finished eating or drinking) need no <code>listen</code>. <code>on_cheat</code> is on the <a href="anticheat.html">anti-cheat</a> page, <code>on_entity_click</code> on the <a href="entities.html">entities</a> page.</p>
+
 <h2 id="block">The <code>Block</code> type</h2>
 <pre><code class="language-rust">pub struct Block {
     pub name: String,   // "minecraft:stone"
@@ -149,6 +212,6 @@
 <h2 id="order">Order and chaining</h2>
 <ul>
   <li>Events are delivered one at a time, never in parallel. A plugin never sees two events at once.</li>
-  <li>A request can cause new events (opening a menu over another one closes the first → <code>on_menu_close</code>). Those are queued and delivered right after the current one, up to 64 events in a chain; the rest are dropped with a warning.</li>
+  <li>A request can cause new events (opening a menu over another one closes the first → <code>on_menu_close</code>). Those are queued and delivered right after the current one, up to 256 events in a chain; the rest are dropped with a warning.</li>
   <li>Non-cancellable events (join, quit, command…) go to plugins in load order: alphabetical by folder name.</li>
 </ul>

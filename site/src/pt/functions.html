@@ -4,15 +4,15 @@
 <table>
   <tr><th>Função</th><th>O que faz</th><th>Resposta</th></tr>
   <tr><td><a href="#register_command"><code>register_command</code></a></td><td>cria um comando para os jogadores</td><td><span class="badge now">na hora</span></td></tr>
-  <tr><td><a href="#log"><code>log</code></a></td><td>escreve no console</td><td>depois do evento</td></tr>
-  <tr><td><a href="#broadcast"><code>broadcast</code></a></td><td>mensagem para todos</td><td>depois do evento</td></tr>
-  <tr><td><a href="#run_console_command"><code>run_console_command</code></a></td><td>roda um comando como o console</td><td>depois do evento</td></tr>
+  <tr><td><a href="#log"><code>log</code></a></td><td>escreve no console</td><td><span class="badge now">na hora</span></td></tr>
+  <tr><td><a href="#broadcast"><code>broadcast</code></a></td><td>mensagem para todos</td><td><span class="badge now">na hora</span></td></tr>
+  <tr><td><a href="#run_console_command"><code>run_console_command</code></a></td><td>roda um comando como o console</td><td><span class="badge now">na hora</span></td></tr>
   <tr><td><a href="#online_players"><code>online_players</code></a></td><td>lista quem está online</td><td><span class="badge now">na hora</span></td></tr>
   <tr><td><a href="#proxy_value"><code>proxy_value</code></a></td><td>lê um valor que a proxy mandou</td><td><span class="badge now">na hora</span></td></tr>
   <tr><td><a href="tasks.html"><code>schedule</code>, <code>schedule_repeating</code>, <code>cancel_task</code></a></td><td>temporizadores</td><td><span class="badge now">na hora</span></td></tr>
   <tr><td><a href="#call"><code>call</code></a></td><td>pedido JSON direto</td><td>depende da operação</td></tr>
 </table>
-<p>As funções “na hora” são respondidas pelo servidor enquanto seu código roda. As outras entram numa fila e são executadas logo depois que o evento retorna (veja <a href="internals.html#request-timing">quando os pedidos rodam</a>).</p>
+<p>Toda função é executada enquanto o seu código roda: quando ela retorna, já foi feita.</p>
 
 <h2 id="register_command"><code>register_command</code></h2>
 <div class="sig">fn register_command(name: &amp;str, description: &amp;str)</div>
@@ -62,6 +62,10 @@ run_console_command("time day");</code></pre>
 <pre><code class="language-rust">for p in online_players() {
     p.send_actionbar("§aXP em dobro ativado!");
 }</code></pre>
+
+<h2 id="listen"><code>listen</code></h2>
+<div class="sig">fn listen(events: &amp;[&amp;str])</div>
+<p>Pede os <a href="events.html#listen">eventos frequentes</a>, que sem isso não chegam.</p>
 
 <h2 id="call"><code>call</code></h2>
 <div class="sig">fn call(request: Value) -&gt; Value</div>

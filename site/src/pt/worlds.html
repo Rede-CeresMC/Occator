@@ -1,0 +1,73 @@
+<!-- title: Mundos e arquivos -->
+<p class="lead">Criar, copiar e resetar mundos, suas regras e blocos, e os arquivos que um plugin guarda.</p>
+
+<p>Tudo aqui acontece na hora: quando a função retorna, já foi feito. O que pode falhar devolve <code>Result</code>, com o motivo no texto.</p>
+
+<h2 id="world"><code>World</code></h2>
+<table>
+  <tr><th>Método</th><th>O que faz</th></tr>
+  <tr><td><code>World::create(name, Generator::Void)</code></td><td>cria e abre um mundo: <code>Void</code> (uma pequena plataforma), <code>Flat</code> ou <code>Normal(semente)</code></td></tr>
+  <tr><td><code>World::load(name, autosave)</code></td><td>abre uma pasta de <code>worlds/</code>; com <code>autosave</code> falso nada é gravado no disco</td></tr>
+  <tr><td><code>World::loaded()</code></td><td>os mundos abertos</td></tr>
+  <tr><td><code>.copy_to(name)</code></td><td>copia um mundo <strong>fechado</strong> para outra pasta</td></tr>
+  <tr><td><code>.reset()</code></td><td>volta ao que está no disco, com os jogadores dentro</td></tr>
+  <tr><td><code>.unload()</code></td><td>fecha; os jogadores vão para o mundo padrão</td></tr>
+  <tr><td><code>.delete()</code></td><td>apaga um mundo fechado que um plugin criou ou copiou (nunca um que você colocou lá)</td></tr>
+  <tr><td><code>.players()</code></td><td>quem está nele</td></tr>
+  <tr><td><code>.set(json!({"time": 6000, "daylight": false}))</code></td><td><code>time</code>, <code>daylight</code>, <code>autosave</code>, <code>spawn</code></td></tr>
+  <tr><td><code>.block(x, y, z)</code></td><td>nome de um bloco</td></tr>
+  <tr><td><code>.set_block(x, y, z, block)</code></td><td>muda um bloco</td></tr>
+  <tr><td><code>.fill(from, to, block, only)</code></td><td>preenche uma área; com <code>only</code>, só os blocos desse nome</td></tr>
+  <tr><td><code>.explode(pos, &amp;Explosion)</code></td><td>uma explosão; todo campo tem um padrão</td></tr>
+  <tr><td><code>.drop_item(pos, &amp;item, motion)</code></td><td>um item no chão</td></tr>
+  <tr><td><code>.play_sound(...), .particle(...), .lightning(pos)</code></td><td>para todos por perto</td></tr>
+  <tr><td><code>.clear_entities()</code></td><td>remove itens, mobs e projéteis</td></tr>
+</table>
+<h3 id="match">Um mapa para cada partida</h3>
+<pre><code class="language-rust">// "castelo" é o modelo, ninguém joga nele
+let map = World::new("castelo").copy_to("partida_1")?;
+let map = World::load(&amp;map.name, false)?;   // as mudanças ficam na memória
+map.set_rules(json!({"keep_inventory": true, "instant_respawn": true, "void_y": 40}))?;
+// ... a partida acabou:
+map.reset()?;                               // limpo, pronto para a próxima</code></pre>
+
+<h2 id="rules">Regras</h2>
+<p>Cada mundo tem as suas, mudadas com <code>set_rules</code>; as que você não citar ficam como estavam. <em>survival</em> quer dizer: ligada só com <code>survival=on</code>.</p>
+<table>
+  <tr><th>Regra</th><th>Padrão</th><th>Significado</th></tr>
+  <tr><td><code>pvp</code></td><td>on/off</td><td>jogadores se machucam</td></tr>
+  <tr><td><code>hunger</code></td><td>survival</td><td>a barra de fome cai</td></tr>
+  <tr><td><code>natural_regen</code></td><td>true</td><td>a vida volta sozinha</td></tr>
+  <tr><td><code>fall_damage, fire_damage, drowning</code></td><td>true</td><td>cada tipo de dano</td></tr>
+  <tr><td><code>keep_inventory</code></td><td>false</td><td>não perde itens ao morrer</td></tr>
+  <tr><td><code>instant_respawn</code></td><td>false</td><td>sem tela de morte</td></tr>
+  <tr><td><code>block_drops</code></td><td>true</td><td>blocos quebrados dão os itens</td></tr>
+  <tr><td><code>item_pickup</code></td><td>true</td><td>itens podem ser pegos</td></tr>
+  <tr><td><code>explosions</code></td><td>true</td><td>explosões quebram blocos</td></tr>
+  <tr><td><code>liquids</code></td><td>true</td><td>água e lava correm</td></tr>
+  <tr><td><code>random_ticks</code></td><td>survival</td><td>plantas crescem, gelo derrete, fogo se espalha</td></tr>
+  <tr><td><code>mob_spawning</code></td><td>survival</td><td>mobs aparecem sozinhos</td></tr>
+  <tr><td><code>void_y, void_damage</code></td><td>-80, 4</td><td>abaixo dessa altura é o void, e quanto ele tira a cada meio segundo</td></tr>
+  <tr><td><code>kb_horizontal, kb_vertical, kb_enchant</code></td><td>0.4, 0.36, 0.5</td><td>empurrão de um golpe e quanto cada nível de Repulsão soma</td></tr>
+  <tr><td><code>hit_delay</code></td><td>10</td><td>ticks até o mesmo jogador poder ser ferido de novo</td></tr>
+  <tr><td><code>reach</code></td><td>6</td><td>maior golpe aceito, de olho a olho</td></tr>
+  <tr><td><code>criticals</code></td><td>true</td><td>golpes caindo dão 50% a mais</td></tr>
+  <tr><td><code>damage_factor</code></td><td>1</td><td>multiplica o dano dos jogadores</td></tr>
+  <tr><td><code>anticheat</code></td><td>true</td><td>o <a href="anticheat.html">anti-cheat</a> observa aqui</td></tr>
+</table>
+
+<h2 id="storage"><code>Storage</code></h2>
+<p>Arquivos em <code>plugin_data/&lt;Plugin&gt;/</code>. Um plugin não consegue sair da sua pasta.</p>
+<table>
+  <tr><th>Método</th><th>O que faz</th></tr>
+  <tr><td><code>Storage::read(file) / write(file, text)</code></td><td>texto; gravar troca o arquivo inteiro, e uma queda no meio deixa o antigo</td></tr>
+  <tr><td><code>Storage::read_json(file) / write_json(file, &amp;value)</code></td><td>JSON; <code>null</code> quando não há arquivo</td></tr>
+  <tr><td><code>Storage::list(folder), Storage::delete(file)</code></td><td>nomes em uma pasta, e apagar</td></tr>
+</table>
+<pre><code class="language-rust">let file = format!("players/{}.json", player.name.to_lowercase());
+let mut data = Storage::read_json(&amp;file);
+if data.is_null() {
+    data = json!({"wins": 0});
+}
+data["wins"] = json!(data["wins"].as_u64().unwrap_or(0) + 1);
+let _ = Storage::write_json(&amp;file, &amp;data);</code></pre>

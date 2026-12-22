@@ -4,11 +4,10 @@
 <h2 id="table">Todos os limites</h2>
 <table>
   <tr><th>Limite</th><th>Valor</th><th>Quando passa</th></tr>
-  <tr><td>Instruções por evento (combustível)</td><td>200.000.000</td><td>o plugin é desligado (“took too long (endless loop?)”)</td></tr>
+  <tr><td>Instruções por evento (combustível)</td><td>400.000.000</td><td>o plugin é desligado (“took too long (endless loop?)”)</td></tr>
   <tr><td>Memória por plugin</td><td>128 MB</td><td>a alocação falha → o plugin dá trap e é desligado</td></tr>
-  <tr><td>Eventos encadeados</td><td>64</td><td>o resto da cadeia é descartado, com aviso</td></tr>
-  <tr><td>Pedidos por evento</td><td>10.000</td><td>os pedidos a mais são descartados</td></tr>
-  <tr><td>Tamanho de um pedido</td><td>4 MB</td><td>o pedido é cortado e ignorado como inválido</td></tr>
+  <tr><td>Eventos encadeados</td><td>256</td><td>o resto da cadeia é descartado, com aviso</td></tr>
+  <tr><td>Tamanho de um pedido</td><td>8 MB</td><td>o pedido é cortado e ignorado como inválido</td></tr>
   <tr><td>Tarefas pendentes por plugin</td><td>1.000</td><td><code>schedule</code> devolve 0</td></tr>
   <tr><td>Atraso / período de tarefa</td><td>1 tick – 24 h</td><td>ajustado para a faixa</td></tr>
   <tr><td>Formulários pendentes por jogador</td><td>16</td><td>o formulário não é enviado</td></tr>
@@ -20,17 +19,19 @@
   <tr><td>Placar</td><td>15 linhas, 64 caracteres cada e no título</td><td>cortado</td></tr>
   <tr><td>Título da bossbar</td><td>128 caracteres</td><td>cortado</td></tr>
   <tr><td>Coordenadas de teleporte</td><td>finitas, |v| &lt; 30.000.000</td><td>ignorado</td></tr>
+  <tr><td>Arquivo de um plugin</td><td>4 MB</td><td><code>write</code> devolve erro</td></tr>
+  <tr><td><code>World::fill</code></td><td>2.000.000 blocos</td><td>devolve erro; divida entre ticks</td></tr>
 </table>
 
 <h2 id="fuel">Sobre o limite de instruções</h2>
-<p>200 milhões de instruções WebAssembly é muito — bem mais do que qualquer tratamento de evento normal precisa — mas vale por evento e é renovado a cada um. Um tratamento que entra em loop infinito é parado em vez de travar o servidor. Trabalho pesado (varrer milhares de blocos, contas grandes) deve ser dividido entre ticks com <a href="tasks.html">tarefas</a>.</p>
+<p>400 milhões de instruções WebAssembly é muito — bem mais do que qualquer tratamento de evento normal precisa — mas vale por evento e é renovado a cada um. Um tratamento que entra em loop infinito é parado em vez de travar o servidor. Trabalho pesado (varrer milhares de blocos, contas grandes) deve ser dividido entre ticks com <a href="tasks.html">tarefas</a>.</p>
 <p>Os plugins rodam num interpretador, na thread principal do servidor. São rápidos o bastante para lógica de jogo, mas cada milissegundo gasto por um plugin é um milissegundo que o tick espera. Mantenha os tratamentos curtos.</p>
 
 <h2 id="no-filesystem">O que os plugins não podem fazer</h2>
 <ul>
-  <li><strong>Sem arquivos, rede, relógio ou threads.</strong> O módulo só tem os imports <code>ceres</code>. Chamadas da biblioteca padrão que dependem do sistema operacional (<code>std::fs</code>, <code>std::net</code>, <code>std::time::SystemTime::now</code>, <code>std::thread::spawn</code>) falham ou dão panic no <code>wasm32-unknown-unknown</code>. Conte o tempo em ticks com tarefas.</li>
+  <li><strong>Sem rede, relógio ou threads, e só os próprios arquivos.</strong> O módulo só tem os imports <code>ceres</code>. Chamadas da biblioteca padrão que dependem do sistema operacional (<code>std::fs</code>, <code>std::net</code>, <code>std::time::SystemTime::now</code>, <code>std::thread::spawn</code>) falham ou dão panic no <code>wasm32-unknown-unknown</code>. Conte o tempo em ticks com tarefas.</li>
   <li><strong>Sem aleatoriedade do sistema.</strong> Crates que leem entropia do sistema (como <code>getrandom</code>) não funcionam. Use um gerador pseudoaleatório simples com semente e misture algo que muda, como contagem de ticks.</li>
-  <li><strong>Sem estado entre reloads.</strong> Um reload ou reinício começa o plugin do <code>Default::default()</code>. Até existir uma API de armazenamento, guarde fora do plugin o que precisa durar.</li>
+  <li><strong>O estado não passa de um reload para outro.</strong> Um reload ou reinício começa o plugin de <code>Default::default()</code>. O que precisa durar vai no <a href="worlds.html#storage"><code>Storage</code></a>.</li>
   <li><strong>Sem acesso a outros plugins</strong>, nem à memória do servidor.</li>
 </ul>
 

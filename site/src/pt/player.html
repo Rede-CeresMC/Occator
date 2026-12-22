@@ -1,5 +1,5 @@
 <!-- title: Jogador -->
-<p class="lead">Um <code>Player</code> é um jogador online, identificado pelo nome. Os métodos dele mandam pedidos ao servidor, que executa logo depois do evento atual.</p>
+<p class="lead">Um <code>Player</code> é um jogador online, identificado pelo nome. Os métodos dele mandam pedidos ao servidor, que executa na hora.</p>
 
 <pre><code class="language-rust">pub struct Player {
     pub name: String,
@@ -20,7 +20,7 @@ Player::new("Steve").send_message("§eOi do console!");</code></pre>
 
 <h3 id="protocol"><code>protocol</code></h3>
 <div class="sig">fn protocol(&amp;self) -&gt; u32</div>
-<p>Protocolo do jogo do jogador: <code>2225</code> = 1.26.60, <code>2193</code> = 1.26.50/1.26.52, <code>0</code> se não estiver online. Serve para avisar quem está numa versão que outro servidor da rede não aceita.</p>
+<p>Protocolo do jogo do jogador: <code>2259</code> = 1.26.70, <code>2225</code> = 1.26.60, <code>2193</code> = 1.26.50/1.26.52, <code>0</code> se não estiver online. Serve para avisar quem está numa versão que outro servidor da rede não aceita.</p>
 
 <h3 id="proxy_value"><code>proxy_value</code></h3>
 <div class="sig">fn proxy_value(&amp;self, channel: &amp;str) -&gt; Option&lt;String&gt;</div>
@@ -57,12 +57,43 @@ Player::new("Steve").send_message("§eOi do console!");</code></pre>
 <div class="sig">fn clear_inventory(&amp;self)</div>
 <p>Esvazia o inventário inteiro (principal, armadura e mão secundária).</p>
 
+<h2 id="state">Ler e mudar o jogador</h2>
+<p><code>player.info()</code> tira um retrato de tudo naquele momento (<code>None</code> se estiver offline): <code>world</code>, <code>pos</code>, <code>yaw</code>, <code>pitch</code>, <code>velocity</code>, <code>on_ground</code>, <code>health</code>, <code>max_health</code>, <code>hunger</code>, <code>dead</code>, <code>gamemode</code>, <code>sneaking</code>, <code>sprinting</code>, <code>flying</code>, <code>xp_level</code>, <code>cps</code>, <code>attacker</code>… e <code>raw</code> com tudo em JSON.</p>
+<table>
+  <tr><th>Método</th><th>O que faz</th></tr>
+  <tr><td><code>set(json!({"walk_speed": 0.14, "may_fly": true}))</code></td><td>qualquer um de: health, max_health, absorption, hunger, saturation, xp_level, xp_points, walk_speed, fly_speed, may_fly, flying, noclip, gamemode, fire_ticks, invisible, immobile, hide_nametag, scale, nametag, score_tag, held_slot, lock_inventory</td></tr>
+  <tr><td><code>set_health(20.0), set_gamemode(GameMode::Adventure)</code></td><td>atalhos</td></tr>
+  <tr><td><code>set_nametag(Some("§aVIP Steve"))</code></td><td>nome em cima da cabeça</td></tr>
+  <tr><td><code>set_spawn(Some((&amp;world, pos)))</code></td><td>onde volta depois de morrer</td></tr>
+  <tr><td><code>damage(4.0, Some(&amp;other)), kill(None)</code></td><td>machuca (a armadura conta), mata</td></tr>
+  <tr><td><code>respawn()</code></td><td>pula a tela de morte</td></tr>
+  <tr><td><code>add_effect("speed", 2, Some(30), false)</code></td><td>Velocidade II por 30 segundos sem partículas; <code>None</code> não acaba</td></tr>
+  <tr><td><code>remove_effect("speed"), clear_effects()</code></td><td></td></tr>
+  <tr><td><code>show(&amp;target, false)</code></td><td>este jogador deixa de ver <code>target</code>, no mundo e na lista</td></tr>
+  <tr><td><code>kick("..."), run_command("/spawn")</code></td><td>tira do servidor; roda um comando como ele</td></tr>
+</table>
+
+<h2 id="effects">Sons e mais textos</h2>
+<table>
+  <tr><th>Método</th><th>O que faz</th></tr>
+  <tr><td><code>play_sound("random.levelup", 1.0, 1.0)</code></td><td>volume e tom</td></tr>
+  <tr><td><code>particle("minecraft:totem_particle", pos)</code></td><td></td></tr>
+  <tr><td><code>send_title_timed(title, subtitle, 5, 40, 10)</code></td><td>título com entrada, permanência e saída, em ticks</td></tr>
+  <tr><td><code>send_tip(text), send_popup(text)</code></td><td>linhas acima da barra</td></tr>
+  <tr><td><code>send_toast(title, text)</code></td><td>aviso no topo da tela</td></tr>
+</table>
+
 <h2 id="movement">Movimento</h2>
 
 <h3 id="teleport"><code>teleport</code></h3>
 <div class="sig">fn teleport(&amp;self, x: f64, y: f64, z: f64)</div>
 <p>Move o jogador para uma posição <strong>no mundo em que ele está</strong>. As coordenadas são a posição dos <strong>pés</strong> (use <code>y + 1.0</code> para ficar em cima do bloco <code>y</code>, e <code>x + 0.5</code>, <code>z + 0.5</code> para o centro do bloco). Valores que não são finitos ou que passam de 30.000.000 são ignorados. Um menu aberto acompanha o jogador e continua aberto.</p>
-<p>Para mandar o jogador para outro mundo, rode o comando <code>/world</code> com <a href="functions.html#run_console_command"><code>run_console_command</code></a>: <code>run_console_command(&amp;format!("world lobby {}", player.name))</code>.</p>
+<h3 id="teleport_to"><code>teleport_to</code></h3>
+<div class="sig">fn teleport_to(&amp;self, world: &amp;World, pos: [f64; 3], yaw: f32, pitch: f32) -&gt; bool</div>
+<p>Qualquer lugar de qualquer <a href="worlds.html">mundo</a> aberto. <code>teleport_to_spawn()</code> vai para o spawn do mundo principal.</p>
+<h3 id="launch"><code>launch</code></h3>
+<div class="sig">fn launch(&amp;self, velocity: [f64; 3], no_fall_ticks: u32)</div>
+<p>Joga o jogador, em blocos por tick (um pulo é 0.42 para cima). Quedas não machucam por <code>no_fall_ticks</code>.</p>
 
 <h3 id="teleport_by"><code>teleport_by</code></h3>
 <div class="sig">fn teleport_by(&amp;self, dx: f64, dy: f64, dz: f64)</div>
@@ -75,6 +106,16 @@ Player::new("Steve").send_message("§eOi do console!");</code></pre>
 <p>Coloca um <a href="items-menus.html#item"><code>Item</code></a> no inventário, juntando com o que já existe. O que não couber cai nos pés do jogador. Um id de item desconhecido não faz nada.</p>
 <pre><code class="language-rust">player.give(&amp;Item::new("diamond_sword").name("§6Excalibur").lore(&amp;["§7Lendária"]));
 player.give(&amp;Item::new("minecraft:cooked_beef").count(16));</code></pre>
+
+<h3 id="slots">Slots</h3>
+<table>
+  <tr><th>Método</th><th>O que faz</th></tr>
+  <tr><td><code>held_item(), item(Slot::Helmet), items()</code></td><td>lê a mão, um slot, ou os 36 do inventário</td></tr>
+  <tr><td><code>set_item(Slot::Main(0), Some(&amp;item))</code></td><td>muda um slot (<code>None</code> esvazia)</td></tr>
+  <tr><td><code>set_items(&amp;[(Slot::Main(0), Some(&amp;sword)), (Slot::Boots, Some(&amp;boots))])</code></td><td>vários de uma vez: um kit</td></tr>
+  <tr><td><code>add_item(&amp;item)</code></td><td>como <code>give</code>, mas devolve quantos não couberam em vez de jogar no chão</td></tr>
+  <tr><td><code>count_item("emerald"), take_item("emerald", 5)</code></td><td>um preço: <code>take_item</code> tira tudo ou nada e diz se tirou</td></tr>
+</table>
 
 <h2 id="hud">Placar e bossbar</h2>
 

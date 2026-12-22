@@ -46,7 +46,7 @@ ceres_plugin::plugin!(Hello);</code></pre>
 <h2 id="principles">Design principles</h2>
 <ul>
   <li><strong>Isolation first.</strong> A plugin that panics, loops forever or eats memory is switched off. The server keeps running and the players keep playing.</li>
-  <li><strong>Requests run after the event.</strong> Everything a plugin asks for (messages, teleports, menus…) is queued and carried out by the server as soon as the plugin returns. See <a href="internals.html#request-timing">request timing</a>.</li>
+  <li><strong>Requests are carried out at once.</strong> Messages, teleports, blocks, menus… when the function returns, it is done, and the next line already sees the result. See <a href="internals.html#request-timing">request timing</a>.</li>
   <li><strong>The server validates everything.</strong> Item ids, coordinates, form answers, command names and text lengths are checked before anything reaches a player.</li>
   <li><strong>Small surface, plain data.</strong> The whole API is one host function that takes JSON. Any language that compiles to WebAssembly can speak it.</li>
 </ul>

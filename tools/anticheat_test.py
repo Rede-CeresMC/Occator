@@ -220,6 +220,8 @@ def by_name(b):
     return {flying: flyer, speeding: speeder, puncher: still_hitter, far: far_hitter, blindman: blind, heavy: stand, dummy: homely,
             timing: runner, fair[0]: runner, fair[1]: runner}.get(b, fighter)
 play([(b, by_name(b), 26.0 if b is timing else 20.0) for b in bots], SECONDS)
+n = len(admin.received); command("/tps", 0.6)
+print("  info ", [d[4:].decode("utf-8", "replace") for p, d in admin.received[n:] if p == 0x09][-1:])
 f = flags(start)
 print("  info  flagged:", {k: sorted(v) for k, v in f.items()}, flush=True)
 for b in fair + [puncher, dummy]:

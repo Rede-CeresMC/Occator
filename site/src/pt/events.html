@@ -20,6 +20,27 @@
     fn on_item_drop(&amp;mut self, player: &amp;Player, item: &amp;str) -&gt; bool { true }
     fn on_damage(&amp;mut self, player: &amp;Player, amount: f32) -&gt; bool { true }
     fn on_attack(&amp;mut self, attacker: &amp;Player, target: &amp;Player) -&gt; bool { true }
+    fn on_consume(&amp;mut self, player: &amp;Player, item: &amp;Item) -&gt; bool { true }
+    fn on_craft(&amp;mut self, player: &amp;Player, item: &amp;Item) -&gt; bool { true }
+    fn on_cheat(&amp;mut self, player: &amp;Player, check: &amp;str, detail: &amp;str, score: f32) -&gt; bool { true }
+    // eventos que você pode mudar
+    fn on_login(&amp;mut self, event: &amp;mut LoginEvent) {}
+    fn on_damage_event(&amp;mut self, event: &amp;mut DamageEvent) {}
+    fn on_attack_event(&amp;mut self, event: &amp;mut AttackEvent) {}
+    fn on_death(&amp;mut self, event: &amp;mut DeathEvent) {}
+    fn on_respawn(&amp;mut self, event: &amp;mut RespawnEvent) {}
+    fn on_respawned(&amp;mut self, player: &amp;Player) {}
+    fn on_explode(&amp;mut self, event: &amp;mut ExplodeEvent) {}
+    fn on_projectile_hit(&amp;mut self, event: &amp;mut ProjectileHitEvent) {}
+    fn on_sign(&amp;mut self, event: &amp;mut SignEvent) {}
+    fn on_entity_click(&amp;mut self, player: &amp;Player, entity: Entity, attack: bool) {}
+    // frequentes: só depois de listen(&amp;["..."])
+    fn on_move(&amp;mut self, player: &amp;Player, from: [f64; 3], to: [f64; 3]) -&gt; bool { true }
+    fn on_toggle(&amp;mut self, player: &amp;Player, action: &amp;str, on: bool) -&gt; bool { true }
+    fn on_held_item(&amp;mut self, player: &amp;Player, slot: u32, item: Option&lt;&amp;Item&gt;) -&gt; bool { true }
+    fn on_swing(&amp;mut self, player: &amp;Player) {}
+    fn on_pickup(&amp;mut self, player: &amp;Player, item: &amp;Item) -&gt; bool { true }
+    fn on_inventory_move(&amp;mut self, event: &amp;InventoryMove) -&gt; bool { true }
 }</code></pre>
 
 <h2 id="lifecycle">Ciclo de vida</h2>
@@ -114,6 +135,48 @@
 <p>Um jogador bate em outro: um golpe corpo a corpo (até 6 blocos, mesmo mundo) ou uma estocada de lança. Só é chamado quando o golpe é possível: <code>pvp=on</code>, nenhum dos dois morto, os dois no mesmo mundo e o alvo fora do criativo e do espectador. Cancelado: o golpe não faz nada. Se passar, o alvo recebe o <code>on_damage</code> em seguida.</p>
 <p>Flechas, tridentes e outros projéteis não chamam <code>on_attack</code>; o alvo ainda recebe o <code>on_damage</code>, então cancele lá para proteger o jogador de tudo.</p>
 
+<h2 id="changeable">Eventos que você pode mudar</h2>
+<p>Estes recebem um evento cujos campos podem ser mudados; a maioria também tem <code>event.cancel()</code>. Quando vários plugins escutam, cada um vê o que os anteriores mudaram.</p>
+<table>
+  <tr><th>Evento</th><th>Quando</th><th>O que pode ser mudado</th></tr>
+  <tr><td><code>on_login</code></td><td>alguém está entrando, antes de carregar qualquer coisa: <code>name</code>, <code>xuid</code>, <code>address</code>, <code>verified</code>, <code>op</code></td><td><code>event.refuse("motivo")</code> não deixa entrar</td></tr>
+  <tr><td><code>on_damage_event</code></td><td>dano de qualquer tipo, com <code>cause</code>, <code>attacker</code>, <code>projectile</code>, <code>final_amount</code> e <code>is_lethal()</code></td><td><code>amount</code>, <code>knockback</code>, cancelar</td></tr>
+  <tr><td><code>on_attack_event</code></td><td>um jogador bate em outro; <code>distance</code></td><td>cancelar</td></tr>
+  <tr><td><code>on_death</code></td><td>prestes a morrer; <code>killer</code> também conta quem empurrou no void</td><td><code>message</code>, <code>keep_inventory</code>, <code>instant_respawn</code>, cancelar (continua vivo)</td></tr>
+  <tr><td><code>on_respawn</code></td><td>voltando da morte</td><td><code>world</code>, <code>pos</code>, <code>yaw</code></td></tr>
+  <tr><td><code>on_explode</code></td><td>uma explosão vai quebrar blocos</td><td><code>blocks</code> (tire os que devem ficar), cancelar</td></tr>
+  <tr><td><code id="on_projectile_hit">on_projectile_hit</code></td><td>um projétil acertou um jogador (<code>target</code>) ou um bloco</td><td>cancelar (some sem efeito)</td></tr>
+  <tr><td><code>on_sign</code></td><td>uma placa foi escrita; <code>back</code> diz qual lado</td><td><code>text</code>, cancelar</td></tr>
+</table>
+<pre><code class="language-rust">fn on_damage_event(&amp;mut self, event: &amp;mut DamageEvent) {
+    if event.cause == "void" &amp;&amp; self.playing(&amp;event.player) {
+        event.amount = 1000.0; // sai na hora
+    } else if self.teammates(&amp;event.player, event.attacker.as_ref()) {
+        event.cancel();
+    }
+}</code></pre>
+
+<h2 id="listen">Eventos frequentes</h2>
+<p>Podem acontecer muitas vezes por segundo, então só chegam a quem pediu, normalmente em <code>on_enable</code>: <code>listen(&amp;["move", "toggle"])</code>. Todos menos <code>on_swing</code> devolvem <code>false</code> para recusar.</p>
+<table>
+  <tr><th>listen</th><th>Evento</th><th>Quando</th></tr>
+  <tr><td><code>move</code></td><td><code>on_move</code></td><td>entrou em outro bloco (não a cada passinho). Recusado: volta para onde estava</td></tr>
+  <tr><td><code>toggle</code></td><td><code>on_toggle</code></td><td>começou ou parou <code>sneak</code>, <code>sprint</code>, <code>swim</code>, <code>glide</code>, <code>crawl</code>, <code>fly</code>, ou um <code>jump</code>. Só <code>fly</code> pode ser recusado</td></tr>
+  <tr><td><code>held_item</code></td><td><code>on_held_item</code></td><td>escolheu outro slot da barra</td></tr>
+  <tr><td><code>swing</code></td><td><code>on_swing</code></td><td>balançou o braço, mesmo no ar</td></tr>
+  <tr><td><code>pickup</code></td><td><code>on_pickup</code></td><td>vai pegar um item do chão</td></tr>
+  <tr><td><code>inventory</code></td><td><code>on_inventory_move</code></td><td>move um item no inventário ou em um recipiente aberto: <code>item</code>, <code>count</code>, <code>from</code>, <code>to</code>, <code>replaced</code>, <code>container</code></td></tr>
+</table>
+<pre><code class="language-rust">// pulo duplo: pode voar, mas a tentativa vira um pulo
+fn on_toggle(&amp;mut self, player: &amp;Player, action: &amp;str, on: bool) -&gt; bool {
+    if action == "fly" &amp;&amp; on {
+        player.launch([0.0, 0.9, 0.0], 60);
+        return false;
+    }
+    true
+}</code></pre>
+<p><code>on_craft</code> e <code>on_consume</code> (terminou de comer ou beber) não precisam de <code>listen</code>. <code>on_cheat</code> está na página do <a href="anticheat.html">anti-cheat</a>, <code>on_entity_click</code> na de <a href="entities.html">entidades</a>.</p>
+
 <h2 id="block">O tipo <code>Block</code></h2>
 <pre><code class="language-rust">pub struct Block {
     pub name: String,   // "minecraft:stone"
@@ -149,6 +212,6 @@
 <h2 id="order">Ordem e encadeamento</h2>
 <ul>
   <li>Os eventos são entregues um de cada vez, nunca em paralelo. Um plugin nunca vê dois eventos ao mesmo tempo.</li>
-  <li>Um pedido pode gerar novos eventos (abrir um menu por cima de outro fecha o primeiro → <code>on_menu_close</code>). Eles entram na fila e são entregues logo depois do atual, até 64 eventos encadeados; o resto é descartado com um aviso.</li>
+  <li>Um pedido pode gerar novos eventos (abrir um menu por cima de outro fecha o primeiro → <code>on_menu_close</code>). Eles entram na fila e são entregues logo depois do atual, até 256 eventos encadeados; o resto é descartado com um aviso.</li>
   <li>Eventos não canceláveis (entrada, saída, comando…) vão para os plugins na ordem de carregamento: ordem alfabética do nome da pasta.</li>
 </ul>

@@ -46,7 +46,7 @@ ceres_plugin::plugin!(Ola);</code></pre>
 <h2 id="principles">Princípios</h2>
 <ul>
   <li><strong>Isolamento em primeiro lugar.</strong> Um plugin que dá panic, entra em loop infinito ou gasta memória demais é desligado. O servidor continua rodando e os jogadores continuam jogando.</li>
-  <li><strong>Os pedidos rodam depois do evento.</strong> Tudo o que o plugin pede (mensagens, teleportes, menus…) entra numa fila e o servidor executa assim que o plugin retorna. Veja <a href="internals.html#request-timing">quando os pedidos rodam</a>.</li>
+  <li><strong>Os pedidos são executados na hora.</strong> Mensagens, teleportes, blocos, menus… quando a função retorna, já foi feito, e a linha seguinte já vê o resultado. Veja <a href="internals.html#request-timing">quando os pedidos acontecem</a>.</li>
   <li><strong>O servidor confere tudo.</strong> IDs de item, coordenadas, respostas de formulário, nomes de comando e tamanhos de texto são validados antes de chegar ao jogador.</li>
   <li><strong>Pouca superfície, dados simples.</strong> A API inteira é uma função do servidor que recebe JSON. Qualquer linguagem que compile para WebAssembly consegue usá-la.</li>
 </ul>

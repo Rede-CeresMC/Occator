@@ -1,0 +1,57 @@
+<!-- title: Entities -->
+<p class="lead">Shopkeepers, floating text, items on show and projectiles.</p>
+
+<p>An entity of a plugin has no AI, is not saved and disappears when the plugin is switched off. Only the plugin that made it can change it.</p>
+
+<h2 id="kinds">Making one</h2>
+<table>
+  <tr><th>Start with</th><th>What it is</th></tr>
+  <tr><td><code>Entity::text("line 1\nline 2")</code></td><td>floating text</td></tr>
+  <tr><td><code>Entity::of_type("minecraft:villager_v2")</code></td><td>any entity of the game, of a pack or of a <a href="mods.html">mod</a></td></tr>
+  <tr><td><code>Entity::person(&amp;player)</code></td><td>a person with the skin of someone online</td></tr>
+  <tr><td><code>Entity::item(&amp;item)</code></td><td>an item on the ground nobody can take</td></tr>
+  <tr><td><code>Entity::block("minecraft:beacon")</code></td><td>a block with no collision</td></tr>
+</table>
+<p>Then, in any order, and <code>.spawn(&amp;world, pos)</code> at the end:</p>
+<table>
+  <tr><th>Method</th><th>What it does</th></tr>
+  <tr><td><code>.name(text)</code></td><td>text over it</td></tr>
+  <tr><td><code>.scale(1.5)</code></td><td>size</td></tr>
+  <tr><td><code>.facing(yaw, pitch)</code></td><td>where it looks</td></tr>
+  <tr><td><code>.watching(8.0)</code></td><td>turns to whoever is closer than this</td></tr>
+  <tr><td><code>.holding(&amp;item)</code></td><td>item in the hand</td></tr>
+  <tr><td><code>.fuse(80)</code></td><td>TNT flashing (your plugin makes it explode)</td></tr>
+  <tr><td><code>.only_for(&amp;[player])</code></td><td>nobody else sees it</td></tr>
+</table>
+<pre><code class="language-rust">let shop = Entity::of_type("minecraft:villager_v2")
+    .name("§6§lSHOP\n§7Click to buy")
+    .watching(8.0)
+    .spawn(&amp;World::new("lobby"), [10.5, 65.0, 3.5])?;
+self.shop = Some(shop);</code></pre>
+
+<h2 id="using">Using it</h2>
+<table>
+  <tr><th>Method</th><th>What it does</th></tr>
+  <tr><td><code>entity.set_name(text)</code></td><td>free when nothing changed: call it every second without fear</td></tr>
+  <tr><td><code>entity.set_item(Some(&amp;item))</code></td><td>the item on show, or in the hand</td></tr>
+  <tr><td><code>entity.move_to(pos, yaw, pitch)</code></td><td>moves it</td></tr>
+  <tr><td><code>entity.set_viewers(Some(&amp;players))</code></td><td>who sees it (<code>None</code>: everyone)</td></tr>
+  <tr><td><code>entity.position()</code></td><td>world and place, also of a projectile; <code>None</code> when it is gone</td></tr>
+  <tr><td><code>entity.remove()</code></td><td>takes it away</td></tr>
+</table>
+<pre><code class="language-rust">fn on_entity_click(&amp;mut self, player: &amp;Player, entity: Entity, attack: bool) {
+    if Some(entity) == self.shop {
+        player.send_form("shop", &amp;shop_form());
+    }
+}</code></pre>
+
+<h2 id="projectiles">Projectiles</h2>
+<p><code>player.shoot("fireball", 1.2)</code> throws one from the player's eyes: <code>snowball</code>, <code>egg</code>, <code>ender_pearl</code>, <code>arrow</code>, <code>fireball</code>… <code>shoot_with_gravity</code> also takes how much it falls. When it hits, <a href="events.html#on_projectile_hit"><code>on_projectile_hit</code></a> says where and whom.</p>
+<pre><code class="language-rust">fn on_projectile_hit(&amp;mut self, event: &amp;mut ProjectileHitEvent) {
+    if event.projectile == "fireball" {
+        event.cancel(); // no effect of its own
+        World::new(event.world.as_str()).explode(event.pos, &amp;Explosion {
+            power: 2.0, player: Some(&amp;event.player), knockback: 1.5, ..Default::default()
+        });
+    }
+}</code></pre>

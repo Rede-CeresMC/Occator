@@ -1,5 +1,5 @@
 """A whole BedWars match played by two bots (tools/run_bedwars.sh)."""
-import sys, os, struct, json, time
+import math, sys, os, struct, json, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from bedrock_client import PROTOCOL, _auth_input, Client, block_id, uvarint, svarint, string, read_uvarint
 
@@ -255,7 +255,12 @@ check(said(a, n, "ARMADILHA ATIVADA") and "blindness" in info(b)["effects"], f"t
 mine(b, tuple(bed))
 check(block(bed) == "minecraft:air" and said(a, n, "CAMA DESTRU"), f"the enemy bed is broken ({block(bed)})")
 n = len(a.received)
-tp(a, *ta["spawn"][:3]); tp(b, ta["spawn"][0] + 1.5, ta["spawn"][1], ta["spawn"][2])
+tp(a, *ta["spawn"][:3]); sx, sy, sz = ta["spawn"][:3]
+free = [(dx, dz) for dx, dz in ((1.5, 0), (-1.5, 0), (0, 1.5), (0, -1.5))
+        if all(block((math.floor(sx + dx), math.floor(sy) + h, math.floor(sz + dz))) == "minecraft:air" for h in (0, 1))]
+side = (free or [(1.5, 0)])[0]
+print(f"  sides with room next to the spawn: {free}")
+tp(b, sx + side[0], sy, sz + side[1])
 hold(a, 0)
 hp = info(b)["health"]
 touch(a, info(b)["entity"])

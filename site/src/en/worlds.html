@@ -1,0 +1,73 @@
+<!-- title: Worlds and files -->
+<p class="lead">Making, copying and resetting worlds, their rules and blocks, and the files a plugin keeps.</p>
+
+<p>Everything here is done at once: when the function returns, it has happened. What can fail returns <code>Result</code>, with the reason in the text.</p>
+
+<h2 id="world"><code>World</code></h2>
+<table>
+  <tr><th>Method</th><th>What it does</th></tr>
+  <tr><td><code>World::create(name, Generator::Void)</code></td><td>makes and opens a world: <code>Void</code> (a small platform), <code>Flat</code> or <code>Normal(seed)</code></td></tr>
+  <tr><td><code>World::load(name, autosave)</code></td><td>opens a folder of <code>worlds/</code>; with <code>autosave</code> false nothing is written to disk</td></tr>
+  <tr><td><code>World::loaded()</code></td><td>the open worlds</td></tr>
+  <tr><td><code>.copy_to(name)</code></td><td>copies a <strong>closed</strong> world to a new folder</td></tr>
+  <tr><td><code>.reset()</code></td><td>back to what is on disk, players still inside</td></tr>
+  <tr><td><code>.unload()</code></td><td>closes it; its players go to the default world</td></tr>
+  <tr><td><code>.delete()</code></td><td>deletes a closed world that a plugin made or copied (never one you put there)</td></tr>
+  <tr><td><code>.players()</code></td><td>who is in it</td></tr>
+  <tr><td><code>.set(json!({"time": 6000, "daylight": false}))</code></td><td><code>time</code>, <code>daylight</code>, <code>autosave</code>, <code>spawn</code></td></tr>
+  <tr><td><code>.block(x, y, z)</code></td><td>name of a block</td></tr>
+  <tr><td><code>.set_block(x, y, z, block)</code></td><td>changes a block</td></tr>
+  <tr><td><code>.fill(from, to, block, only)</code></td><td>fills a box; with <code>only</code>, just the blocks of that name</td></tr>
+  <tr><td><code>.explode(pos, &amp;Explosion)</code></td><td>an explosion; every field has a default</td></tr>
+  <tr><td><code>.drop_item(pos, &amp;item, motion)</code></td><td>an item on the ground</td></tr>
+  <tr><td><code>.play_sound(...), .particle(...), .lightning(pos)</code></td><td>for everyone near</td></tr>
+  <tr><td><code>.clear_entities()</code></td><td>removes items, mobs and projectiles</td></tr>
+</table>
+<h3 id="match">A map for each match</h3>
+<pre><code class="language-rust">// "castle" is the model, never played on
+let map = World::new("castle").copy_to("match_1")?;
+let map = World::load(&amp;map.name, false)?;   // changes stay in memory
+map.set_rules(json!({"keep_inventory": true, "instant_respawn": true, "void_y": 40}))?;
+// ... the match is over:
+map.reset()?;                               // clean, ready for the next one</code></pre>
+
+<h2 id="rules">Rules</h2>
+<p>Each world has its own, set with <code>set_rules</code>; the ones you do not name stay as they were. <em>survival</em> means: on only with <code>survival=on</code>.</p>
+<table>
+  <tr><th>Rule</th><th>Default</th><th>Meaning</th></tr>
+  <tr><td><code>pvp</code></td><td>on/off</td><td>players hurt each other</td></tr>
+  <tr><td><code>hunger</code></td><td>survival</td><td>the hunger bar goes down</td></tr>
+  <tr><td><code>natural_regen</code></td><td>true</td><td>health comes back by itself</td></tr>
+  <tr><td><code>fall_damage, fire_damage, drowning</code></td><td>true</td><td>damage of each kind</td></tr>
+  <tr><td><code>keep_inventory</code></td><td>false</td><td>nothing is lost on death</td></tr>
+  <tr><td><code>instant_respawn</code></td><td>false</td><td>no death screen</td></tr>
+  <tr><td><code>block_drops</code></td><td>true</td><td>broken blocks give their items</td></tr>
+  <tr><td><code>item_pickup</code></td><td>true</td><td>items can be picked up</td></tr>
+  <tr><td><code>explosions</code></td><td>true</td><td>explosions break blocks</td></tr>
+  <tr><td><code>liquids</code></td><td>true</td><td>water and lava flow</td></tr>
+  <tr><td><code>random_ticks</code></td><td>survival</td><td>plants grow, ice melts, fire spreads</td></tr>
+  <tr><td><code>mob_spawning</code></td><td>survival</td><td>mobs appear by themselves</td></tr>
+  <tr><td><code>void_y, void_damage</code></td><td>-80, 4</td><td>below this height is the void, and what it takes every half second</td></tr>
+  <tr><td><code>kb_horizontal, kb_vertical, kb_enchant</code></td><td>0.4, 0.36, 0.5</td><td>push of a hit, and what each Knockback level adds</td></tr>
+  <tr><td><code>hit_delay</code></td><td>10</td><td>ticks before the same player can be hurt again</td></tr>
+  <tr><td><code>reach</code></td><td>6</td><td>longest hit accepted, eyes to eyes</td></tr>
+  <tr><td><code>criticals</code></td><td>true</td><td>falling hits do 50% more</td></tr>
+  <tr><td><code>damage_factor</code></td><td>1</td><td>multiplies what players deal</td></tr>
+  <tr><td><code>anticheat</code></td><td>true</td><td>the <a href="anticheat.html">anti-cheat</a> watches here</td></tr>
+</table>
+
+<h2 id="storage"><code>Storage</code></h2>
+<p>Files in <code>plugin_data/&lt;Plugin&gt;/</code>. A plugin cannot leave its folder.</p>
+<table>
+  <tr><th>Method</th><th>What it does</th></tr>
+  <tr><td><code>Storage::read(file) / write(file, text)</code></td><td>text; a write replaces the whole file, and a crash in the middle leaves the old one</td></tr>
+  <tr><td><code>Storage::read_json(file) / write_json(file, &amp;value)</code></td><td>JSON; <code>null</code> when there is no file</td></tr>
+  <tr><td><code>Storage::list(folder), Storage::delete(file)</code></td><td>names in a folder, and removing</td></tr>
+</table>
+<pre><code class="language-rust">let file = format!("players/{}.json", player.name.to_lowercase());
+let mut data = Storage::read_json(&amp;file);
+if data.is_null() {
+    data = json!({"wins": 0});
+}
+data["wins"] = json!(data["wins"].as_u64().unwrap_or(0) + 1);
+let _ = Storage::write_json(&amp;file, &amp;data);</code></pre>
