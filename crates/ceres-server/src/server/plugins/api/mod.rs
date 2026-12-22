@@ -6,6 +6,7 @@ use super::*;
 mod inventory;
 mod item;
 mod player;
+mod storage;
 mod world;
 
 const EYE_HEIGHT: f32 = 1.62;
@@ -24,6 +25,7 @@ impl Server {
             Some("inv") => self.inventory_api(op, a),
             Some("world") => self.world_api(op, a),
             Some("block") => self.block_api(op, a),
+            Some("file") => storage::file_api(&plugin, op, a),
             _ => return self.player_request(&plugin, op, a),
         };
         answer.unwrap_or_else(|e| json!({"error": e}))

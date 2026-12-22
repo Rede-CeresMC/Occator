@@ -24,10 +24,22 @@
 //! ceres_plugin::plugin!(Hello);
 //! ```
 //!
-//! Everything a plugin asks for (messages, menus, teleports...) is done by the server right after
-//! the event the plugin is handling.
+//! Everything a plugin asks for (messages, menus, teleports...) is done on the spot: what it reads
+//! right after a change is already the new value.
 
 pub use serde_json::{Value, json};
+
+mod event;
+mod item;
+mod player;
+mod storage;
+mod world;
+
+pub use event::{AttackEvent, DamageEvent, DeathEvent, ExplodeEvent, ProjectileHitEvent, RespawnEvent};
+pub use item::{Item, ItemLock};
+pub use player::{GameMode, PlayerInfo, Slot};
+pub use storage::Storage;
+pub use world::{Explosion, Generator, World};
 
 /// A player online (identified by name).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -206,49 +218,6 @@ impl Menu {
     }
 }
 
-/// An item to show (in menus).
-#[derive(Debug, Clone)]
-pub struct Item {
-    pub id: String,
-    pub count: u32,
-    pub meta: u32,
-    pub name: Option<String>,
-    pub lore: Vec<String>,
-}
-
-impl Item {
-    /// `id` like "minecraft:diamond" (or just "diamond").
-    pub fn new(id: &str) -> Self {
-        Item { id: id.into(), count: 1, meta: 0, name: None, lore: Vec::new() }
-    }
-
-    pub fn count(mut self, count: u32) -> Self {
-        self.count = count.clamp(1, 64);
-        self
-    }
-
-    pub fn meta(mut self, meta: u32) -> Self {
-        self.meta = meta;
-        self
-    }
-
-    /// Custom name (§ colours work).
-    pub fn name(mut self, name: &str) -> Self {
-        self.name = Some(name.into());
-        self
-    }
-
-    /// Lines under the name.
-    pub fn lore(mut self, lines: &[&str]) -> Self {
-        self.lore = lines.iter().map(|s| s.to_string()).collect();
-        self
-    }
-
-    fn to_json(&self, slot: u32) -> Value {
-        json!({"slot": slot, "id": self.id, "count": self.count, "meta": self.meta, "name": self.name, "lore": self.lore})
-    }
-}
-
 /// A form: a window with buttons ([`Form::simple`]), yes/no ([`Form::modal`]) or fields
 /// ([`Form::custom`]).
 #[derive(Debug, Clone)]
@@ -393,6 +362,32 @@ pub trait Plugin {
     fn on_attack(&mut self, attacker: &Player, target: &Player) -> bool {
         true
     }
+    /// A player is about to take damage, with everything about it. The amount and the knockback can
+    /// be changed, and the damage cancelled. By default it asks [`Plugin::on_damage`].
+    fn on_damage_event(&mut self, event: &mut DamageEvent) {
+        let (player, amount) = (event.player.clone(), event.amount);
+        if !self.on_damage(&player, amount) {
+            event.cancel();
+        }
+    }
+    /// A player is about to hit another. By default it asks [`Plugin::on_attack`].
+    fn on_attack_event(&mut self, event: &mut AttackEvent) {
+        let (player, target) = (event.player.clone(), event.target.clone());
+        if !self.on_attack(&player, &target) {
+            event.cancel();
+        }
+    }
+    /// A player is about to die: the message, the items and the death screen can be changed;
+    /// cancelling keeps them alive.
+    fn on_death(&mut self, event: &mut DeathEvent) {}
+    /// A dead player is coming back: the place can be changed.
+    fn on_respawn(&mut self, event: &mut RespawnEvent) {}
+    /// A player came back and may be given items.
+    fn on_respawned(&mut self, player: &Player) {}
+    /// An explosion is about to break blocks.
+    fn on_explode(&mut self, event: &mut ExplodeEvent) {}
+    /// A player's projectile hit something. Cancelling removes it with no effect.
+    fn on_projectile_hit(&mut self, event: &mut ProjectileHitEvent) {}
     /// A player answered (or closed) a form this plugin sent.
     fn on_form(&mut self, player: &Player, form: &str, response: FormResponse) {}
     /// A task from [`schedule`] / [`schedule_repeating`] is due.
@@ -449,6 +444,20 @@ pub fn proxy_value(channel: &str) -> Option<String> {
     call(json!({"op": "proxy_value", "key": channel}))["value"].as_str().map(String::from)
 }
 
+/// Asks for the frequent events of these names, which are not sent otherwise.
+pub fn listen(events: &[&str]) {
+    call(json!({"op": "listen", "events": events}));
+}
+
+/// A request whose failure matters: the reason, when the server refused it.
+pub fn try_call(request: Value) -> Result<Value, String> {
+    let answer = call(request);
+    match answer["error"].as_str() {
+        Some(e) => Err(e.to_string()),
+        None => Ok(answer),
+    }
+}
+
 /// Sends a request to the server and returns its answer.
 pub fn call(request: Value) -> Value {
     let bytes = request.to_string().into_bytes();
@@ -502,8 +511,39 @@ pub fn dispatch(plugin: &mut dyn Plugin, event: &[u8]) {
         }
         "menu_click" => plugin.on_menu_click(&player(), e["menu"].as_str().unwrap_or_default(), e["slot"].as_u64().unwrap_or(0) as u32),
         "menu_close" => plugin.on_menu_close(&player(), e["menu"].as_str().unwrap_or_default()),
+        "damage" => {
+            let mut ev = DamageEvent::read(&e);
+            plugin.on_damage_event(&mut ev);
+            ev.finish();
+        }
+        "attack" => {
+            let mut ev = AttackEvent::read(&e);
+            plugin.on_attack_event(&mut ev);
+            ev.finish();
+        }
+        "death" => {
+            let mut ev = DeathEvent::read(&e);
+            plugin.on_death(&mut ev);
+            ev.finish();
+        }
+        "respawn" => {
+            let mut ev = RespawnEvent::read(&e);
+            plugin.on_respawn(&mut ev);
+            ev.finish();
+        }
+        "respawned" => plugin.on_respawned(&player()),
+        "explode" => {
+            let mut ev = ExplodeEvent::read(&e);
+            plugin.on_explode(&mut ev);
+            ev.finish();
+        }
+        "projectile_hit" => {
+            let mut ev = ProjectileHitEvent::read(&e);
+            plugin.on_projectile_hit(&mut ev);
+            ev.finish();
+        }
         "task" => plugin.on_task(e["task"].as_u64().unwrap_or(0) as u32),
-        "chat" | "block_break" | "block_place" | "block_interact" | "item_use" | "item_drop" | "damage" | "attack" => {
+        "chat" | "block_break" | "block_place" | "block_interact" | "item_use" | "item_drop" => {
             let block = || Block {
                 name: e["block"].as_str().unwrap_or_default().to_string(),
                 world: e["world"].as_str().unwrap_or_default().to_string(),
@@ -517,9 +557,7 @@ pub fn dispatch(plugin: &mut dyn Plugin, event: &[u8]) {
                 "block_place" => plugin.on_block_place(&player(), &block()),
                 "block_interact" => plugin.on_block_interact(&player(), &block()),
                 "item_use" => plugin.on_item_use(&player(), e["item"].as_str().unwrap_or_default()),
-                "item_drop" => plugin.on_item_drop(&player(), e["item"].as_str().unwrap_or_default()),
-                "damage" => plugin.on_damage(&player(), e["amount"].as_f64().unwrap_or(0.0) as f32),
-                _ => plugin.on_attack(&player(), &Player::new(e["target"].as_str().unwrap_or_default())),
+                _ => plugin.on_item_drop(&player(), e["item"].as_str().unwrap_or_default()),
             };
             if !allowed {
                 call(json!({"op": "cancel"}));

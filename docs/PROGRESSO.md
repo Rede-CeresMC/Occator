@@ -5,14 +5,14 @@ Meta: fazer um servidor inteiro (BedWars, FFA, duels, rankup...) só com plugins
 
 ## A. Base dos plugins
 - [x] Chamadas síncronas (o plugin lê e muda o servidor na hora) e eventos com dados completos
-- [ ] Arquivos e configuração por plugin (`plugin_data/<Plugin>/`)
+- [x] Arquivos por plugin (`plugin_data/<Plugin>/`)
 
 ## B. API
-- [x] Jogador (servidor; falta a parte tipada no `ceres-plugin`): posição, vida, fome, velocidade, voo, efeitos, XP, esconder/mostrar, nametag, som, partícula
-- [x] Item (idem): nome, lore, encantamentos, dano, cor, inquebrável, dados próprios do plugin
-- [x] Inventário (idem): ler/gravar slots, armadura, mão secundária, contar, remover
+- [x] Jogador: posição, vida, fome, velocidade, voo, efeitos, XP, esconder/mostrar, nametag, som, partícula
+- [x] Item: nome, lore, encantamentos, dano, cor, inquebrável, dados próprios do plugin
+- [x] Inventário: ler/gravar slots, armadura, mão secundária, contar, remover
 - [ ] Eventos de clique e craft no inventário
-- [x] Mundo (idem): blocos, preencher, criar (void/plano/normal), carregar, descarregar, copiar modelo, resetar, regras por mundo
+- [x] Mundo: blocos, preencher, criar (void/plano/normal), carregar, descarregar, copiar modelo, resetar, regras por mundo
 - [ ] Entidades de plugin: NPC, texto flutuante, item/bloco exposto, projétil com evento de acerto
 - [x] Combate por mundo: knockback, intervalo de golpes, alcance
 - [x] Explosão com lista de blocos
@@ -30,7 +30,8 @@ Meta: fazer um servidor inteiro (BedWars, FFA, duels, rankup...) só com plugins
 ## Situação em 22/12, 13h30
 - Feito: base síncrona dos plugins (pedido respondido na hora, eventos que o plugin altera), regras por mundo,
   causa e autor de cada dano, explosão configurável com evento, mundos que descarregam/copiam/resetam.
-- Próximo: tipos no `ceres-plugin` para `player.*`, `inv.*`, `world.*`, `block.*`; entidades de plugin; arquivos; BedWars.
+- `ceres-plugin` tem os tipos: `Item`, `Player`, `World`, `Storage`, eventos alteráveis (dano, morte, renascer, explosão...).
+- Próximo: entidades de plugin (NPC, texto flutuante, cliques), BedWars, anti-cheat, mods; documentar a API em `site/src`.
 - `tools/api_test.py` testa cada pedido da API com um bot (comando `/api <json>` do plugin de teste).
 - Testes: `CERES_BUILD=target/novo/release bash tools/run_tests_parallel.sh` (partes em paralelo).
 - **Decisão do dono em 22/12: o survival normal fica de lado** (haverá outro sistema depois). O servidor nasce como

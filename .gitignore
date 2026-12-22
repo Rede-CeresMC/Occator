@@ -12,6 +12,7 @@
 /backups/
 /resource_packs/
 /plugins/
+/plugin_data/
 
 # editors / OS
 .idea/

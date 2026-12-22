@@ -7,6 +7,8 @@ use ceres_plugin::*;
 struct Teste {
     task: u32,
     runs: u32,
+    /// what the events do now (/modo)
+    mode: String,
 }
 
 impl Plugin for Teste {
@@ -15,6 +17,8 @@ impl Plugin for Teste {
         register_command("formcampos", "Teste de formulário com campos");
         register_command("placar", "Teste de scoreboard e bossbar");
         register_command("placar2", "Teste de scoreboard por diferença");
+        register_command("modo", "O que os eventos fazem");
+        register_command("tipos", "Teste dos tipos da API");
         register_command("api", "Pedido direto à API (JSON)");
         register_command("tarefa", "Teste de tarefa repetida");
     }
@@ -36,6 +40,11 @@ impl Plugin for Teste {
                 for n in 0..5 {
                     player.set_scoreboard("§6Ceres", &["Linha um", &format!("Mudou {n}"), "Linha um"]);
                 }
+            }
+            "modo" => self.mode = args.join(" "),
+            "tipos" => {
+                let result = typed_api(player);
+                player.send_message(&format!("tipos {}", result.err().unwrap_or("certo".into())));
             }
             "api" => {
                 let request = args.join(" ").parse().unwrap_or(Value::Null);
@@ -69,6 +78,38 @@ impl Plugin for Teste {
         player.send_message(&format!("form {form}: {text}"));
     }
 
+    fn on_damage_event(&mut self, event: &mut DamageEvent) {
+        match self.mode.as_str() {
+            "escudo" => event.amount = 1.0,
+            "imune" => event.cancel(),
+            _ => {}
+        }
+    }
+
+    fn on_death(&mut self, event: &mut DeathEvent) {
+        match self.mode.as_str() {
+            "salva" => event.cancel(),
+            "arena" => {
+                event.message = Some(format!("{} tombou", event.player.name));
+                event.keep_inventory = true;
+                event.instant_respawn = true;
+            }
+            _ => {}
+        }
+    }
+
+    fn on_respawn(&mut self, event: &mut RespawnEvent) {
+        if self.mode == "arena" {
+            event.pos = [300.5, 90.0, 300.5];
+        }
+    }
+
+    fn on_respawned(&mut self, player: &Player) {
+        if self.mode == "arena" {
+            player.add_item(&Item::new("golden_apple"));
+        }
+    }
+
     fn on_chat(&mut self, _player: &Player, message: &str) -> bool {
         !message.contains("proibido")
     }
@@ -79,6 +120,56 @@ impl Plugin for Teste {
 
     fn on_block_place(&mut self, _player: &Player, block: &Block) -> bool {
         block.name != "minecraft:diamond_block"
+    }
+}
+
+/// The typed side of the API: Err says what did not work.
+fn typed_api(player: &Player) -> Result<(), String> {
+    fn check(ok: bool, what: &str) -> Result<(), String> {
+        if ok { Ok(()) } else { Err(what.to_string()) }
+    }
+    player.set_gamemode(GameMode::Adventure);
+    let info = player.info().ok_or("info")?;
+    check(info.gamemode == GameMode::Adventure && info.name_ok(player), "gamemode")?;
+    let sword = Item::new("minecraft:iron_sword").name("Tipada").enchant("sharpness", 2).tag(json!({"kit": 7}));
+    let boots = Item::new("minecraft:leather_boots").color(0x00ff00).unbreakable();
+    player.clear_inventory();
+    player.set_items(&[(Slot::Main(2), Some(&sword)), (Slot::Boots, Some(&boots))]);
+    check(player.item(Slot::Main(2)) == Some(sword), "item igual")?;
+    check(player.item(Slot::Boots).is_some_and(|b| b.color == Some(0x00ff00) && b.unbreakable), "bota")?;
+    check(player.add_item(&Item::new("emerald").count(5)) == 0 && player.take_item("emerald", 3), "esmeraldas")?;
+    check(player.count_item("emerald") == 2 && !player.take_item("emerald", 3), "preco")?;
+
+    let map = World::create("tipos_mapa", Generator::Void)?;
+    map.fill([0, 70, 0], [4, 70, 4], "red_wool", None)?;
+    map.unload()?;
+    let map = map.copy_to("tipos_jogo")?;
+    let map = World::load(&map.name, false)?;
+    map.set_rules(json!({"pvp": false}))?;
+    map.set_block(2, 70, 2, "air")?;
+    check(map.block(2, 70, 2).as_deref() == Some("minecraft:air"), "bloco")?;
+    map.reset()?;
+    check(map.block(2, 70, 2).as_deref() == Some("minecraft:red_wool"), "reset")?;
+    check(player.teleport_to(&map, [2.5, 71.0, 2.5], 0.0, 0.0) && map.players() == [player.clone()], "teleporte")?;
+    map.unload()?;
+    map.delete()?;
+    World::new("tipos_mapa").delete()?;
+
+    Storage::write_json("jogadores/teste.json", &json!({"vitorias": 3}))?;
+    check(Storage::read_json("jogadores/teste.json")["vitorias"] == 3, "arquivo")?;
+    check(Storage::list("jogadores") == ["teste.json"], "lista")?;
+    check(Storage::write("../fora.txt", "x").is_err() && Storage::write("/tmp/fora.txt", "x").is_err(), "fora da pasta")?;
+    Storage::delete("jogadores/teste.json");
+    check(Storage::read("jogadores/teste.json").is_none(), "apagar")
+}
+
+trait Same {
+    fn name_ok(&self, player: &Player) -> bool;
+}
+
+impl Same for PlayerInfo {
+    fn name_ok(&self, player: &Player) -> bool {
+        self.raw["name"] == player.name.as_str()
     }
 }
 

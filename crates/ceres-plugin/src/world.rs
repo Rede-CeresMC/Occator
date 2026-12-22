@@ -1,0 +1,169 @@
+//! Worlds: making, copying, resetting, their rules and their blocks.
+
+use crate::{Item, Player, Value, call, json, try_call};
+
+/// A world, by folder name. Making one of these does not load it: see [`World::load`].
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct World {
+    pub name: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Generator {
+    /// nothing but a small platform
+    Void,
+    Flat,
+    /// terrain, from a seed
+    Normal(i64),
+}
+
+/// An explosion; start from `Explosion::default()`.
+#[derive(Debug, Clone)]
+pub struct Explosion<'a> {
+    /// TNT is 4
+    pub power: f32,
+    pub fire: bool,
+    pub breaks_blocks: bool,
+    /// whose kill it is
+    pub player: Option<&'a Player>,
+    /// multiplies the damage
+    pub damage: f32,
+    /// multiplies the push
+    pub knockback: f32,
+    /// chance of each broken block to drop, 0.0 to 1.0 (None: the vanilla chance)
+    pub drops: Option<f32>,
+}
+
+impl Default for Explosion<'_> {
+    fn default() -> Self {
+        Explosion { power: 4.0, fire: false, breaks_blocks: true, player: None, damage: 1.0, knockback: 1.0, drops: None }
+    }
+}
+
+impl World {
+    pub fn new(name: impl Into<String>) -> World {
+        World { name: name.into() }
+    }
+
+    /// Names of the loaded worlds.
+    pub fn loaded() -> Vec<World> {
+        let v = call(json!({"op": "world.list"}));
+        v["worlds"].as_array().into_iter().flatten().filter_map(|w| w.as_str()).map(World::new).collect()
+    }
+
+    fn ask(&self, op: &str, mut fields: Value) -> Result<Value, String> {
+        fields["op"] = json!(op);
+        fields["world"] = json!(self.name);
+        try_call(fields)
+    }
+
+    fn at(&self, op: &str, pos: [f64; 3], mut fields: Value) -> Result<Value, String> {
+        for (k, v) in ["x", "y", "z"].into_iter().zip(pos) {
+            fields[k] = json!(v);
+        }
+        self.ask(op, fields)
+    }
+
+    pub fn create(name: &str, generator: Generator) -> Result<World, String> {
+        let w = World::new(name);
+        let (kind, seed) = match generator {
+            Generator::Void => ("void", None),
+            Generator::Flat => ("flat", None),
+            Generator::Normal(seed) => ("normal", Some(seed)),
+        };
+        w.ask("world.create", json!({"generator": kind, "seed": seed})).map(|_| w)
+    }
+
+    /// Opens a world folder. With `autosave` off, changes stay in memory and [`World::reset`]
+    /// undoes them: what a match map needs.
+    pub fn load(name: &str, autosave: bool) -> Result<World, String> {
+        let w = World::new(name);
+        w.ask("world.load", json!({"autosave": autosave})).map(|_| w)
+    }
+
+    /// Copies a world that is not loaded to a new folder.
+    pub fn copy_to(&self, name: &str) -> Result<World, String> {
+        self.ask("world.copy", json!({"to": name})).map(|_| World::new(name))
+    }
+
+    /// Closes the world; its players go to the default one.
+    pub fn unload(&self) -> Result<(), String> {
+        self.ask("world.unload", json!({})).map(|_| ())
+    }
+
+    /// Deletes the folder of an unloaded world that a plugin created or copied.
+    pub fn delete(&self) -> Result<(), String> {
+        self.ask("world.delete", json!({})).map(|_| ())
+    }
+
+    /// Back to what is on disk, with the players still inside.
+    pub fn reset(&self) -> Result<(), String> {
+        self.ask("world.reset", json!({})).map(|_| ())
+    }
+
+    pub fn is_loaded(&self) -> bool {
+        self.ask("world.get", json!({})).is_ok()
+    }
+
+    pub fn players(&self) -> Vec<Player> {
+        let v = self.ask("world.get", json!({})).unwrap_or_default();
+        v["players"].as_array().into_iter().flatten().filter_map(|p| p.as_str()).map(Player::new).collect()
+    }
+
+    /// Changes rules of this world only: `world.set_rules(json!({"pvp": false, "void_y": 40}))`.
+    pub fn set_rules(&self, rules: Value) -> Result<(), String> {
+        self.ask("world.rules", json!({"rules": rules})).map(|_| ())
+    }
+
+    /// Fields: time, daylight (whether time passes), autosave, spawn ([x, y, z]).
+    pub fn set(&self, fields: Value) -> Result<(), String> {
+        self.ask("world.set", json!({"fields": fields})).map(|_| ())
+    }
+
+    /// Removes items, mobs, projectiles... but not players.
+    pub fn clear_entities(&self) {
+        let _ = self.ask("world.clear_entities", json!({}));
+    }
+
+    /// Name of a block ("minecraft:stone"); None when the world is not loaded.
+    pub fn block(&self, x: i32, y: i32, z: i32) -> Option<String> {
+        self.ask("block.get", json!({"x": x, "y": y, "z": z})).ok()?["block"].as_str().map(String::from)
+    }
+
+    pub fn set_block(&self, x: i32, y: i32, z: i32, block: &str) -> Result<(), String> {
+        self.ask("block.set", json!({"x": x, "y": y, "z": z, "block": block})).map(|_| ())
+    }
+
+    /// Fills a box, both corners included; with `only`, just the blocks of that name.
+    /// Returns how many changed.
+    pub fn fill(&self, from: [i32; 3], to: [i32; 3], block: &str, only: Option<&str>) -> Result<u32, String> {
+        let p = |p: [i32; 3]| json!({"x": p[0], "y": p[1], "z": p[2]});
+        let v = self.ask("block.fill", json!({"from": p(from), "to": p(to), "block": block, "only": only}))?;
+        Ok(v["changed"].as_u64().unwrap_or(0) as u32)
+    }
+
+    pub fn explode(&self, pos: [f64; 3], e: &Explosion) {
+        let v = json!({
+            "power": e.power, "fire": e.fire, "breaks": e.breaks_blocks, "player": e.player.map(|p| &p.name),
+            "damage": e.damage, "knockback": e.knockback, "drops": e.drops,
+        });
+        let _ = self.at("world.explode", pos, v);
+    }
+
+    /// Leaves an item on the ground, still or with a push.
+    pub fn drop_item(&self, pos: [f64; 3], item: &Item, motion: [f64; 3]) {
+        let _ = self.at("world.drop_item", pos, json!({"item": item.json(), "motion": motion}));
+    }
+
+    pub fn play_sound(&self, pos: [f64; 3], sound: &str, volume: f32, pitch: f32) {
+        let _ = self.at("world.sound", pos, json!({"sound": sound, "volume": volume, "pitch": pitch}));
+    }
+
+    pub fn particle(&self, pos: [f64; 3], particle: &str) {
+        let _ = self.at("world.particle", pos, json!({"particle": particle}));
+    }
+
+    pub fn lightning(&self, pos: [f64; 3]) {
+        let _ = self.at("world.lightning", pos, json!({}));
+    }
+}

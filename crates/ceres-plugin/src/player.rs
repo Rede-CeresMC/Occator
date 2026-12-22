@@ -1,0 +1,270 @@
+//! Reading and changing players.
+
+use crate::{Item, Player, Value, World, call, json};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GameMode {
+    Survival = 0,
+    Creative = 1,
+    Adventure = 2,
+    Spectator = 6,
+}
+
+/// A slot of the player's inventory.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Slot {
+    /// 0-8 is the hotbar, 9-35 the rest
+    Main(u32),
+    Helmet,
+    Chestplate,
+    Leggings,
+    Boots,
+    Offhand,
+}
+
+impl Slot {
+    fn place(self) -> (&'static str, u32) {
+        match self {
+            Slot::Main(i) => ("main", i),
+            Slot::Helmet => ("armor", 0),
+            Slot::Chestplate => ("armor", 1),
+            Slot::Leggings => ("armor", 2),
+            Slot::Boots => ("armor", 3),
+            Slot::Offhand => ("offhand", 0),
+        }
+    }
+}
+
+/// A picture of the player when it was taken ([`Player::info`]).
+#[derive(Debug, Clone)]
+pub struct PlayerInfo {
+    pub world: String,
+    /// feet
+    pub pos: [f64; 3],
+    pub yaw: f32,
+    pub pitch: f32,
+    pub velocity: [f64; 3],
+    pub on_ground: bool,
+    pub health: f32,
+    pub max_health: f32,
+    pub absorption: f32,
+    pub hunger: f32,
+    pub dead: bool,
+    pub gamemode: GameMode,
+    pub op: bool,
+    pub sneaking: bool,
+    pub sprinting: bool,
+    pub flying: bool,
+    pub xp_level: u32,
+    /// clicks in the last second
+    pub cps: u32,
+    /// the last player who hurt this one
+    pub attacker: Option<Player>,
+    /// everything the server answered
+    pub raw: Value,
+}
+
+fn vec3(v: &Value) -> [f64; 3] {
+    std::array::from_fn(|i| v[i].as_f64().unwrap_or(0.0))
+}
+
+impl Player {
+    fn ask(&self, op: &str, mut fields: Value) -> Value {
+        fields["op"] = json!(op);
+        fields["player"] = json!(self.name);
+        call(fields)
+    }
+
+    /// None when the player is not online.
+    pub fn info(&self) -> Option<PlayerInfo> {
+        let v = self.ask("player.get", json!({}));
+        let f = |k: &str| v[k].as_f64().unwrap_or(0.0);
+        let b = |k: &str| v[k] == true;
+        Some(PlayerInfo {
+            world: v["world"].as_str()?.to_string(),
+            pos: [f("x"), f("y"), f("z")],
+            yaw: f("yaw") as f32,
+            pitch: f("pitch") as f32,
+            velocity: vec3(&v["velocity"]),
+            on_ground: b("on_ground"),
+            health: f("health") as f32,
+            max_health: f("max_health") as f32,
+            absorption: f("absorption") as f32,
+            hunger: f("hunger") as f32,
+            dead: b("dead"),
+            gamemode: match v["gamemode"].as_i64() {
+                Some(1) => GameMode::Creative,
+                Some(2) => GameMode::Adventure,
+                Some(6) => GameMode::Spectator,
+                _ => GameMode::Survival,
+            },
+            op: b("op"),
+            sneaking: b("sneaking"),
+            sprinting: b("sprinting"),
+            flying: b("flying"),
+            xp_level: f("xp_level") as u32,
+            cps: f("cps") as u32,
+            attacker: v["attacker"].as_str().map(Player::new),
+            raw: v,
+        })
+    }
+
+    pub fn is_online(&self) -> bool {
+        self.info().is_some()
+    }
+
+    /// Changes several fields at once: `player.set(json!({"max_health": 40, "health": 40}))`.
+    /// Fields: health, max_health, absorption, hunger, saturation, xp_level, xp_points, walk_speed,
+    /// fly_speed, may_fly, flying, noclip, gamemode, fire_ticks, invisible, immobile, hide_nametag,
+    /// scale, nametag, score_tag, held_slot, spawn.
+    pub fn set(&self, fields: Value) {
+        self.ask("player.set", json!({"fields": fields}));
+    }
+
+    pub fn set_health(&self, health: f32) {
+        self.set(json!({"health": health}));
+    }
+
+    pub fn set_gamemode(&self, mode: GameMode) {
+        self.set(json!({"gamemode": mode as i32}));
+    }
+
+    /// Name over the head (None: the player's own name).
+    pub fn set_nametag(&self, text: Option<&str>) {
+        self.set(json!({"nametag": text}));
+    }
+
+    /// Where the player reappears (None: the world's spawn).
+    pub fn set_spawn(&self, place: Option<(&World, [f64; 3])>) {
+        let spawn = place.map(|(w, p)| json!({"world": w.name, "x": p[0], "y": p[1], "z": p[2]}));
+        self.set(json!({"spawn": spawn}));
+    }
+
+    /// Moves the player to a place in any loaded world, looking at `yaw` and `pitch`.
+    pub fn teleport_to(&self, world: &World, pos: [f64; 3], yaw: f32, pitch: f32) -> bool {
+        let at = json!({"world": world.name, "x": pos[0], "y": pos[1], "z": pos[2], "yaw": yaw, "pitch": pitch});
+        self.ask("player.teleport", at)["ok"] == true
+    }
+
+    /// Throws the player (blocks per tick). Falls do no damage for `no_fall_ticks`.
+    pub fn launch(&self, velocity: [f64; 3], no_fall_ticks: u32) {
+        let [x, y, z] = velocity;
+        self.ask("player.velocity", json!({"x": x, "y": y, "z": z, "no_fall_ticks": no_fall_ticks}));
+    }
+
+    /// Hurts the player (armor counts); true when it landed.
+    pub fn damage(&self, amount: f32, attacker: Option<&Player>) -> bool {
+        self.ask("player.damage", json!({"amount": amount, "attacker": attacker.map(|a| &a.name)}))["hurt"] == true
+    }
+
+    pub fn kill(&self, attacker: Option<&Player>) {
+        self.ask("player.kill", json!({"attacker": attacker.map(|a| &a.name)}));
+    }
+
+    /// Skips the death screen.
+    pub fn respawn(&self) {
+        self.ask("player.respawn", json!({}));
+    }
+
+    /// `level` 1 is I. `seconds` None never ends.
+    pub fn add_effect(&self, effect: &str, level: u32, seconds: Option<u32>, particles: bool) {
+        self.ask("player.effect", json!({"effect": effect, "level": level, "seconds": seconds, "particles": particles}));
+    }
+
+    pub fn remove_effect(&self, effect: &str) {
+        self.ask("player.effect", json!({"effect": effect, "remove": true}));
+    }
+
+    pub fn clear_effects(&self) {
+        self.ask("player.clear_effects", json!({}));
+    }
+
+    /// Whether this player sees `target`.
+    pub fn show(&self, target: &Player, visible: bool) {
+        self.ask("player.visible", json!({"target": target.name, "visible": visible}));
+    }
+
+    pub fn play_sound(&self, sound: &str, volume: f32, pitch: f32) {
+        self.ask("player.sound", json!({"sound": sound, "volume": volume, "pitch": pitch}));
+    }
+
+    pub fn particle(&self, particle: &str, pos: [f64; 3]) {
+        self.ask("player.particle", json!({"particle": particle, "x": pos[0], "y": pos[1], "z": pos[2]}));
+    }
+
+    /// Title with its times, in ticks.
+    pub fn send_title_timed(&self, title: &str, subtitle: &str, fade_in: u32, stay: u32, fade_out: u32) {
+        let t = json!({"title": title, "subtitle": subtitle, "fade_in": fade_in, "stay": stay, "fade_out": fade_out});
+        self.ask("player.title", t);
+    }
+
+    pub fn send_tip(&self, text: &str) {
+        self.ask("player.tip", json!({"text": text}));
+    }
+
+    pub fn send_popup(&self, text: &str) {
+        self.ask("player.popup", json!({"text": text}));
+    }
+
+    pub fn send_toast(&self, title: &str, text: &str) {
+        self.ask("player.toast", json!({"title": title, "text": text}));
+    }
+
+    pub fn kick(&self, reason: &str) {
+        self.ask("player.kick", json!({"reason": reason}));
+    }
+
+    /// Runs a command as this player.
+    pub fn run_command(&self, line: &str) {
+        self.ask("player.command", json!({"line": line}));
+    }
+
+    // ---- inventory
+
+    pub fn held_item(&self) -> Option<Item> {
+        Item::read(&self.ask("inv.held", json!({}))["item"])
+    }
+
+    pub fn item(&self, slot: Slot) -> Option<Item> {
+        let inv = self.ask("inv.get", json!({}));
+        match slot.place() {
+            ("offhand", _) => Item::read(&inv["offhand"]),
+            (part, i) => Item::read(&inv[part][i as usize]),
+        }
+    }
+
+    /// The 36 slots, empty ones as None.
+    pub fn items(&self) -> Vec<Option<Item>> {
+        self.ask("inv.get", json!({}))["main"].as_array().into_iter().flatten().map(Item::read).collect()
+    }
+
+    pub fn set_item(&self, slot: Slot, item: Option<&Item>) {
+        self.set_items(&[(slot, item)]);
+    }
+
+    /// Several slots in one go (a kit): the client gets them together.
+    pub fn set_items(&self, items: &[(Slot, Option<&Item>)]) {
+        let slots: Vec<Value> = items
+            .iter()
+            .map(|(slot, item)| {
+                let (part, i) = slot.place();
+                json!({"part": part, "slot": i, "item": item.map(|i| i.json())})
+            })
+            .collect();
+        self.ask("inv.set", json!({"slots": slots}));
+    }
+
+    /// Adds an item and returns how many did not fit (nothing is dropped, unlike [`Player::give`]).
+    pub fn add_item(&self, item: &Item) -> u32 {
+        self.ask("inv.add", json!({"item": item.json()}))["left"].as_u64().unwrap_or(item.count as u64) as u32
+    }
+
+    pub fn count_item(&self, id: &str) -> u32 {
+        self.ask("inv.count", json!({"id": id}))["count"].as_u64().unwrap_or(0) as u32
+    }
+
+    /// Takes `count` of an item, all or nothing: false when the player has fewer.
+    pub fn take_item(&self, id: &str, count: u32) -> bool {
+        self.ask("inv.remove", json!({"id": id, "count": count}))["removed"] == true
+    }
+}

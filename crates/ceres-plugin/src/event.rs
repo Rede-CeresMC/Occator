@@ -1,0 +1,268 @@
+//! Events a plugin can change. Fields marked "changeable" are sent back to the server when they
+//! differ from what came in.
+
+use crate::{Player, Value, call, json};
+
+fn text(v: &Value) -> String {
+    v.as_str().unwrap_or_default().to_string()
+}
+
+fn number(v: &Value) -> f32 {
+    v.as_f64().unwrap_or(0.0) as f32
+}
+
+fn player(v: &Value) -> Option<Player> {
+    v.as_str().map(Player::new)
+}
+
+fn place(e: &Value) -> [f64; 3] {
+    ["x", "y", "z"].map(|k| e[k].as_f64().unwrap_or(0.0))
+}
+
+/// Sends back what changed and whether it was cancelled.
+fn answer(cancelled: bool, changes: Vec<(&str, Value)>) {
+    if cancelled {
+        call(json!({"op": "cancel"}));
+    } else if !changes.is_empty() {
+        let fields: serde_json::Map<String, Value> = changes.into_iter().map(|(k, v)| (k.to_string(), v)).collect();
+        call(json!({"op": "event.set", "fields": fields}));
+    }
+}
+
+macro_rules! cancellable {
+    ($($t:ty),*) => {$(
+        impl $t {
+            pub fn cancel(&mut self) {
+                self.cancelled = true;
+            }
+            pub fn is_cancelled(&self) -> bool {
+                self.cancelled
+            }
+        }
+    )*};
+}
+cancellable!(DamageEvent, AttackEvent, DeathEvent, ExplodeEvent, ProjectileHitEvent);
+
+#[derive(Debug, Clone)]
+pub struct DamageEvent {
+    pub player: Player,
+    /// before armor (changeable)
+    pub amount: f32,
+    /// after armor and effects
+    pub final_amount: f32,
+    /// "attack", "projectile", "explosion", "fall", "void", "fire", "lava", "drowning", "magic",
+    /// "mob", "plugin"...
+    pub cause: String,
+    pub attacker: Option<Player>,
+    /// "arrow", "snowball"... when the cause is a projectile
+    pub projectile: Option<String>,
+    /// with absorption
+    pub health: f32,
+    /// push, in blocks per tick (changeable)
+    pub knockback: Option<[f32; 3]>,
+    before: (f32, Option<[f32; 3]>),
+    cancelled: bool,
+}
+
+impl DamageEvent {
+    pub(crate) fn read(e: &Value) -> Self {
+        let amount = number(&e["amount"]);
+        let knockback = e["knockback"].as_array().map(|a| std::array::from_fn(|i| a.get(i).map_or(0.0, number)));
+        DamageEvent {
+            player: Player::new(text(&e["player"])),
+            amount,
+            final_amount: number(&e["final"]),
+            cause: text(&e["cause"]),
+            attacker: player(&e["attacker"]),
+            projectile: e["projectile"].as_str().map(String::from),
+            health: number(&e["health"]),
+            knockback,
+            before: (amount, knockback),
+            cancelled: false,
+        }
+    }
+
+    /// Whether this damage, as it came in, kills the player.
+    pub fn is_lethal(&self) -> bool {
+        self.final_amount >= self.health
+    }
+
+    pub(crate) fn finish(self) {
+        let mut changes = Vec::new();
+        if self.amount != self.before.0 {
+            changes.push(("amount", json!(self.amount)));
+        }
+        if self.knockback != self.before.1 {
+            changes.push(("knockback", json!(self.knockback)));
+        }
+        answer(self.cancelled, changes);
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct AttackEvent {
+    pub player: Player,
+    pub target: Player,
+    /// eyes to eyes, in blocks
+    pub distance: f32,
+    cancelled: bool,
+}
+
+impl AttackEvent {
+    pub(crate) fn read(e: &Value) -> Self {
+        AttackEvent {
+            player: Player::new(text(&e["player"])),
+            target: Player::new(text(&e["target"])),
+            distance: number(&e["distance"]),
+            cancelled: false,
+        }
+    }
+
+    pub(crate) fn finish(self) {
+        answer(self.cancelled, Vec::new());
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct DeathEvent {
+    pub player: Player,
+    /// who gets the kill, also when the player was pushed into the void
+    pub killer: Option<Player>,
+    pub cause: String,
+    pub projectile: Option<String>,
+    /// said to everyone (changeable; None: nothing)
+    pub message: Option<String>,
+    /// (changeable)
+    pub keep_inventory: bool,
+    /// no death screen (changeable)
+    pub instant_respawn: bool,
+    before: (Option<String>, bool, bool),
+    cancelled: bool,
+}
+
+impl DeathEvent {
+    pub(crate) fn read(e: &Value) -> Self {
+        let message = e["message"].as_str().map(String::from);
+        let (keep, instant) = (e["keep_inventory"] == true, e["instant_respawn"] == true);
+        DeathEvent {
+            player: Player::new(text(&e["player"])),
+            killer: player(&e["killer"]),
+            cause: text(&e["cause"]),
+            projectile: e["projectile"].as_str().map(String::from),
+            message: message.clone(),
+            keep_inventory: keep,
+            instant_respawn: instant,
+            before: (message, keep, instant),
+            cancelled: false,
+        }
+    }
+
+    pub(crate) fn finish(self) {
+        let mut changes = Vec::new();
+        if self.message != self.before.0 {
+            changes.push(("message", json!(self.message)));
+        }
+        if self.keep_inventory != self.before.1 {
+            changes.push(("keep_inventory", json!(self.keep_inventory)));
+        }
+        if self.instant_respawn != self.before.2 {
+            changes.push(("instant_respawn", json!(self.instant_respawn)));
+        }
+        answer(self.cancelled, changes);
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct RespawnEvent {
+    pub player: Player,
+    /// (changeable)
+    pub world: String,
+    /// feet (changeable)
+    pub pos: [f64; 3],
+    /// (changeable; None: as it was)
+    pub yaw: Option<f32>,
+}
+
+impl RespawnEvent {
+    pub(crate) fn read(e: &Value) -> Self {
+        RespawnEvent { player: Player::new(text(&e["player"])), world: text(&e["world"]), pos: place(e), yaw: None }
+    }
+
+    pub(crate) fn finish(self) {
+        let [x, y, z] = self.pos;
+        let mut changes = vec![("world", json!(self.world)), ("x", json!(x)), ("y", json!(y)), ("z", json!(z))];
+        if let Some(yaw) = self.yaw {
+            changes.push(("yaw", json!(yaw)));
+        }
+        answer(false, changes);
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct ExplodeEvent {
+    pub world: String,
+    pub pos: [f64; 3],
+    pub power: f32,
+    pub player: Option<Player>,
+    /// the blocks that break: position and name (changeable: take out the ones to keep)
+    pub blocks: Vec<([i32; 3], String)>,
+    before: usize,
+    cancelled: bool,
+}
+
+impl ExplodeEvent {
+    pub(crate) fn read(e: &Value) -> Self {
+        let blocks: Vec<_> = e["blocks"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|b| (std::array::from_fn(|i| b[i].as_i64().unwrap_or(0) as i32), text(&b[3])))
+            .collect();
+        ExplodeEvent {
+            world: text(&e["world"]),
+            pos: place(e),
+            power: number(&e["power"]),
+            player: player(&e["player"]),
+            before: blocks.len(),
+            blocks,
+            cancelled: false,
+        }
+    }
+
+    pub(crate) fn finish(self) {
+        let mut changes = Vec::new();
+        if self.blocks.len() != self.before {
+            changes.push(("blocks", self.blocks.iter().map(|(p, _)| json!(p)).collect()));
+        }
+        answer(self.cancelled, changes);
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct ProjectileHitEvent {
+    /// who shot it
+    pub player: Player,
+    pub projectile: String,
+    pub world: String,
+    pub pos: [f64; 3],
+    /// the player it hit, if any
+    pub target: Option<Player>,
+    cancelled: bool,
+}
+
+impl ProjectileHitEvent {
+    pub(crate) fn read(e: &Value) -> Self {
+        ProjectileHitEvent {
+            player: Player::new(text(&e["player"])),
+            projectile: text(&e["projectile"]),
+            world: text(&e["world"]),
+            pos: place(e),
+            target: player(&e["target"]),
+            cancelled: false,
+        }
+    }
+
+    pub(crate) fn finish(self) {
+        answer(self.cancelled, Vec::new());
+    }
+}
