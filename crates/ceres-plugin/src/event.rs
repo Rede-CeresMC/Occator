@@ -1,7 +1,7 @@
 //! Events a plugin can change. Fields marked "changeable" are sent back to the server when they
 //! differ from what came in.
 
-use crate::{Player, Value, call, json};
+use crate::{Entity, Player, Value, call, json};
 
 fn text(v: &Value) -> String {
     v.as_str().unwrap_or_default().to_string()
@@ -243,6 +243,8 @@ pub struct ProjectileHitEvent {
     /// who shot it
     pub player: Player,
     pub projectile: String,
+    /// the same one [`Player::shoot`] returned
+    pub entity: Entity,
     pub world: String,
     pub pos: [f64; 3],
     /// the player it hit, if any
@@ -255,6 +257,7 @@ impl ProjectileHitEvent {
         ProjectileHitEvent {
             player: Player::new(text(&e["player"])),
             projectile: text(&e["projectile"]),
+            entity: Entity::from_id(e["entity"].as_i64().unwrap_or(0)),
             world: text(&e["world"]),
             pos: place(e),
             target: player(&e["target"]),

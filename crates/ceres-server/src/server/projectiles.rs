@@ -76,6 +76,8 @@ pub(crate) struct Projectile {
     pos: [f32; 3],
     motion: [f32; 3],
     age: u32,
+    /// what it falls per tick, faster each tick
+    pub(crate) gravity: f32,
     /// arrows: extra damage from Power, knockback from Punch, dropped as an item on a block hit
     power: u8,
     punch: u8,
@@ -166,7 +168,7 @@ impl Server {
         };
         let item = if kind == Kind::Trident { item } else { None };
         self.broadcast(&protocol::level_sound_event(sound, center, -1), |_, q| q.world == world);
-        self.projectiles.push(Projectile { entity_id: eid, world, kind, owner: sid, pos: start, motion, age: 0, power, punch, pickup, potion, stuck: 0, item, dealt: false, pierce: 0, pierced: Vec::new() });
+        self.projectiles.push(Projectile { entity_id: eid, world, kind, owner: sid, pos: start, motion, age: 0, gravity: kind.gravity(), power, punch, pickup, potion, stuck: 0, item, dealt: false, pierce: 0, pierced: Vec::new() });
     }
 
     /// Click in the air with a throwable: throw it. Returns true when the held item was one.
@@ -388,7 +390,7 @@ impl Server {
                     // it goes on through
                     let pr = &mut self.projectiles[i];
                     pr.pos = to;
-                    pr.motion = [motion[0] * 0.99, motion[1] * 0.99 - kind.gravity(), motion[2] * 0.99];
+                    pr.motion = [motion[0] * 0.99, motion[1] * 0.99 - pr.gravity, motion[2] * 0.99];
                     let pk = protocol::move_projectile(pr.entity_id, pr.pos, pr.motion, false);
                     self.broadcast(&pk, |_, q| q.world == world);
                     continue;
@@ -420,7 +422,7 @@ impl Server {
             }
             let pr = &mut self.projectiles[i];
             pr.pos = to;
-            let g = kind.gravity();
+            let g = pr.gravity;
             pr.motion = [motion[0] * 0.99, motion[1] * 0.99 - g, motion[2] * 0.99];
             let pk = protocol::move_projectile(pr.entity_id, pr.pos, pr.motion, false);
             self.broadcast(&pk, |_, q| q.world == world);
@@ -443,7 +445,7 @@ impl Server {
         let horizontal = (pr.motion[0].powi(2) + pr.motion[2].powi(2)).sqrt().max(0.01);
         let owner_name = self.players.get(&pr.owner).map(|p| p.name.clone()).unwrap_or_default();
         let ev = serde_json::json!({
-            "event": "projectile_hit", "player": owner_name, "projectile": pr.kind.name(),
+            "event": "projectile_hit", "player": owner_name, "projectile": pr.kind.name(), "entity": pr.entity_id,
             "world": self.worlds.worlds[pr.world].folder, "x": at[0], "y": at[1], "z": at[2],
             "target": target.and_then(|t| self.players.get(&t)).map(|t| t.name.clone()),
         });
@@ -723,6 +725,7 @@ impl Server {
             owner: NO_OWNER,
             pos: at,
             motion,
+            gravity: kind.gravity(),
             age: 0,
             power: 0,
             punch: 0,

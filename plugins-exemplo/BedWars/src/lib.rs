@@ -1,0 +1,452 @@
+//! BedWars for Occator, made only with the plugin API: queues, cages, forges, shops, upgrades,
+//! traps, special items, spectators and statistics. The arenas come from
+//! `plugin_data/BedWars/arenas.json` and the maps from `worlds/`; no map is ever changed on disk.
+
+mod arena;
+mod game;
+mod shop;
+
+use arena::{Arena, Mode};
+use ceres_plugin::*;
+use game::{Game, Phase, STEP, control, fresh};
+use std::collections::BTreeMap;
+
+#[derive(Default)]
+struct BedWars {
+    arenas: Vec<Arena>,
+    games: Vec<Game>,
+    config: Config,
+    /// player -> what they did, all matches together
+    stats: BTreeMap<String, BTreeMap<String, u64>>,
+    stats_changed: bool,
+    ticks: u64,
+    /// so that the maps take turns
+    turn: usize,
+    /// mode each player is choosing a map of
+    choosing: BTreeMap<String, Mode>,
+}
+
+struct Config {
+    min_players: Option<usize>,
+    countdown: u32,
+    lobby_items: bool,
+    rules: Value,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Config { min_players: Some(2), countdown: 20, lobby_items: true, rules: Value::Null }
+    }
+}
+
+const MODE_ICONS: [&str; 3] = ["minecraft:red_bed", "minecraft:yellow_bed", "minecraft:blue_bed"];
+
+impl BedWars {
+    fn game_of(&mut self, player: &Player) -> Option<&mut Game> {
+        self.games.iter_mut().find(|g| g.contains(player))
+    }
+
+    fn load(&mut self) {
+        let c = Storage::read_json("config.json");
+        if c.is_null() {
+            let _ = Storage::write_json("config.json", &json!({"min_players": 2, "countdown": 20, "lobby_items": true, "rules": {}}));
+        } else {
+            self.config = Config {
+                min_players: c["min_players"].as_u64().map(|n| n as usize),
+                countdown: c["countdown"].as_u64().unwrap_or(20).max(1) as u32,
+                lobby_items: c["lobby_items"] != false,
+                rules: c["rules"].clone(),
+            };
+        }
+        self.arenas.clear();
+        for v in Storage::read_json("arenas.json")["arenas"].as_array().into_iter().flatten() {
+            match Arena::read(v) {
+                Ok(a) => self.arenas.push(a),
+                Err(e) => log(&e),
+            }
+        }
+        self.stats = serde_stats(&Storage::read_json("stats.json"));
+        log(&format!("{} arenas carregadas", self.arenas.len()));
+    }
+
+    fn arenas_of(&self, mode: Mode) -> Vec<&Arena> {
+        self.arenas.iter().filter(|a| a.mode == mode).collect()
+    }
+
+    /// Puts the player in the fullest match still waiting, or opens a new one.
+    fn play(&mut self, player: &Player, mode: Mode, map: Option<&str>) {
+        if let Some(g) = self.game_of(player) {
+            if !g.is_out(player) {
+                return player.send_message("§cVocê já está em uma partida. Use §f/bw sair§c para deixá-la.");
+            }
+            g.leave(player);
+        }
+        let fits = |a: &Arena| a.mode == mode && map.is_none_or(|m| m.eq_ignore_ascii_case(&a.name));
+        let waiting = (0..self.games.len()).filter(|g| self.games[*g].has_room() && fits(&self.games[*g].arena));
+        let game = match waiting.max_by_key(|g| self.games[*g].players()) {
+            Some(g) => g,
+            None => {
+                let busy = |a: &Arena| self.games.iter().any(|g| g.arena.world == a.world);
+                let free: Vec<Arena> = self.arenas.iter().filter(|a| fits(a) && !busy(a)).cloned().collect();
+                if free.is_empty() {
+                    let any = self.arenas.iter().any(fits);
+                    player.send_message(if any { "§cTodas as arenas estão em jogo. Tente de novo em instantes." } else { "§cNenhuma arena para esse modo ou mapa." });
+                    return self.lobby(player);
+                }
+                self.turn += 1;
+                let arena = &free[self.turn % free.len()];
+                let min = self.config.min_players.unwrap_or(arena.max_players() / 2);
+                match Game::open(arena, min, self.config.countdown, &self.config.rules) {
+                    Ok(g) => self.games.push(g),
+                    Err(e) => {
+                        log(&format!("{}: {e}", arena.name));
+                        player.send_message("§cEsse mapa não abriu. Avise a equipe.");
+                        return self.lobby(player);
+                    }
+                }
+                self.games.len() - 1
+            }
+        };
+        if !self.games[game].join(player) {
+            player.send_message("§cA partida acabou de encher. Tente de novo.");
+            self.lobby(player);
+        }
+    }
+
+    fn lobby(&self, player: &Player) {
+        fresh(player);
+        player.clear_scoreboard();
+        player.set(json!({"immobile": false, "nametag": null, "score_tag": null}));
+        player.set_gamemode(GameMode::Adventure);
+        player.set_spawn(None);
+        player.teleport_to_spawn();
+        if self.config.lobby_items {
+            player.set_items(&[
+                (Slot::Main(0), Some(&control("play", "minecraft:compass", "§aJogar BedWars"))),
+                (Slot::Main(8), Some(&control("stats", "minecraft:book", "§eMinhas Estatísticas"))),
+            ]);
+        }
+    }
+
+    /// Modes on top, maps of the chosen one below.
+    fn choose(&mut self, player: &Player, mode: Mode, open: bool) {
+        self.choosing.insert(player.name.clone(), mode);
+        let mut menu = Menu::new("play", "Jogar BedWars", MenuSize::Chest);
+        for (i, m) in Mode::ALL.into_iter().enumerate() {
+            let playing: usize = self.games.iter().filter(|g| g.arena.mode == m).map(Game::players).sum();
+            let mut icon = Item::new(MODE_ICONS[i]).name(&format!("§r§e{}", m.name())).lore(&[
+                &format!("§7{} por time", m.team_size()),
+                &format!("§7Jogando agora: §a{playing}"),
+                if m == mode { "§aClique para jogar em qualquer mapa" } else { "§eClique para ver os mapas" },
+            ]);
+            if m == mode {
+                icon = icon.glint();
+            }
+            menu.set(2 + i as u32 * 2, icon);
+        }
+        for (i, a) in self.arenas_of(mode).into_iter().take(18).enumerate() {
+            let (block, state) = match self.games.iter().find(|g| g.arena.world == a.world) {
+                None => ("minecraft:lime_concrete", "§aLivre".to_string()),
+                Some(g) if g.has_room() => ("minecraft:yellow_concrete", format!("§eAguardando: {}/{}", g.players(), a.max_players())),
+                Some(_) => ("minecraft:red_concrete", "§cEm jogo".to_string()),
+            };
+            let lore = [state.as_str(), &format!("§7{} times, até {} jogadores", a.teams.len(), a.max_players())];
+            menu.set(9 + i as u32, Item::new(block).name(&format!("§r§f{}", a.name)).lore(&lore));
+        }
+        if open {
+            player.open_menu(&menu);
+        } else {
+            for slot in 0..27 {
+                player.set_menu_item(slot, menu.items.iter().find(|(s, _)| *s == slot).map(|(_, it)| it));
+            }
+        }
+    }
+
+    fn show_stats(&self, player: &Player) {
+        let empty = BTreeMap::new();
+        let s = self.stats.get(&player.name).unwrap_or(&empty);
+        let n = |k: &str| s.get(k).copied().unwrap_or(0);
+        let ratio = |a: u64, b: u64| a as f64 / b.max(1) as f64;
+        let text = format!(
+            "§fPartidas: §a{}\n§fVitórias: §a{} §7({:.0}%)\n\n§fAbates: §a{}\n§fMortes: §a{} §7({:.2} por morte)\n§fAbates finais: §a{}\n§fCamas destruídas: §a{}\n",
+            n("games"), n("wins"), ratio(n("wins"), n("games")) * 100.0, n("kills"), n("deaths"), ratio(n("kills"), n("deaths")), n("finals"), n("beds"),
+        );
+        player.send_form("stats", &Form::simple("Estatísticas do BedWars", &text).button("Fechar"));
+    }
+
+    fn control(&mut self, player: &Player, key: &str) {
+        match key {
+            "play" => self.choose(player, Mode::Solo, true),
+            "stats" => self.show_stats(player),
+            "leave" => self.go(player),
+            "again" => {
+                let Some(mode) = self.game_of(player).map(|g| g.arena.mode) else { return };
+                self.play(player, mode, None);
+            }
+            "watch" => {
+                let Some(g) = self.game_of(player) else { return };
+                let form = g.alive_names().iter().fold(Form::simple("Assistir", "Quem você quer acompanhar?"), |f, (_, label)| f.button(label));
+                player.send_form("watch", &form);
+            }
+            _ => {
+                if let Some(g) = self.game_of(player) {
+                    g.use_special(player, key);
+                }
+            }
+        }
+    }
+
+    /// Out of the match, if any, and to the lobby.
+    fn go(&mut self, player: &Player) {
+        if let Some(g) = self.game_of(player) {
+            g.leave(player);
+        }
+        self.lobby(player);
+    }
+
+    fn save_stats(&mut self) {
+        if std::mem::take(&mut self.stats_changed) {
+            let _ = Storage::write_json("stats.json", &json!(self.stats));
+        }
+    }
+}
+
+fn serde_stats(v: &Value) -> BTreeMap<String, BTreeMap<String, u64>> {
+    let one = |v: &Value| v.as_object().into_iter().flatten().map(|(k, n)| (k.clone(), n.as_u64().unwrap_or(0))).collect();
+    v.as_object().into_iter().flatten().map(|(name, s)| (name.clone(), one(s))).collect()
+}
+
+/// Items whose use is ours when they have our tag.
+const OURS: [&str; 10] = [
+    "minecraft:fire_charge", "minecraft:magma_cream", "minecraft:feather", "minecraft:egg", "minecraft:compass", "minecraft:paper",
+    "minecraft:book", "minecraft:red_bed", "minecraft:bed", "minecraft:clock",
+];
+
+impl Plugin for BedWars {
+    fn on_enable(&mut self) {
+        self.load();
+        register_command("bw", "BedWars: /bw jogar [solo|dupla|squad] [mapa], /bw sair, /bw stats");
+        schedule_repeating(1, STEP as u32);
+        for p in online_players() {
+            self.lobby(&p);
+        }
+    }
+
+    fn on_disable(&mut self) {
+        self.save_stats();
+        for mut g in std::mem::take(&mut self.games) {
+            for p in g.everyone() {
+                self.lobby(&p);
+            }
+            g.close();
+        }
+    }
+
+    fn on_join(&mut self, player: &Player) {
+        self.lobby(player);
+    }
+
+    fn on_quit(&mut self, player: &Player) {
+        self.choosing.remove(&player.name);
+        if let Some(g) = self.game_of(player) {
+            g.leave(player);
+        }
+    }
+
+    fn on_command(&mut self, player: &Player, _command: &str, args: &[String]) {
+        let arg = |i: usize| args.get(i).map(String::as_str).unwrap_or_default();
+        let op = player.info().is_some_and(|p| p.op);
+        match arg(0) {
+            "jogar" | "join" | "play" => match Mode::parse(arg(1)) {
+                Some(mode) => {
+                    let map = args.get(2..).unwrap_or_default().join(" ");
+                    self.play(player, mode, (!map.is_empty()).then_some(map.as_str()));
+                }
+                None => self.choose(player, Mode::Solo, true),
+            },
+            "sair" | "leave" | "lobby" => self.go(player),
+            "stats" => self.show_stats(player),
+            "iniciar" | "start" if op => {
+                if !self.game_of(player).is_some_and(Game::force) {
+                    player.send_message("§cEntre em uma partida que ainda não começou.");
+                }
+            }
+            "tempo" if op => {
+                if let (Some(g), Ok(second)) = (self.game_of(player), arg(1).parse()) {
+                    g.skip_to(second);
+                }
+            }
+            "loja" if op => {
+                if let Some(g) = self.game_of(player) {
+                    g.open_shop_for(player, arg(1) == "melhorias");
+                }
+            }
+            "" => self.choose(player, Mode::Solo, true),
+            _ => {
+                player.send_message("§e/bw jogar §7[solo|dupla|squad] [mapa]\n§e/bw sair\n§e/bw stats");
+                if op {
+                    player.send_message("§e/bw iniciar §7começa já (sozinho: treino)\n§e/bw tempo §7<segundo> §7adianta a partida\n§e/bw loja §7[melhorias]");
+                }
+            }
+        }
+    }
+
+    fn on_menu_click(&mut self, player: &Player, menu: &str, slot: u32) {
+        if menu == "shop" {
+            if let Some(g) = self.game_of(player) {
+                g.on_click(player, slot);
+            }
+            return;
+        }
+        let mode = self.choosing.get(&player.name).copied().unwrap_or(Mode::Solo);
+        match slot {
+            2 | 4 | 6 => {
+                let clicked = Mode::ALL[(slot as usize - 2) / 2];
+                if clicked == mode {
+                    player.close_menu();
+                    self.play(player, mode, None);
+                } else {
+                    self.choose(player, clicked, false);
+                }
+            }
+            9.. => {
+                let Some(name) = self.arenas_of(mode).get(slot as usize - 9).map(|a| a.name.clone()) else { return };
+                player.close_menu();
+                self.play(player, mode, Some(&name));
+            }
+            _ => {}
+        }
+    }
+
+    fn on_menu_close(&mut self, player: &Player, menu: &str) {
+        if menu == "shop" {
+            if let Some(g) = self.game_of(player) {
+                g.close_shop(player);
+            }
+        }
+    }
+
+    fn on_form(&mut self, player: &Player, form: &str, response: FormResponse) {
+        let (true, FormResponse::Button(n)) = (form == "watch", response) else { return };
+        let Some(g) = self.game_of(player) else { return };
+        if let Some(info) = g.alive_names().get(n as usize).filter(|_| g.is_out(player)).and_then(|(p, _)| p.info()) {
+            player.teleport_to(&World::new(info.world), info.pos, info.yaw, info.pitch);
+        }
+    }
+
+    fn on_entity_click(&mut self, player: &Player, entity: Entity, _attack: bool) {
+        if let Some(g) = self.game_of(player) {
+            g.click_npc(player, entity);
+        }
+    }
+
+    fn on_item_use(&mut self, player: &Player, item: &str) -> bool {
+        if !OURS.contains(&item) {
+            return true;
+        }
+        let Some(key) = player.held_item().and_then(|it| it.tag["bw"].as_str().map(String::from)) else { return true };
+        self.control(player, &key);
+        false
+    }
+
+    fn on_consume(&mut self, player: &Player, item: &Item) -> bool {
+        let Some(key) = item.tag["bw"].as_str() else { return true };
+        !self.game_of(player).is_some_and(|g| g.drink(player, key))
+    }
+
+    fn on_item_drop(&mut self, player: &Player, item: &str) -> bool {
+        match self.game_of(player) {
+            Some(g) => g.may_drop(player, item),
+            None => is_builder(player),
+        }
+    }
+
+    fn on_block_place(&mut self, player: &Player, block: &Block) -> bool {
+        match self.game_of(player) {
+            Some(g) => g.on_place(player, block),
+            None => is_builder(player),
+        }
+    }
+
+    fn on_block_break(&mut self, player: &Player, block: &Block) -> bool {
+        match self.game_of(player) {
+            Some(g) => g.on_break(player, block),
+            None => is_builder(player),
+        }
+    }
+
+    fn on_block_interact(&mut self, player: &Player, block: &Block) -> bool {
+        match self.game_of(player) {
+            Some(g) => g.on_interact(player, block),
+            None => is_builder(player),
+        }
+    }
+
+    fn on_damage_event(&mut self, event: &mut DamageEvent) {
+        let player = event.player.clone();
+        match self.game_of(&player) {
+            Some(g) => g.on_damage(event),
+            None => {
+                event.cancel();
+                if event.cause == "void" {
+                    player.teleport_to_spawn();
+                }
+            }
+        }
+    }
+
+    fn on_death(&mut self, event: &mut DeathEvent) {
+        // only by other ways than damage (/kill)
+        let player = event.player.clone();
+        event.cancel();
+        match self.game_of(&player) {
+            Some(g) => g.kill(&player, &event.cause),
+            None => player.teleport_to_spawn(),
+        }
+    }
+
+    fn on_projectile_hit(&mut self, event: &mut ProjectileHitEvent) {
+        let player = event.player.clone();
+        if self.game_of(&player).is_some_and(|g| g.on_hit(event)) {
+            event.cancel();
+        }
+    }
+
+    fn on_chat(&mut self, player: &Player, message: &str) -> bool {
+        match self.game_of(player) {
+            Some(g) => {
+                g.chat(player, message);
+                false
+            }
+            None => true,
+        }
+    }
+
+    fn on_task(&mut self, _task: u32) {
+        self.ticks += STEP;
+        for i in 0..self.games.len() {
+            self.games[i].tick();
+            for (name, what) in std::mem::take(&mut self.games[i].results) {
+                *self.stats.entry(name).or_default().entry(what.into()).or_default() += 1;
+                self.stats_changed = true;
+            }
+            for p in std::mem::take(&mut self.games[i].leaving) {
+                self.lobby(&p);
+            }
+        }
+        for g in self.games.extract_if(.., |g| g.phase == Phase::Over) {
+            let mut g = g;
+            g.close();
+        }
+        if self.ticks % 600 == 0 {
+            self.save_stats();
+        }
+    }
+}
+
+/// Who may change the lobby.
+fn is_builder(player: &Player) -> bool {
+    player.info().is_some_and(|p| p.op && p.gamemode == GameMode::Creative)
+}
+
+ceres_plugin::plugin!(BedWars);

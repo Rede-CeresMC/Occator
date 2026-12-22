@@ -36,6 +36,8 @@ pub struct Config {
     pub chunks_per_tick: usize,
     pub white_list: bool,
     pub pvp: bool,
+    /// Worlds opened at start, besides the default one (None: every folder in worlds/).
+    pub load_worlds: Option<Vec<String>>,
     /// Vanilla survival: mobs that appear by themselves, spawners, hunger, plants growing. Off, the
     /// server is a blank base for plugins; each part is still a rule of its own, per world.
     pub survival: bool,
@@ -75,6 +77,11 @@ fn flag(s: &str) -> bool {
 }
 
 impl Config {
+    /// Whether a world folder is opened when the server starts.
+    pub fn loads_world(&self, folder: &str) -> bool {
+        self.load_worlds.as_ref().is_none_or(|l| l.contains(&folder.to_lowercase()))
+    }
+
     /// Reads `path`, creating it with defaults when missing.
     pub fn load(path: &Path) -> Config {
         if !path.exists() {
@@ -116,6 +123,10 @@ impl Config {
             chunks_per_tick: 8,
             white_list: flag(&get("white-list", "off")),
             pvp: flag(&get("pvp", "on")),
+            load_worlds: match get("load-worlds", "all").trim() {
+                "all" => None,
+                list => Some(list.split(',').map(|w| w.trim().to_lowercase()).filter(|w| !w.is_empty()).collect()),
+            },
             survival: flag(&get("survival", "off")),
             keep_inventory: flag(&get("keep-inventory", "off")),
             force_resource_packs: flag(&get("force-resource-packs", "on")),

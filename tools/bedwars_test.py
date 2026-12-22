@@ -1,0 +1,285 @@
+"""A whole BedWars match played by two bots (tools/run_bedwars.sh)."""
+import sys, os, struct, json, time
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from bedrock_client import _auth_input, Client, block_id, uvarint, svarint, string, read_uvarint
+
+REAL = len(sys.argv) > 1 and sys.argv[1] == "real"
+HERE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+arenas = json.load(open(os.path.join(HERE, "plugin_data/BedWars/arenas.json" if REAL else "tools/bedwars_arena.json")))["arenas"]
+MAP = " ".join(sys.argv[2:]) or "Bowser" if REAL else "Mini"
+A = next(a for a in arenas if a["world"] == MAP or a["name"] == MAP)
+W = A["world"]
+T0 = time.time()
+ok = True
+def check(cond, what):
+    global ok
+    print(("  ok   " if cond else "  FAIL ") + f"[{time.time() - T0:5.1f}s] " + what, flush=True)
+    ok &= bool(cond)
+
+a, b = Client("BotBw1"), Client("BotBw2")
+bots = [a, b]
+def pump(s):
+    end = time.time() + s
+    while time.time() < end:
+        for c in bots:
+            c.pump(0.01)
+
+def command(c, line, wait=0.3):
+    c.send(uvarint(0x4d) + string(line) + string("player") + bytes(16) + string("") + struct.pack("<q", 0) + bytes(1) + string(""))
+    pump(wait)
+
+def api(op, **f):
+    n = len(a.received)
+    command(a, "/api " + json.dumps({"op": op, **f}), 0.04)
+    for _ in range(100):
+        for p, d in a.received[n:]:
+            i = d.find(b"api {")
+            if p == 0x09 and i >= 0:
+                return json.JSONDecoder().raw_decode(d[i + 4:].decode("utf-8", "replace"))[0]
+        pump(0.02)
+    return {"error": "no answer"}
+
+def info(c): return api("player.get", player=c.name)
+def inv(c): return api("inv.get", player=c.name)
+def count(c, item): return api("inv.count", player=c.name, id=item).get("count", -1)
+def give(c, item, n=1):
+    while n > 0:
+        api("inv.add", player=c.name, item={"id": item, "count": min(n, 64)}); n -= 64
+def block(p): return api("block.get", world=W, x=p[0], y=p[1], z=p[2]).get("block")
+def got(c, n, pid): return [d for p, d in c.received[n:] if p == pid]
+def said(c, n, text): return any(text.encode() in d for p, d in c.received[n:] if p in (0x09, 0x58))
+def tp(c, x, y, z, yaw=0.0, pitch=0.0):
+    api("player.teleport", player=c.name, x=x, y=y, z=z, yaw=yaw, pitch=pitch)
+    c.move(x, y + 1.62, z, pitch=pitch, yaw=yaw)
+    c.pos = [x, y + 1.62, z]
+    pump(0.15)
+
+def click_air(c):
+    item = struct.pack("<hH", 0, 0) + uvarint(0) + bytes(1) + uvarint(0) + uvarint(0)
+    data = svarint(1) + bytes([1]) + svarint(0) * 3 + bytes([255]) + svarint(0) + bytes(1) + item
+    data += struct.pack("<fff", *c.pos) + struct.pack("<fff", 0, 0, 0) + uvarint(0) + bytes([1, 0])
+    c.send(uvarint(0x1e) + svarint(0) + bytes(1) + uvarint(2) + uvarint(0) + data)
+    pump(0.25)
+
+def touch(c, eid, attack=True):
+    c.send(uvarint(0x1e) + svarint(0) + bytes(1) + uvarint(3) + uvarint(0) + uvarint(eid) + uvarint(1 if attack else 0) + svarint(0)
+           + bytes(1) + bytes(8) + struct.pack("<fff", *c.pos) + struct.pack("<fff", 0, 0, 0))
+    pump(0.3)
+
+def place(c, clicked, face, name, slot=3):
+    b = block_id("minecraft:" + name)
+    item = struct.pack("<hH", 1, 1) + uvarint(0) + b"\x00" + uvarint(b & 0xffffffff) + uvarint(0)
+    data = svarint(0) + b"\x01" + b"".join(svarint(v) for v in clicked) + bytes([face]) + svarint(slot) + b"\x00" + item
+    data += struct.pack("<fff", *c.pos) + struct.pack("<fff", 0.5, 1.0, 0.5) + uvarint(0) + b"\x01\x00"
+    c.send(uvarint(0x1e) + svarint(0) + b"\x00" + uvarint(2) + uvarint(0) + data)
+    pump(0.3)
+
+def mine(c, pos, seconds=1.2):
+    """Breaks a block like a survival player: start, wait, done."""
+    c.send(_auth_input(c, [(0, pos, 1)]))
+    pump(seconds)
+    c.send(_auth_input(c, [(26, pos, 1)]))
+    pump(0.4)
+
+def hold(c, slot): api("player.set", player=c.name, fields={"held_slot": slot})
+def put_in_hand(c, item, tag=None, n=1):
+    """An item in the first slot of the hotbar, held."""
+    it = {"id": item, "count": n}
+    if tag: it["tag"] = {"bw": tag}
+    api("inv.set", player=c.name, slots=[{"part": "main", "slot": 3, "item": it}])
+    hold(c, 3)
+
+counter = [-900]
+def click_menu(c, s):
+    slot = lambda k, i: bytes([k, 0, i]) + struct.pack("<i", 0)
+    counter[0] -= 2
+    body = svarint(counter[0]) + uvarint(1) + uvarint(0) + bytes(1) + bytes([1]) + slot(7, s) + slot(59, 0) + uvarint(0) + struct.pack("<i", 0)
+    c.send(uvarint(0x93) + uvarint(1) + body)
+    pump(0.3)
+
+def npc(c, text, near):
+    """Entity id of the closest shopkeeper with this name."""
+    best = None
+    for p, d in c.received:
+        if p != 0x0d or text.encode() not in d: continue
+        eid, i = read_uvarint(d, 0); rid, i = read_uvarint(d, i)
+        ln, i = read_uvarint(d, i); i += ln
+        x, y, z = struct.unpack("<fff", d[i:i + 12])
+        dd = (x - near[0]) ** 2 + (y - near[1]) ** 2 + (z - near[2]) ** 2
+        if best is None or dd < best[0]: best = (dd, rid)
+    return best and best[1]
+
+def team_of(c):
+    tag = info(c)["nametag"]
+    codes = {"red": "§c", "blue": "§9", "green": "§2", "yellow": "§e", "cyan": "§3", "white": "§f", "pink": "§d", "gray": "§8", "orange": "§6",
+             "light_blue": "§b", "lime": "§a", "purple": "§5", "brown": "§6", "black": "§0"}
+    return next(t for t in A["teams"] if tag.startswith(codes[t["color"]]) and
+                sum((p - q) ** 2 for p, q in zip(t["cages"][0][:3] if t["cages"] else t["spawn"][:3], [info(c)[k] for k in "xyz"])) < 400)
+
+print("lobby")
+a.join(); b.join(); pump(0.7)
+if not REAL:
+    api("world.create", world=W, generator="void")
+    box = lambda p, q, blk: api("block.fill", world=W, **{"from": dict(zip("xyz", p)), "to": dict(zip("xyz", q))}, block=blk)
+    for x in (0, 60):
+        box([x - 8, 63, -8], [x + 8, 63, 8], "stone")
+    for z in (10, -10):
+        box([28, 63, z - 2], [32, 63, z + 2], "stone")
+    for x, at in (("4", 4), ("55", 55)):
+        api("block.set", world=W, x=at, y=64, z=0, block="bed")
+        api("block.set", world=W, x=at + 1, y=64, z=0, block="bed")
+    print("  bed:", block([5, 64, 0]), api("world.unload", world=W))
+i = inv(a)["main"]
+check(i[0] and i[0]["id"] == "minecraft:compass" and i[8]["id"] == "minecraft:book", "lobby items")
+hold(a, 0)
+n = len(a.received)
+click_air(a)
+check(got(a, n, 0x2e), "the compass opens the menu of modes")
+n = len(a.received)
+click_menu(a, 4)
+check(got(a, n, 0x32) or got(a, n, 0x31), "another mode redraws it")
+command(a, "/bw sair")
+
+print("cages")
+for c in bots:
+    command(c, f"/bw jogar {A['mode']} {A['name']}", 0.8)
+pa, pb = info(a), info(b)
+check(pa.get("world") == W and pb.get("world") == W, f"both are in the map ({pa.get('world')}, {pb.get('world')})")
+ta, tb = team_of(a), team_of(b)
+check(ta["color"] != tb["color"], f"in different teams ({ta['color']}, {tb['color']})")
+cage = [int(v // 1) for v in ta["cages"][0][:3]]
+check("stained_glass" in (block([cage[0], cage[1] - 1, cage[2]]) or "") and pa["immobile"], "held in a glass cage")
+for c, t in ((a, ta), (b, tb)):
+    c.move(t["cages"][0][0], t["cages"][0][1] + 1.62, t["cages"][0][2])
+n = len(b.received)
+command(a, "/bw iniciar", 4.6)
+check(said(b, n, "PARTIDA INICIADA"), "the match starts after the countdown")
+pa = info(a)
+check(pa["gamemode"] == 0 and not pa["immobile"] and abs(pa["x"] - ta["spawn"][0]) < 1.5, f"in the base, in survival ({pa['x']}, {pa['y']}, {pa['z']})")
+i = inv(a)
+check(i["main"][0]["id"] == "minecraft:wooden_sword" and i["armor"][0]["id"] == "minecraft:leather_helmet" and i["armor"][0].get("color"), "sword and dyed armor")
+check(block([cage[0], cage[1] - 1, cage[2]]) == "minecraft:air", "the cage is gone")
+
+print("forge and shop")
+gen = next(g for g in A["generators"] if g["type"] == "iron" and (g.get("team") == ta["color"] or abs(g["pos"][0] - ta["spawn"][0]) < 20 and abs(g["pos"][2] - ta["spawn"][2]) < 20))
+tp(a, *gen["pos"])
+pump(3)
+iron = count(a, "iron_ingot")
+check(iron >= 3, f"the forge gives iron ({iron})")
+tp(a, *ta["spawn"][:3])
+api("inv.remove", player=a.name, id="iron_ingot", count=iron)
+shop = npc(a, "§lLOJA", ta["spawn"]); ups = npc(a, "§lMELHORIAS", ta["spawn"])
+check(shop and ups, f"shopkeepers ({shop}, {ups})")
+give(a, "iron_ingot", 50); give(a, "gold_ingot", 20); give(a, "diamond", 20)
+iron = count(a, "iron_ingot")
+n = len(a.received)
+touch(a, shop, attack=False)
+check(got(a, n, 0x2e), "clicking the shopkeeper opens the shop")
+click_menu(a, 9)
+wool = f"{ta['color']}_wool"
+check(count(a, wool) == 16 and iron - count(a, "iron_ingot") in range(0, 5), f"16 wool of the team for 4 iron ({count(a, wool)}, {iron}->{count(a, 'iron_ingot')})")
+click_menu(a, 3)   # weapons
+click_menu(a, 12)  # iron sword
+i = inv(a)["main"]
+check(i[0]["id"] == "minecraft:iron_sword" and not any(x and x["id"] == "minecraft:wooden_sword" for x in i), f"the iron sword takes the place of the wooden one ({i[0]})")
+click_menu(a, 4)
+click_menu(a, 12)
+n = len(a.received)
+click_menu(a, 12)
+check(inv(a)["armor"][0]["id"] == "minecraft:chainmail_helmet", f"permanent armor ({inv(a)['armor'][0]['id']})")
+n = len(a.received)
+api("player.close_window", player=a.name)
+touch(a, ups, attack=False)
+check(got(a, n, 0x2e), "the upgrades shop opens")
+click_menu(a, 1); click_menu(a, 2)
+i = inv(a)
+check(i["main"][0].get("enchants", {}).get("sharpness") == 1 and i["armor"][0]["enchants"].get("protection") == 1, "Sharpness and Protection for the team")
+click_menu(a, 10)
+check(count(a, "diamond") == 20 - 4 - 2 - 1, f"upgrades and a trap paid in diamonds ({count(a, 'diamond')})")
+api("player.close_window", player=a.name)
+
+print("blocks")
+if not REAL:
+    n = len(a.received)
+    api("inv.set", player=a.name, slots=[{"part": "main", "slot": 3, "item": {"id": wool, "count": 16}}]); hold(a, 3)
+    tp(a, 3.5, 64, 3.5)
+    place(a, (3, 63, 6), 1, wool)
+    check(block([3, 64, 6]) == "minecraft:" + wool, f"wool placed ({block([3, 64, 6])})")
+    mine(a, (3, 64, 6), 1.6)
+    check(block([3, 64, 6]) == "minecraft:air", "and broken again")
+    place(a, (3, 63, 6), 1, wool)
+    mine(a, (3, 63, 7), 9)
+    check(block([3, 63, 7]) == "minecraft:stone", "the map does not break")
+    place(a, (-4, 63, 2), 1, wool)
+    check(block([-4, 64, 2]) == "minecraft:air", "nor is the forge walled in")
+    # TNT next to it
+    put_in_hand(a, "tnt")
+    place(a, (3, 63, 5), 1, "tnt")
+    check(block([3, 64, 5]) == "minecraft:air" and any(b"minecraft:tnt" in d for d in got(a, n, 0x0d)), "TNT lights itself")
+    pump(3.3)
+    check(block([3, 64, 6]) == "minecraft:air" and block([3, 63, 6]) == "minecraft:stone", "and breaks the wool but not the map")
+    tp(a, 7.5, 64, 0.5, yaw=-90.0, pitch=0.0)
+    put_in_hand(a, "egg", "bridge_egg")
+    click_air(a); pump(2.5)
+    bridge = [x for x in range(9, 50, 3) if "minecraft:" + wool in (block([x, 64, 0]), block([x, 63, 0]), block([x, 62, 0]))]
+    check(len(bridge) >= 6, f"the bridge egg makes a bridge ({len(bridge)} of 14 columns)")
+    check(count(a, "egg") == 0, "and is used up")
+    put_in_hand(a, "fire_charge", "fireball")
+    tp(a, 7.5, 64, 0.5, yaw=-90.0, pitch=20.0)
+    click_air(a); pump(1.0)
+    left = [x for x in range(9, 50, 3) if "minecraft:" + wool in (block([x, 64, 0]), block([x, 63, 0]), block([x, 62, 0]))]
+    check(len(left) < len(bridge), f"a fireball breaks part of it ({len(bridge)} -> {len(left)})")
+    put_in_hand(a, "potion", "speed")
+    click_air(a); pump(1.9); click_air(a)
+    check(info(a)["effects"].get("speed", {}).get("level") == 2 and count(a, "potion") == 0, f"Speed II from the potion ({info(a)['effects']})")
+    put_in_hand(a, "magma_cream", "slingshot")
+    n = len(a.received); click_air(a)
+    check(got(a, n, 0x28) and count(a, "magma_cream") == 0, "the slingshot throws the player")
+
+print("trap, fight, bed")
+bed = [int(v) for v in ta["bed"]]
+pump(2.5)
+n = len(a.received)
+tp(b, bed[0] + 0.5, bed[1] + 1.0, bed[2] + 2.5)
+pump(1.3)
+check(said(a, n, "ARMADILHA ATIVADA") and "blindness" in info(b)["effects"], f"the trap blinds the intruder ({info(b)['effects']})")
+mine(b, tuple(bed))
+check(block(bed) == "minecraft:air" and said(a, n, "CAMA DESTRU"), f"the enemy bed is broken ({block(bed)})")
+n = len(a.received)
+tp(a, *ta["spawn"][:3]); tp(b, ta["spawn"][0] + 1.5, ta["spawn"][1], ta["spawn"][2])
+hold(a, 0)
+hp = info(b)["health"]
+touch(a, info(b)["entity"])
+hp2 = info(b)["health"]
+check(hp2 < hp, f"a hit hurts ({hp} -> {hp2})")
+give(b, "emerald", 3)
+tp(b, ta["spawn"][0], A.get("void_y", 0) - 10 if not REAL else -40, ta["spawn"][2] + 3)
+b.pump(0.1); pump(1.2)
+pb = info(b)
+check(pb["gamemode"] == 6 and said(a, n, "jogado no vazio"), f"falling after a hit is a kill (mode {pb['gamemode']})")
+check(count(a, "emerald") == 3, f"with what the victim had ({count(a, 'emerald')})")
+pump(5.2)
+pb = info(b)
+check(pb["gamemode"] == 0 and abs(pb["x"] - tb["respawn"][0] if "respawn" in tb else pb["x"] - tb["spawn"][0]) < 1.5 and pb["health"] == 20, f"back after 5 seconds ({pb['x']}, {pb['y']}, {pb['z']})")
+
+print("the end")
+command(a, "/bw tempo 1151", 2.5)
+check(said(a, n, "FIM DAS CAMAS") and block([int(v) for v in tb["bed"]]) == "minecraft:air", "late in the match every bed goes")
+b.move(tb["spawn"][0], tb["spawn"][1] + 1.62, tb["spawn"][2]); pump(3.5)
+n = len(b.received)
+api("player.kill", player=b.name)
+pump(0.5)
+check(said(b, n, "DERROTA") and said(a, 0, "VIT"), "without a bed there is no coming back: the match ends")
+pump(13.5)
+pa, pb = info(a), info(b)
+check(pa["world"] == "world" and pb["world"] == "world" and pa["gamemode"] == 2, f"back to the lobby ({pa['world']}, {pb['world']})")
+check(api("world.get", world=W).get("error"), "and the map is closed")
+n = len(a.received)
+command(a, "/bw stats", 0.4)
+check(got(a, n, 0x64), "statistics")
+command(a, f"/bw jogar {A['mode']} {A['name']}", 1.0)
+check(block([int(v) for v in ta["bed"]]) == "minecraft:bed", "a new match finds the map as it was")
+command(a, "/bw sair", 0.5)
+check(info(a)["world"] == "world", "/bw sair")
+print("PASS" if ok else "FAILED")
+sys.exit(0 if ok else 1)

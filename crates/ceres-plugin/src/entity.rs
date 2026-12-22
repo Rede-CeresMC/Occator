@@ -136,4 +136,10 @@ impl Player {
         let v = call(json!({"op": "entity.shoot", "player": self.name, "projectile": projectile, "speed": speed}));
         v["entity"].as_i64().map(|id| Entity { id })
     }
+
+    /// Like [`Player::shoot`], falling `gravity` more each tick (a snowball has 0.03, a fireball 0).
+    pub fn shoot_with_gravity(&self, projectile: &str, speed: f32, gravity: f32) -> Option<Entity> {
+        let v = call(json!({"op": "entity.shoot", "player": self.name, "projectile": projectile, "speed": speed, "gravity": gravity}));
+        v["entity"].as_i64().map(|id| Entity { id })
+    }
 }

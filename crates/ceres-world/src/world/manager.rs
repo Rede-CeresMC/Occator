@@ -9,7 +9,9 @@ pub struct WorldManager {
 }
 
 impl WorldManager {
-    pub fn load_all(root: &Path, default_name: &str, gd: &GameData) -> Res<WorldManager> {
+    /// Opens the worlds of the folder: all of them, or only those `wanted` accepts (the default
+    /// one always; the others stay on disk until a plugin or a command loads them).
+    pub fn load_all(root: &Path, default_name: &str, wanted: &dyn Fn(&str) -> bool, gd: &GameData) -> Res<WorldManager> {
         std::fs::create_dir_all(root).map_err(|e| format!("{}: {e}", root.display()))?;
         let mut worlds = Vec::new();
         let mut dirs: Vec<PathBuf> = std::fs::read_dir(root)
@@ -17,6 +19,7 @@ impl WorldManager {
             .flatten()
             .map(|e| e.path())
             .filter(|p| p.join("level.dat").is_file() && p.join("db").is_dir())
+            .filter(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n == default_name || wanted(n)))
             .collect();
         dirs.sort();
         let mut failed = Vec::new();

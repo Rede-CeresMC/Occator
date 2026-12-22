@@ -62,7 +62,7 @@ fn main() {
         gd.creative_item_count
     );
 
-    let worlds = WorldManager::load_all(&root.join("worlds"), &cfg.level_name, &gd)
+    let worlds = WorldManager::load_all(&root.join("worlds"), &cfg.level_name, &|name| cfg.loads_world(name), &gd)
         .unwrap_or_else(|e| fail("Failed to load worlds", e));
 
     let addr: std::net::SocketAddr = format!("{}:{}", cfg.server_ip, cfg.port).parse().unwrap();

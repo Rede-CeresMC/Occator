@@ -191,6 +191,17 @@ impl Server {
         let held = p.inventory.main[slot].clone();
         let Some(info) = self.gd.items_by_id.get(&held.id) else { return };
         let Some(f) = food_of(&info.name) else { return };
+        let ev = serde_json::json!({"event": "consume", "player": p.name, "item": self.item_view(&held)});
+        if !self.plugins_allow(ev) {
+            self.sync_full_inventory(sid);
+            return;
+        }
+        // a plugin may have changed the inventory meanwhile
+        let Some(p) = self.players.get_mut(&sid) else { return };
+        if p.inventory.main[slot] != held {
+            return;
+        }
+        let Some(info) = self.gd.items_by_id.get(&held.id) else { return };
         p.hunger = (p.hunger + f.hunger).min(20.0);
         p.saturation = (p.saturation + f.saturation).min(p.hunger);
         let creative = p.gamemode == 1;

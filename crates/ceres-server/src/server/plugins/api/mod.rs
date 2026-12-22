@@ -141,7 +141,11 @@ impl Server {
             "clear_inventory" => {
                 if let Some(sid) = target {
                     if let Some(p) = self.players.get_mut(&sid) {
-                        p.inventory.clear();
+                        if a["ender"] == true {
+                            p.inventory.ender.fill(ItemDesc::default());
+                        } else {
+                            p.inventory.clear();
+                        }
                     }
                     self.sync_full_inventory(sid);
                     self.broadcast_equipment(sid);

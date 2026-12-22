@@ -6,6 +6,8 @@ max-players=20
 gamemode=creative
 difficulty=peaceful
 level-name=world
+# worlds opened at start besides the default one: all, or names separated by commas
+load-worlds=all
 view-distance=10
 white-list=off
 pvp=on

@@ -97,6 +97,11 @@ impl Player {
         call(json!({"op": "clear_inventory", "player": self.name}));
     }
 
+    /// Empties the player's ender chest.
+    pub fn clear_ender_chest(&self) {
+        call(json!({"op": "clear_inventory", "player": self.name, "ender": true}));
+    }
+
     /// Text above the hotbar.
     pub fn send_actionbar(&self, text: &str) {
         call(json!({"op": "actionbar", "player": self.name, "text": text}));
@@ -397,6 +402,11 @@ pub trait Plugin {
     fn on_pickup(&mut self, player: &Player, item: &Item) -> bool {
         true
     }
+    /// A player finished eating or drinking the item in hand. Return false to undo it: the item
+    /// stays and has no effect.
+    fn on_consume(&mut self, player: &Player, item: &Item) -> bool {
+        true
+    }
     /// A player answered (or closed) a form this plugin sent.
     fn on_form(&mut self, player: &Player, form: &str, response: FormResponse) {}
     /// A task from [`schedule`] / [`schedule_repeating`] is due.
@@ -543,6 +553,11 @@ pub fn dispatch(plugin: &mut dyn Plugin, event: &[u8]) {
         "entity_click" => plugin.on_entity_click(&player(), Entity::from_id(e["entity"].as_i64().unwrap_or(0)), e["attack"] == true),
         "pickup" => {
             if Item::read(&e["item"]).is_some_and(|item| !plugin.on_pickup(&player(), &item)) {
+                call(json!({"op": "cancel"}));
+            }
+        }
+        "consume" => {
+            if Item::read(&e["item"]).is_some_and(|item| !plugin.on_consume(&player(), &item)) {
                 call(json!({"op": "cancel"}));
             }
         }

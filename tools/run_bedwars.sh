@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# The BedWars example plugin played by bots, on its own server (port 19240, target/bedwars-run).
+# tools/run_bedwars.sh            a small arena the test builds itself
+# tools/run_bedwars.sh real [map] the arenas and maps of this folder (plugin_data/BedWars, worlds/)
+set -euo pipefail
+cd "$(dirname "$0")/.."
+PORT=${CERES_PORT:-19240}
+RUN=target/bedwars-run-$PORT
+BUILD=${CERES_BUILD:-target/release}
+rm -rf "$RUN"
+mkdir -p "$RUN"/plugins/{BedWars,Teste} "$RUN/plugin_data/BedWars" "$RUN/worlds"
+cp "$BUILD/occator" "$RUN/ceres-bw"
+cp -r data "$RUN/data"
+for p in "plugins-exemplo/BedWars bedwars BedWars" "tools/plugin-teste plugin_teste Teste"; do
+    read -r dir lib name <<<"$p"
+    CARGO_TARGET_DIR=target/plugin-build cargo build -q --release --target wasm32-unknown-unknown --manifest-path "$dir/Cargo.toml"
+    cp "$dir/plugin.yml" "$RUN/plugins/$name/"
+    cp "target/plugin-build/wasm32-unknown-unknown/release/$lib.wasm" "$RUN/plugins/$name/plugin.wasm"
+done
+if [ "${1:-}" = real ]; then
+    cp plugin_data/BedWars/arenas.json "$RUN/plugin_data/BedWars/"
+    for w in "${2:-Bowser}"; do cp -r "worlds/$w" "$RUN/worlds/"; done
+else
+    cp tools/bedwars_arena.json "$RUN/plugin_data/BedWars/arenas.json"
+fi
+echo '{"min_players": 2, "countdown": 20, "lobby_items": true, "rules": {}}' > "$RUN/plugin_data/BedWars/config.json"
+echo BotBw1 > "$RUN/ops.txt"
+cat > "$RUN/server.properties" <<EOF
+motd=BedWars Test
+server-port=$PORT
+level-name=world
+load-worlds=world
+allow-unverified-ops=on
+xbox-auth=off
+view-distance=4
+EOF
+(cd "$RUN" && exec ./ceres-bw > server.out 2>&1) &
+SERVER=$!
+trap 'kill $SERVER 2>/dev/null || true' EXIT
+for _ in $(seq 1 100); do grep -q "Done" "$RUN/server.out" 2>/dev/null && break; sleep 0.1; done
+status=0
+CERES_PORT=$PORT python -I tools/bedwars_test.py "$@" || status=1
+if grep -E "bad packet|panicked|\[BedWars\].*:" "$RUN/server.out"; then status=1; fi
+exit $status

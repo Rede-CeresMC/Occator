@@ -146,6 +146,11 @@ impl Player {
         self.ask("player.teleport", at)["ok"] == true
     }
 
+    /// Sends the player to the spawn of the server's main world.
+    pub fn teleport_to_spawn(&self) {
+        self.ask("player.teleport", json!({"spawn": true}));
+    }
+
     /// Throws the player (blocks per tick). Falls do no damage for `no_fall_ticks`.
     pub fn launch(&self, velocity: [f64; 3], no_fall_ticks: u32) {
         let [x, y, z] = velocity;

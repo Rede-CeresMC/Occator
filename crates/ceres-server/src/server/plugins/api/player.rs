@@ -23,6 +23,19 @@ impl Server {
         match op {
             "player.get" => return Ok(self.player_json(sid)),
             "player.set" => return self.set_player_fields(sid, &a["fields"]),
+            "player.teleport" if a["spawn"] == true => {
+                if self.players[&sid].dead {
+                    return Err("the player is dead".into());
+                }
+                let home = self.worlds.default;
+                let spawn = self.worlds.worlds[home].safe_spawn(&self.gd);
+                let feet = [spawn[0] as f32 + 0.5, spawn[1] as f32, spawn[2] as f32 + 0.5];
+                if self.players[&sid].world == home {
+                    self.teleport(sid, feet);
+                } else {
+                    self.switch_world_at(sid, home, Some(feet));
+                }
+            }
             "player.teleport" => {
                 let (Some(x), Some(y), Some(z)) = (num(&a["x"]), num(&a["y"]), num(&a["z"])) else {
                     return Err("bad position".into());
@@ -138,7 +151,7 @@ impl Server {
             .iter()
             .map(|(id, e)| (effect_name(*id).to_string(), json!({"level": e.amplifier as u32 + 1, "ticks": e.ticks})))
             .collect();
-        json!({
+        let mut v = json!({
             "name": p.name, "entity": p.entity_id, "xuid": p.info.as_ref().map(|i| i.xuid.as_str()),
             "world": self.worlds.worlds[p.world].folder, "x": feet[0], "y": feet[1], "z": feet[2],
             "pitch": p.rot[0], "yaw": p.rot[1], "velocity": p.ext.velocity, "on_ground": p.ext.on_ground,
@@ -151,7 +164,9 @@ impl Server {
             "scale": p.actor_state.scale_factor(), "nametag": self.nametag_of(p), "score_tag": p.ext.score_tag,
             "cps": p.cps(self.ticks), "ping": Value::Null, "protocol": p.protocol, "effects": effects,
             "attacker": p.ext.last_attacker.and_then(|(a, _)| self.players.get(&a)).map(|a| a.name.as_str()),
-        })
+        });
+        v["held_slot"] = json!(p.inventory.held_slot);
+        v
     }
 
     fn set_player_fields(&mut self, sid: SessionId, fields: &Value) -> Result<Value, String> {

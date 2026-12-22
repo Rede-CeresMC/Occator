@@ -196,7 +196,7 @@ class Client:
         end = time.time() + seconds
         while time.time() < end:
             self._resend_stale()
-            for body in self._recv(0.2):
+            for body in self._recv(min(0.2, max(0.001, end - time.time()))):
                 if body[0] != 0xfe:
                     continue
                 for pk in self._decode(body):

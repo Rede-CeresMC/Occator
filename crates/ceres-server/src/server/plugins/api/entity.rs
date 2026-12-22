@@ -65,6 +65,9 @@ impl Server {
                 let kind = Kind::from_name(text("projectile")).ok_or("unknown projectile")?;
                 let speed = num(&a["speed"]).unwrap_or(1.5).clamp(0.05, 10.0);
                 self.launch_rot(sid, kind, speed, num(&a["turn"]).unwrap_or(0.0), 0, 0, false, 0, None);
+                if let (Some(g), Some(p)) = (num(&a["gravity"]), self.projectiles.last_mut()) {
+                    p.gravity = g.clamp(-1.0, 1.0);
+                }
                 return Ok(json!({"entity": self.projectiles.last().map(|p| p.eid())}));
             }
             _ => {}

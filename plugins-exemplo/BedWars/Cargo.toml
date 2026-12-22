@@ -1,0 +1,17 @@
+[package]
+name = "bedwars"
+version = "1.0.0"
+edition = "2024"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+ceres-plugin = { path = "../../crates/ceres-plugin" }
+
+# plugin fora do workspace do servidor
+[workspace]
+
+[profile.release]
+opt-level = "s"
+lto = true
