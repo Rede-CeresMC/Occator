@@ -240,7 +240,7 @@ impl Server {
                     p.ext.nametag = v.as_str().map(String::from);
                     state = true;
                 }
-                "score_tag" => put!(p.ext.score_tag, v.as_str().map(String::from), tag),
+                "score_tag" => put!(p.ext.score_tag, Some(v.as_str().unwrap_or_default().to_string()), tag),
                 "lock_inventory" => p.ext.lock_inventory = b.unwrap_or(false),
                 "held_slot" => {
                     let slot = v.as_u64().filter(|s| *s < 9).ok_or("bad held_slot")? as u8;

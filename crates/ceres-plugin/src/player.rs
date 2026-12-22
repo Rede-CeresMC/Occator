@@ -1,6 +1,6 @@
 //! Reading and changing players.
 
-use crate::{Item, Player, Value, World, call, json};
+use crate::{Item, Player, Value, World, call, json, log};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GameMode {
@@ -72,7 +72,12 @@ impl Player {
     fn ask(&self, op: &str, mut fields: Value) -> Value {
         fields["op"] = json!(op);
         fields["player"] = json!(self.name);
-        call(fields)
+        let answer = call(fields);
+        // asking about someone who is offline is normal; anything else is a mistake worth seeing
+        if let Some(e) = answer["error"].as_str().filter(|e| !e.ends_with("is not online")) {
+            log(&format!("{op}: {e}"));
+        }
+        answer
     }
 
     /// None when the player is not online.

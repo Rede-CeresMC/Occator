@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # The BedWars example plugin played by bots, on its own server (port 19240, target/bedwars-run).
 # tools/run_bedwars.sh            a small arena the test builds itself
+# tools/run_bedwars.sh teams      four bots, two teams
 # tools/run_bedwars.sh real [map] the arenas and maps of this folder (plugin_data/BedWars, worlds/)
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -39,6 +40,8 @@ SERVER=$!
 trap 'kill $SERVER 2>/dev/null || true' EXIT
 for _ in $(seq 1 100); do grep -q "Done" "$RUN/server.out" 2>/dev/null && break; sleep 0.1; done
 status=0
-CERES_PORT=$PORT python -I tools/bedwars_test.py "$@" || status=1
-if grep -E "bad packet|panicked|\[BedWars\].*:" "$RUN/server.out"; then status=1; fi
+TEST=tools/bedwars_test.py
+if [ "${1:-}" = teams ]; then TEST=tools/bedwars_teams_test.py; fi
+CERES_PORT=$PORT python -I "$TEST" "$@" || status=1
+if grep -E "bad packet|panicked|unknown item|\[BedWars\].*:" "$RUN/server.out"; then status=1; fi
 exit $status

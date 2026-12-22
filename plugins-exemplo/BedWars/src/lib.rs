@@ -39,7 +39,8 @@ impl Default for Config {
     }
 }
 
-const MODE_ICONS: [&str; 3] = ["minecraft:red_bed", "minecraft:yellow_bed", "minecraft:blue_bed"];
+/// colour of the bed of each mode
+const MODE_BEDS: [u32; 3] = [14, 4, 11];
 
 impl BedWars {
     fn game_of(&mut self, player: &Player) -> Option<&mut Game> {
@@ -107,7 +108,7 @@ impl BedWars {
                 self.games.len() - 1
             }
         };
-        if !self.games[game].join(player) {
+        if !self.games[game].join(player, None) {
             player.send_message("§cA partida acabou de encher. Tente de novo.");
             self.lobby(player);
         }
@@ -134,7 +135,7 @@ impl BedWars {
         let mut menu = Menu::new("play", "Jogar BedWars", MenuSize::Chest);
         for (i, m) in Mode::ALL.into_iter().enumerate() {
             let playing: usize = self.games.iter().filter(|g| g.arena.mode == m).map(Game::players).sum();
-            let mut icon = Item::new(MODE_ICONS[i]).name(&format!("§r§e{}", m.name())).lore(&[
+            let mut icon = Item::new("minecraft:bed").meta(MODE_BEDS[i]).name(&format!("§r§e{}", m.name())).lore(&[
                 &format!("§7{} por time", m.team_size()),
                 &format!("§7Jogando agora: §a{playing}"),
                 if m == mode { "§aClique para jogar em qualquer mapa" } else { "§eClique para ver os mapas" },
@@ -183,6 +184,11 @@ impl BedWars {
                 let Some(mode) = self.game_of(player).map(|g| g.arena.mode) else { return };
                 self.play(player, mode, None);
             }
+            "team" => {
+                let Some(g) = self.game_of(player) else { return };
+                let form = g.team_list().iter().fold(Form::simple("Escolher Time", ""), |f, t| f.button(t));
+                player.send_form("team", &form);
+            }
             "watch" => {
                 let Some(g) = self.game_of(player) else { return };
                 let form = g.alive_names().iter().fold(Form::simple("Assistir", "Quem você quer acompanhar?"), |f, (_, label)| f.button(label));
@@ -217,9 +223,9 @@ fn serde_stats(v: &Value) -> BTreeMap<String, BTreeMap<String, u64>> {
 }
 
 /// Items whose use is ours when they have our tag.
-const OURS: [&str; 10] = [
+const OURS: [&str; 8] = [
     "minecraft:fire_charge", "minecraft:magma_cream", "minecraft:feather", "minecraft:egg", "minecraft:compass", "minecraft:paper",
-    "minecraft:book", "minecraft:red_bed", "minecraft:bed", "minecraft:clock",
+    "minecraft:book", "minecraft:bed",
 ];
 
 impl Plugin for BedWars {
@@ -327,8 +333,11 @@ impl Plugin for BedWars {
     }
 
     fn on_form(&mut self, player: &Player, form: &str, response: FormResponse) {
-        let (true, FormResponse::Button(n)) = (form == "watch", response) else { return };
+        let FormResponse::Button(n) = response else { return };
         let Some(g) = self.game_of(player) else { return };
+        if form == "team" {
+            return g.change_team(player, n as usize);
+        }
         if let Some(info) = g.alive_names().get(n as usize).filter(|_| g.is_out(player)).and_then(|(p, _)| p.info()) {
             player.teleport_to(&World::new(info.world), info.pos, info.yaw, info.pitch);
         }
@@ -341,7 +350,7 @@ impl Plugin for BedWars {
     }
 
     fn on_item_use(&mut self, player: &Player, item: &str) -> bool {
-        if !OURS.contains(&item) {
+        if !OURS.contains(&item) && !item.ends_with("_wool") {
             return true;
         }
         let Some(key) = player.held_item().and_then(|it| it.tag["bw"].as_str().map(String::from)) else { return true };

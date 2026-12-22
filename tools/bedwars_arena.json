@@ -1,16 +1,49 @@
 {"arenas": [{
-  "name": "Mini", "mode": "solo", "world": "bw_mini", "radius": 100, "build_max_y": 90,
+  "name": "Mini",
+  "mode": "solo",
+  "world": "bw_mini",
+  "radius": 100,
+  "build_max_y": 90,
   "teams": [
     {"color": "red", "spawn": [0.5, 64, 0.5, -90, 0], "bed": [5, 64, 0], "cages": [[0.5, 70, 0.5, -90, 0]]},
     {"color": "blue", "spawn": [60.5, 64, 0.5, 90, 0], "bed": [55, 64, 0], "cages": [[60.5, 70, 0.5, 90, 0]]}
   ],
   "generators": [
-    {"type": "iron", "team": "red", "pos": [-4.5, 64, 0.5]}, {"type": "gold", "team": "red", "pos": [-4.5, 64, 0.5]},
-    {"type": "iron", "pos": [64.5, 64, 0.5]}, {"type": "gold", "pos": [64.5, 64, 0.5]},
-    {"type": "diamond", "pos": [30.5, 64, 10.5]}, {"type": "emerald", "pos": [30.5, 64, -9.5]}
+    {"type": "iron", "team": "red", "pos": [-4.5, 64, 0.5]},
+    {"type": "gold", "team": "red", "pos": [-4.5, 64, 0.5]},
+    {"type": "iron", "pos": [64.5, 64, 0.5]},
+    {"type": "gold", "pos": [64.5, 64, 0.5]},
+    {"type": "diamond", "pos": [30.5, 64, 10.5]},
+    {"type": "emerald", "pos": [30.5, 64, -9.5]}
   ],
   "shops": [
-    {"kind": "items", "pos": [0.5, 64, 5.5, 180, 0]}, {"kind": "upgrade", "pos": [0.5, 64, -4.5, 0, 0]},
-    {"kind": "items", "pos": [60.5, 64, 5.5, 180, 0]}, {"kind": "upgrade", "pos": [60.5, 64, -4.5, 0, 0]}
+    {"kind": "items", "pos": [0.5, 64, 5.5, 180, 0]},
+    {"kind": "upgrade", "pos": [0.5, 64, -4.5, 0, 0]},
+    {"kind": "items", "pos": [60.5, 64, 5.5, 180, 0]},
+    {"kind": "upgrade", "pos": [60.5, 64, -4.5, 0, 0]}
+  ]
+}, {
+  "name": "Mini Dupla",
+  "mode": "dupla",
+  "world": "bw_mini2",
+  "radius": 100,
+  "build_max_y": 90,
+  "teams": [
+    {"color": "red", "spawn": [0.5, 64, 0.5, -90, 0], "bed": [5, 64, 0], "cages": [[0.5, 70, 0.5, -90, 0], [0.5, 70, 4.5, -90, 0]]},
+    {"color": "blue", "spawn": [60.5, 64, 0.5, 90, 0], "bed": [55, 64, 0], "cages": [[60.5, 70, 0.5, 90, 0], [60.5, 70, 4.5, 90, 0]]}
+  ],
+  "generators": [
+    {"type": "iron", "team": "red", "pos": [-4.5, 64, 0.5]},
+    {"type": "gold", "team": "red", "pos": [-4.5, 64, 0.5]},
+    {"type": "iron", "pos": [64.5, 64, 0.5]},
+    {"type": "gold", "pos": [64.5, 64, 0.5]},
+    {"type": "diamond", "pos": [30.5, 64, 10.5]},
+    {"type": "emerald", "pos": [30.5, 64, -9.5]}
+  ],
+  "shops": [
+    {"kind": "items", "pos": [0.5, 64, 5.5, 180, 0]},
+    {"kind": "upgrade", "pos": [0.5, 64, -4.5, 0, 0]},
+    {"kind": "items", "pos": [60.5, 64, 5.5, 180, 0]},
+    {"kind": "upgrade", "pos": [60.5, 64, -4.5, 0, 0]}
   ]
 }]}

@@ -59,6 +59,8 @@ enum Life {
 struct Member {
     player: Player,
     team: usize,
+    /// which of the team's cages
+    cage: usize,
     life: Life,
     armor: u8,
     tools: [u8; 2],
@@ -247,15 +249,37 @@ impl Game {
         self.team_members(team).filter(|m| m.life != Life::Out).count()
     }
 
-    pub fn join(&mut self, player: &Player) -> bool {
+    /// Teams and how many are in each, for the list to choose from.
+    pub fn team_list(&self) -> Vec<String> {
+        let size = self.arena.mode.team_size();
+        self.arena.teams.iter().enumerate().map(|(t, s)| format!("{}{} §8({}/{size})", s.color.code, s.color.name, self.team_members(t).count())).collect()
+    }
+
+    /// Changes the team of someone still in the cages.
+    pub fn change_team(&mut self, player: &Player, team: usize) {
+        let Some(i) = self.find(player).filter(|_| matches!(self.phase, Phase::Waiting(_))) else { return };
+        if team >= self.teams.len() || self.members[i].team == team {
+            return;
+        }
+        if self.team_members(team).count() >= self.arena.mode.team_size() {
+            return player.send_message("§cEsse time está cheio.");
+        }
+        self.members.remove(i);
+        self.join(player, Some(team));
+    }
+
+    /// `wanted`: a team, or the emptiest one.
+    pub fn join(&mut self, player: &Player, wanted: Option<usize>) -> bool {
         if !self.has_room() || self.find(player).is_some() {
             return false;
         }
         let size = self.arena.mode.team_size();
         let count = |t: usize| self.team_members(t).count();
-        let Some(team) = (0..self.teams.len()).filter(|t| count(*t) < size).min_by_key(|t| count(*t)) else { return false };
+        let emptiest = (0..self.teams.len()).filter(|t| count(*t) < size).min_by_key(|t| count(*t));
+        let Some(team) = wanted.or(emptiest) else { return false };
         let spec = &self.arena.teams[team];
-        let place = count(team);
+        // the first cage of the team nobody is in
+        let place = (0..size).find(|n| !self.team_members(team).any(|m| m.cage == *n)).unwrap_or(0);
         let cage = spec.cages.get(place).copied().unwrap_or_else(|| {
             let mut s = spec.spawn;
             s.pos[1] += 4.0;
@@ -269,10 +293,12 @@ impl Game {
         player.clear_ender_chest();
         player.teleport_to(&self.world, cage.pos, cage.yaw, cage.pitch);
         player.set(json!({"immobile": true, "nametag": format!("{}{}", color.code, player.name)}));
-        player.set_item(Slot::Main(8), Some(&control("leave", "minecraft:red_bed", "§cSair da Partida")));
+        player.set_item(Slot::Main(0), Some(&control("team", &color.block("wool"), "§aEscolher Time")));
+        player.set_item(Slot::Main(8), Some(&control("leave", "minecraft:bed", "§cSair da Partida")));
         self.members.push(Member {
             player: player.clone(),
             team,
+            cage: place,
             life: Life::Alive,
             armor: 0,
             tools: [0; 2],
@@ -290,6 +316,10 @@ impl Game {
             warned_at: 0,
             hearts: 0,
         });
+        if wanted.is_some() {
+            self.say(&format!("{}{} §eagora é do time {}{}§e.", color.code, player.name, color.code, color.name));
+            return true;
+        }
         self.say(&format!("{}{} §eentrou §7({}/{})", color.code, player.name, self.members.len(), self.arena.max_players()));
         player.send_message(&format!("§fVocê está no time {}{}§f.", color.code, color.name));
         self.draw_board();
@@ -1153,7 +1183,7 @@ impl Game {
         player.set_items(&[
             (Slot::Main(0), Some(&control("watch", "minecraft:compass", "§aAssistir a um Jogador"))),
             (Slot::Main(4), Some(&control("again", "minecraft:paper", "§bJogar de Novo"))),
-            (Slot::Main(8), Some(&control("leave", "minecraft:red_bed", "§cVoltar ao Lobby"))),
+            (Slot::Main(8), Some(&control("leave", "minecraft:bed", "§cVoltar ao Lobby"))),
         ]);
     }
 

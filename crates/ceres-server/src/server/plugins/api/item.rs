@@ -16,7 +16,11 @@ pub(crate) fn enchant_id(name: &str) -> Option<i16> {
 
 impl Server {
     pub(crate) fn menu_item(&self, v: &Value) -> Option<ItemDesc> {
-        let info = self.gd.find_item(v["id"].as_str()?)?;
+        let id = v["id"].as_str()?;
+        let Some(info) = self.gd.find_item(id) else {
+            eprintln!("[Plugins] unknown item {id:?} (a plugin asked for it)");
+            return None;
+        };
         let mut item = ItemDesc {
             id: info.id,
             count: v["count"].as_u64().unwrap_or(1).clamp(1, 255) as u16,

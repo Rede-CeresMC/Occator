@@ -190,6 +190,7 @@ click_menu(a, 3)   # weapons
 click_menu(a, 12)  # iron sword
 i = inv(a)["main"]
 check(i[0]["id"] == "minecraft:iron_sword" and not any(x and x["id"] == "minecraft:wooden_sword" for x in i), f"the iron sword takes the place of the wooden one ({i[0]})")
+for page in (2, 5, 6, 7): click_menu(a, page)
 click_menu(a, 4)
 click_menu(a, 12)
 n = len(a.received)
