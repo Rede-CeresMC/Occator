@@ -762,6 +762,7 @@ impl Server {
                     };
                     match self.worlds.create_world(&clean, &wgen, &self.gd) {
                         Ok(_) => {
+                            self.world_news(&clean, true);
                             self.broadcast_available_commands();
                             self.reply(sender, &format!("§aMundo \"{clean}\" ({label}) criado! Use /world {clean}"));
                         }

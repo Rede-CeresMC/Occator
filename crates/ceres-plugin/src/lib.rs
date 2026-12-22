@@ -393,6 +393,38 @@ pub trait Plugin {
     fn on_block_place(&mut self, player: &Player, block: &Block) -> bool {
         true
     }
+    /// A bucket takes (`fill`) or pours the water, lava or powder snow of `block`. Return false to
+    /// refuse. When not written, it counts as breaking or placing that block, so what protects a
+    /// place from builders protects it from buckets.
+    fn on_bucket(&mut self, player: &Player, block: &Block, fill: bool) -> bool {
+        if !fill {
+            return self.on_block_place(player, block);
+        }
+        let mut event = BreakEvent::bare(player.clone(), block.clone());
+        self.on_break_event(&mut event);
+        !event.is_cancelled()
+    }
+    /// A block is about to change by itself: `cause` is "liquid" (flowing, drying, hardening), "growth"
+    /// (plants, leaves, fire going out, copper) or "fall" (sand). `block` is what is there, `to` what
+    /// comes. Return false and it stays. Only after `listen(&["block_change"])`.
+    fn on_block_change(&mut self, block: &Block, to: &str, cause: &str) -> bool {
+        true
+    }
+    /// A player wrote in a book; `title` when signing it. Return false to keep the book as it was.
+    fn on_book(&mut self, player: &Player, pages: &[String], title: Option<&str>) -> bool {
+        true
+    }
+    /// A player is about to get an effect ("speed", level 1...; no `seconds`: it does not end). Return
+    /// false to refuse. Only after `listen(&["effect"])`.
+    fn on_effect(&mut self, player: &Player, effect: &str, level: u32, seconds: Option<u32>) -> bool {
+        true
+    }
+    /// An effect ended or was taken away. Only after `listen(&["effect"])`.
+    fn on_effect_end(&mut self, player: &Player, effect: &str) {}
+    /// A world was loaded (or made) while the server runs.
+    fn on_world_load(&mut self, world: &str) {}
+    /// A world was unloaded.
+    fn on_world_unload(&mut self, world: &str) {}
     /// A player uses an item or their hand on a block in a way that changes it or the world
     /// around it (lighting candles, eating cake, brushing, tying a lead to a fence, placing a
     /// boat...). Return false to cancel it.
@@ -521,7 +553,6 @@ pub trait Plugin {
     }
     /// A player is about to get health back; only after `listen(&["heal"])`.
     fn on_heal(&mut self, event: &mut HealEvent) {}
-    /// A player answered (or closed) a form this plugin sent.
     /// A player changed skin in the game. Return false to keep the one they had.
     fn on_skin_change(&mut self, player: &Player) -> bool {
         true
@@ -530,6 +561,7 @@ pub trait Plugin {
     fn on_packet(&mut self, event: &PacketEvent) -> bool {
         true
     }
+    /// A player answered (or closed) a form this plugin sent.
     fn on_form(&mut self, player: &Player, form: &str, response: FormResponse) {}
     /// A task from [`schedule`] / [`schedule_repeating`] is due.
     fn on_task(&mut self, task: u32) {}
@@ -783,6 +815,24 @@ pub fn dispatch(plugin: &mut dyn Plugin, event: &[u8]) {
                 call(json!({"op": "cancel"}));
             }
         }
+        "effect" if e["level"] == 0 => plugin.on_effect_end(&player(), e["effect"].as_str().unwrap_or_default()),
+        "bucket" | "block_change" | "book" | "effect" => {
+            let text = |k: &str| e[k].as_str().unwrap_or_default();
+            let allowed = match text("event") {
+                "bucket" => plugin.on_bucket(&player(), &block_of(&e), e["fill"] == true),
+                "block_change" => plugin.on_block_change(&block_of(&e), text("to"), text("cause")),
+                "book" => {
+                    let pages: Vec<String> = e["pages"].as_array().into_iter().flatten().map(|p| p.as_str().unwrap_or_default().into()).collect();
+                    plugin.on_book(&player(), &pages, e["title"].as_str())
+                }
+                _ => plugin.on_effect(&player(), text("effect"), e["level"].as_u64().unwrap_or(1) as u32, e["seconds"].as_u64().map(|s| s as u32)),
+            };
+            if !allowed {
+                call(json!({"op": "cancel"}));
+            }
+        }
+        "world" if e["loaded"] == true => plugin.on_world_load(e["world"].as_str().unwrap_or_default()),
+        "world" => plugin.on_world_unload(e["world"].as_str().unwrap_or_default()),
         "skin" => {
             if !plugin.on_skin_change(&player()) {
                 call(json!({"op": "cancel"}));

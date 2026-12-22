@@ -21,6 +21,8 @@ Meta: fazer um servidor inteiro (BedWars, FFA, duels, rankup...) só com plugins
 - [x] Teleporte, troca de mundo, qualquer comando, modo de jogo, abrir/fechar baú, atirar e curar (recusáveis); clique em bloco também no modo aventura
 - [x] Conteúdo de baús, texto de placas, recarga de item, NPC com skin de PNG, de modelo próprio ou guardada de um jogador
 - [x] Web e MySQL sem travar o servidor (`plugin-http`, `plugin-mysql`), desligados por padrão
+- [x] eventos comparados com os que Minigames, Rankup e Practice usam no PocketMine; entraram balde, livro, efeito, mundo ligado/desligado e bloco que muda sozinho
+- [x] balde respeita a proteção de quem só recusa quebrar/colocar (antes dava para derramar lava em terreno alheio); terrenos do Rankup protegem baús e seguram a água na borda
 
 ## C. Mods (`mods/`): blocos, itens e mobs novos por JSON
 - [x] itens (ferramenta, armadura, comida, ovo) · [x] blocos (drops, luz, rotação, planta) · [x] mobs · [x] receitas
@@ -56,7 +58,7 @@ Meta: fazer um servidor inteiro (BedWars, FFA, duels, rankup...) só com plugins
 - [x] entrar e sair sem parar (683 visitas em 400 s): memória estável em 108 MB: `tools/run_load.sh churn [segundos]`
 - [x] pacotes estragados não derrubam o servidor (277 mil em quatro rodadas, nenhuma queda): `tools/run_fuzz.sh [segundos] [semente]`
 
-## Situação em 22/12, 18h05
+## Situação em 22/12, 18h25
 - Feito: base síncrona dos plugins (pedido respondido na hora, eventos que o plugin altera), regras por mundo,
   causa e autor de cada dano, explosão configurável com evento, mundos que descarregam/copiam/resetam.
 - `ceres-plugin` tem os tipos: `Item`, `Player`, `World`, `Storage`, eventos alteráveis (dano, morte, renascer, explosão...).

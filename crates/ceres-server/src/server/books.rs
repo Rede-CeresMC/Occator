@@ -36,7 +36,7 @@ impl Server {
             Some(Tag::List(_, l)) => l,
             _ => Vec::new(),
         };
-        let mut signed = false;
+        let mut signed = None;
         match action {
             0 | 1 => {
                 let index = r.varint()?.max(0) as usize;
@@ -76,14 +76,23 @@ impl Server {
                 durability::set_item_field(&mut book, "author", Some(Tag::String(player_name)));
                 durability::set_item_field(&mut book, "xuid", Some(Tag::String(xuid)));
                 durability::set_item_field(&mut book, "generation", Some(Tag::Int(0)));
-                signed = true;
+                signed = Some(clean(&title, 16));
             }
             _ => return Ok(()),
+        }
+        let texts: Vec<String> = pages.iter().map(|p| p.get("text").and_then(|t| t.as_str()).unwrap_or_default().to_string()).collect();
+        let ev = serde_json::json!({"event": "book", "player": self.players[&sid].name, "pages": texts, "title": signed});
+        if !self.plugins_allow(ev) {
+            // the client already shows what it wrote
+            if let Some(p) = self.players.get_mut(&sid) {
+                p.out.push(protocol::inventory_slot(window::INVENTORY as u32, slot as u32, &p.inventory.main[slot]));
+            }
+            return Ok(());
         }
         durability::set_item_field(&mut book, "pages", Some(Tag::List(10, pages)));
         let Some(p) = self.players.get_mut(&sid) else { return Ok(()) };
         p.inventory.set_main(slot, book);
-        if signed {
+        if signed.is_some() {
             // the client keeps showing the quill until told
             p.out.push(protocol::inventory_slot(window::INVENTORY as u32, slot as u32, &p.inventory.main[slot]));
             if slot == p.inventory.held_slot as usize {
@@ -104,6 +113,9 @@ impl Server {
         let clicked_name = self.gd.block_name(clicked_id).to_string();
         let (target, result) = match name.as_str() {
             "minecraft:bucket" if clicked_name == "minecraft:powder_snow" => {
+                if !self.bucket_allowed(sid, clicked, "minecraft:powder_snow", true) {
+                    return true;
+                }
                 let air = self.gd.air_id;
                 self.change_block(world, clicked, air);
                 (clicked, "minecraft:powder_snow_bucket")
@@ -117,6 +129,9 @@ impl Server {
                     return true;
                 }
                 let Some(snow) = self.gd.default_block("minecraft:powder_snow") else { return true };
+                if !self.bucket_allowed(sid, at, "minecraft:powder_snow", false) {
+                    return true;
+                }
                 self.change_block(world, at, snow);
                 (at, "minecraft:bucket")
             }

@@ -401,6 +401,7 @@ impl Rankup {
 
 impl Plugin for Rankup {
     fn on_enable(&mut self) {
+        listen(&["block_change"]);
         self.config = Config::load();
         let saved = Storage::read_json("contas.json");
         self.accounts = saved.as_object().into_iter().flatten().map(|(n, a)| (n.clone(), Account::read(a))).collect();
@@ -409,7 +410,7 @@ impl Plugin for Rankup {
         }
         let plots = World::load(PLOTS, true).or_else(|_| World::create(PLOTS, Generator::Flat));
         let ready = self.build_mines().and(plots).and_then(|w| {
-            w.set_rules(json!({"pvp": false, "hunger": false, "mob_spawning": false, "explosions": false, "liquids": false}))
+            w.set_rules(json!({"pvp": false, "hunger": false, "mob_spawning": false, "explosions": false}))
         });
         if let Err(e) = ready {
             log(&format!("mundos: {e}"));
@@ -571,6 +572,20 @@ impl Plugin for Rankup {
             PLOTS => self.may_build(player, block.x, block.z),
             _ => player.info().is_some_and(|i| i.gamemode == GameMode::Creative),
         }
+    }
+
+    /// Chests, doors, levers... of a plot are its owner's and friends'.
+    fn on_block_interact(&mut self, player: &Player, block: &Block) -> bool {
+        block.world != PLOTS || self.may_build(player, block.x, block.z)
+    }
+
+    fn on_container_open(&mut self, player: &Player, block: &Block) -> bool {
+        block.world != PLOTS || self.may_build(player, block.x, block.z)
+    }
+
+    /// Water and lava stay inside the plot.
+    fn on_block_change(&mut self, block: &Block, _to: &str, cause: &str) -> bool {
+        cause != "liquid" || block.world != PLOTS || self.plot_at(block.x, block.z).is_some()
     }
 
     /// The economy, for the other plugins: `call_plugin("Rankup", "moedas", {"player", "add"})`.

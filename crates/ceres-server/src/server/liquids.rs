@@ -253,7 +253,7 @@ impl Server {
             if !self.rules(world).liquids {
                 continue;
             }
-            self.flow(world, pos);
+            self.by_nature("liquid", |s| s.flow(world, pos));
         }
     }
 
@@ -276,10 +276,16 @@ impl Server {
         let holds = blocks::waterloggable(self.gd.block_name(clicked_id)) && self.players.get(&sid).is_some_and(|p| Self::in_reach(p, clicked));
         let logged = holds && self.water_layer(world, clicked);
         let new_item_name = if holds && fill && logged {
+            if !self.bucket_allowed(sid, clicked, "minecraft:water", true) {
+                return true;
+            }
             self.set_water_layer(world, clicked, false);
             self.liquid_sound(world, clicked, "bucket.fill.water");
             "minecraft:water_bucket"
         } else if holds && !fill && empty_into == Some(Liquid::Water) && !logged {
+            if !self.bucket_allowed(sid, clicked, "minecraft:water", false) {
+                return true;
+            }
             self.set_water_layer(world, clicked, true);
             self.liquid_sound(world, clicked, "bucket.empty.water");
             "minecraft:bucket"
@@ -297,6 +303,9 @@ impl Server {
                 self.resync_held(sid);
                 return true;
             };
+            if !self.bucket_allowed(sid, pos, kind.names().0, true) {
+                return true;
+            }
             let air = self.gd.air_id;
             let main = self.worlds.worlds[world].get_block(pos, &self.gd);
             if self.liquid_of(main).is_some() {
@@ -320,6 +329,9 @@ impl Server {
                 self.resync_held(sid);
                 return true;
             };
+            if !self.bucket_allowed(sid, pos, kind.names().0, false) {
+                return true;
+            }
             self.set_liquid(world, pos, kind, 0);
             let sound = if kind == Liquid::Water { "bucket.empty.water" } else { "bucket.empty.lava" };
             self.liquid_sound(world, pos, sound);

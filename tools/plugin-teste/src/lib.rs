@@ -23,7 +23,7 @@ impl Teste {
 
 impl Plugin for Teste {
     fn on_enable(&mut self) {
-        listen(&["pickup", "move", "toggle", "held_item", "swing", "inventory", "heal"]);
+        listen(&["pickup", "move", "toggle", "held_item", "swing", "inventory", "heal", "effect", "block_change"]);
         register_command("formteste", "Teste de formulário");
         register_command("formcampos", "Teste de formulário com campos");
         register_command("placar", "Teste de scoreboard e bossbar");
@@ -126,6 +126,35 @@ impl Plugin for Teste {
         } else if !self.watch(&event.player, &format!("cura {} {}", event.cause, event.amount)) {
             event.cancel();
         }
+    }
+
+    fn on_bucket(&mut self, player: &Player, block: &Block, fill: bool) -> bool {
+        self.watch(player, &format!("balde {} {fill}", block.name))
+    }
+
+    fn on_block_change(&mut self, block: &Block, to: &str, cause: &str) -> bool {
+        // nobody in particular: whoever is online hears it
+        online_players().first().is_none_or(|p| self.watch(p, &format!("sozinho {cause} {} {to}", block.name)))
+    }
+
+    fn on_book(&mut self, player: &Player, pages: &[String], title: Option<&str>) -> bool {
+        self.watch(player, &format!("livro {} {title:?}", pages.join("|")))
+    }
+
+    fn on_effect(&mut self, player: &Player, effect: &str, level: u32, seconds: Option<u32>) -> bool {
+        self.watch(player, &format!("efeito {effect} {level} {seconds:?}"))
+    }
+
+    fn on_effect_end(&mut self, player: &Player, effect: &str) {
+        self.watch(player, &format!("fim {effect}"));
+    }
+
+    fn on_world_load(&mut self, world: &str) {
+        log(&format!("mundo ligado: {world}"));
+    }
+
+    fn on_world_unload(&mut self, world: &str) {
+        log(&format!("mundo desligado: {world}"));
     }
 
     fn on_block_interact(&mut self, player: &Player, block: &Block) -> bool {

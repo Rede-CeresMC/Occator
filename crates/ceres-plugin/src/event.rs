@@ -247,6 +247,11 @@ pub struct BreakEvent {
 }
 
 impl BreakEvent {
+    /// one that drops nothing and is not answered to the server
+    pub(crate) fn bare(player: Player, block: Block) -> Self {
+        BreakEvent { player, block, drops: Vec::new(), xp: 0, before: (json!([]), 0), cancelled: false }
+    }
+
     pub(crate) fn read(e: &Value, block: Block) -> Self {
         let drops: Vec<Item> = e["drops"].as_array().into_iter().flatten().filter_map(Item::read).collect();
         let xp = e["xp"].as_u64().unwrap_or(0) as u32;

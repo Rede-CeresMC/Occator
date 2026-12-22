@@ -218,7 +218,7 @@ impl Server {
                             c[1] - 16 + ((r >> 4) & 31) as i32,
                             ((cz + dz) << 4) + ((r >> 9) & 15) as i32,
                         ];
-                        self.random_tick(world, pos);
+                        self.by_nature("growth", |s| s.random_tick(world, pos));
                     }
                 }
             }

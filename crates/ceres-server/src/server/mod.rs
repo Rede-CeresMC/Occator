@@ -277,6 +277,8 @@ pub struct Server {
     gravity_queue: Vec<(usize, [i32; 3])>,
     /// liquid blocks due to flow, with the tick they are due
     liquid_queue: HashMap<(usize, [i32; 3]), u64>,
+    /// blocks are changing by themselves ("liquid", "growth", "fall"): plugins may refuse
+    nature: Option<&'static str>,
     moderation: moderation::Moderation,
     next_entity_id: i64,
     ticks: u64,
@@ -348,6 +350,7 @@ impl Server {
             next_sound_handle: 1,
             gravity_queue: Vec::new(),
             liquid_queue: HashMap::new(),
+            nature: None,
             moderation: moderation::Moderation::load(),
             next_entity_id: 1,
             ticks: 0,

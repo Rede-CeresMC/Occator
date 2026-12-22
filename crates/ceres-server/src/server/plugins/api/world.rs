@@ -191,12 +191,17 @@ impl Server {
                 };
                 self.worlds.create_world(&name, &generator, &self.gd)?;
                 self.mark_temporary(&name);
+                self.world_news(&name, true);
                 return Ok(json!({"ok": true}));
             }
             "world.load" => {
+                let known = self.world_index(&name).is_some();
                 let i = self.worlds.load_world(&name)?;
                 if let Some(b) = a["autosave"].as_bool() {
                     self.worlds.worlds[i].autosave = b;
+                }
+                if !known {
+                    self.world_news(&name, true);
                 }
                 return Ok(json!({"ok": true}));
             }

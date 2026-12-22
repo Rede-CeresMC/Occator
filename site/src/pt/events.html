@@ -33,6 +33,10 @@
     fn on_explode(&amp;mut self, event: &amp;mut ExplodeEvent) {}
     fn on_projectile_hit(&amp;mut self, event: &amp;mut ProjectileHitEvent) {}
     fn on_sign(&amp;mut self, event: &amp;mut SignEvent) {}
+    fn on_bucket(&amp;mut self, player: &amp;Player, block: &amp;Block, fill: bool) -&gt; bool { /* on_block_break / on_block_place */ }
+    fn on_book(&amp;mut self, player: &amp;Player, pages: &amp;[String], title: Option&lt;&amp;str&gt;) -&gt; bool { true }
+    fn on_world_load(&amp;mut self, world: &amp;str) {}
+    fn on_world_unload(&amp;mut self, world: &amp;str) {}
     fn on_entity_click(&amp;mut self, player: &amp;Player, entity: Entity, attack: bool) {}
     // frequentes: só depois de listen(&amp;["..."])
     fn on_move(&amp;mut self, player: &amp;Player, from: [f64; 3], to: [f64; 3]) -&gt; bool { true }
@@ -41,6 +45,9 @@
     fn on_swing(&amp;mut self, player: &amp;Player) {}
     fn on_pickup(&amp;mut self, player: &amp;Player, item: &amp;Item) -&gt; bool { true }
     fn on_inventory_move(&amp;mut self, event: &amp;InventoryMove) -&gt; bool { true }
+    fn on_effect(&amp;mut self, player: &amp;Player, effect: &amp;str, level: u32, seconds: Option&lt;u32&gt;) -&gt; bool { true }
+    fn on_effect_end(&amp;mut self, player: &amp;Player, effect: &amp;str) {}
+    fn on_block_change(&amp;mut self, block: &amp;Block, to: &amp;str, cause: &amp;str) -&gt; bool { true }
 }</code></pre>
 
 <h2 id="lifecycle">Ciclo de vida</h2>
@@ -132,6 +139,15 @@
 <p>Também é chamado sem jogador quando um distribuidor usa farinha de osso ou um liberador empurra um item para um recipiente.</p>
 <div class="tip"><p>Como toda colocação começa com uma interação, um plugin de proteção que cancela o <code>on_block_interact</code> dentro da área já impede construir ali. Mantenha o <code>on_block_place</code> também, por causa dos distribuidores.</p></div>
 
+<h3 id="on_bucket"><code>on_bucket(player, block, fill)</code> <span class="badge cancel">cancelável</span></h3>
+<p>Um balde vai pegar (<code>fill</code>) ou derramar a água, a lava ou a neve fofa de <code>block</code>. Se você não escrever este método, pegar conta como quebrar o bloco e derramar como colocar: quem já protege um lugar com <code>on_block_break</code> e <code>on_block_place</code> fica protegido dos baldes também.</p>
+
+<h3 id="on_book"><code>on_book(player, pages, title)</code> <span class="badge cancel">cancelável</span></h3>
+<p>Um jogador escreveu em um livro. <code>title</code> só vem na hora de assinar. Cancelado: o livro continua como era.</p>
+
+<h3 id="on_world_load"><code>on_world_load(world)</code> / <code>on_world_unload(world)</code></h3>
+<p>Um mundo foi carregado (ou criado) ou descarregado com o servidor ligado.</p>
+
 <h3 id="on_item_use"><code>on_item_use(player, item)</code> <span class="badge cancel">cancelável</span></h3>
 <p>Um jogador usa (clique direito / toque) o item da mão, no ar ou mirando um bloco. <code>item</code> é o identificador (<code>"minecraft:compass"</code>); a mão vazia não chama este evento. Bom para itens de menu, como uma bússola que abre a lista de servidores.</p>
 <p>Cancelado: o uso não acontece (nada é colocado nem usado no bloco, e o <code>on_block_interact</code> não é chamado).</p>
@@ -201,6 +217,8 @@
   <tr><td><code>pickup</code></td><td><code>on_pickup</code></td><td>vai pegar um item do chão</td></tr>
   <tr><td><code>inventory</code></td><td><code>on_inventory_move</code></td><td>move um item no inventário ou em um recipiente aberto: <code>item</code>, <code>count</code>, <code>from</code>, <code>to</code>, <code>replaced</code>, <code>container</code></td></tr>
   <tr><td><code>heal</code></td><td><code>on_heal</code></td><td>vai recuperar vida: <code>amount</code> pode mudar, <code>cause</code> é <code>food</code>, <code>regeneration</code> ou <code>potion</code>, e <code>event.cancel()</code> recusa</td></tr>
+  <tr><td><code>effect</code></td><td><code>on_effect</code>, <code>on_effect_end</code></td><td>vai ganhar um efeito: nome, nível e segundos (<code>None</code>: não acaba). O segundo avisa quando ele termina ou é tirado</td></tr>
+  <tr><td><code>block_change</code></td><td><code>on_block_change</code></td><td>um bloco vai mudar sozinho: <code>cause</code> é <code>liquid</code> (água e lava correndo, secando ou virando pedra), <code>growth</code> (plantas, folhas, fogo apagando, cobre) ou <code>fall</code> (areia). Recusado: fica como está. É assim que a água para na borda de um terreno</td></tr>
 </table>
 <pre><code class="language-rust">// pulo duplo: pode voar, mas a tentativa vira um pulo
 fn on_toggle(&amp;mut self, player: &amp;Player, action: &amp;str, on: bool) -&gt; bool {

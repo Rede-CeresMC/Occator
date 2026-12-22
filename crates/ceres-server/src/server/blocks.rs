@@ -74,7 +74,7 @@ impl Server {
     }
 
     /// Tells one player what is really at `pos` (undoes a client prediction we rejected).
-    fn resync(&mut self, sid: SessionId, pos: [i32; 3]) {
+    pub(crate) fn resync(&mut self, sid: SessionId, pos: [i32; 3]) {
         let Some(world) = self.players.get(&sid).map(|p| p.world) else { return };
         let id = self.worlds.worlds[world].get_block(pos, &self.gd);
         let be = self.worlds.worlds[world].get_block_entity(pos, &self.gd);
@@ -89,6 +89,9 @@ impl Server {
 
     /// Changes a block and shows it to everyone in that world.
     pub(crate) fn change_block(&mut self, world: usize, pos: [i32; 3], id: i32) -> bool {
+        if self.nature.is_some() && !self.nature_allowed(world, pos, id) {
+            return false;
+        }
         if !self.worlds.worlds[world].set_block(pos, id, &self.gd) {
             return false;
         }

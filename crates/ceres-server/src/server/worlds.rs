@@ -73,6 +73,11 @@ impl Server {
     }
 
     /// Closes a world; whoever is in it goes to the default one.
+    /// Tells the plugins that a world was loaded or unloaded.
+    pub(crate) fn world_news(&mut self, folder: &str, loaded: bool) {
+        self.plugin_event_all(serde_json::json!({"event": "world", "world": folder, "loaded": loaded}));
+    }
+
     pub(crate) fn unload_world(&mut self, world: usize) -> Result<(), String> {
         if world == self.worlds.default {
             return Err("the default world cannot be unloaded".into());
@@ -99,7 +104,10 @@ impl Server {
                 p.spawn_point = None;
             }
         }
-        self.worlds.worlds[world].close(&self.gd)
+        let folder = self.worlds.worlds[world].folder.clone();
+        self.worlds.worlds[world].close(&self.gd)?;
+        self.world_news(&folder, false);
+        Ok(())
     }
 
     pub(crate) fn mark_temporary(&self, folder: &str) {

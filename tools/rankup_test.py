@@ -1,7 +1,7 @@
 """The Rankup example plugin played by two bots (tools/run_rankup.sh)."""
 import sys, os, struct, json, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from bedrock_client import PROTOCOL, _auth_input, Client, uvarint, svarint, string, read_uvarint
+from bedrock_client import PROTOCOL, _auth_input, place_block, Client, uvarint, svarint, string, read_uvarint
 
 OLD = PROTOCOL == 2193
 RUN = f"target/rankup-run-{os.environ['CERES_PORT']}"
@@ -173,8 +173,23 @@ command(b, f"/terreno visitar {a.name}", 0.8)
 tp(b, 4.5, 4, 4.5)
 mine(b, (5, 3, 5), 3)
 check(api("block.get", world="rankup_terrenos", x=5, y=3, z=5)["block"] != "minecraft:air", "a visitor does not")
-command(a, f"/terreno amigo {b.name}"); mine(b, (5, 3, 5), 3)
-check(api("block.get", world="rankup_terrenos", x=5, y=3, z=5)["block"] == "minecraft:air", "a friend does")
+api("block.set", world="rankup_terrenos", x=7, y=4, z=5, block="minecraft:chest")
+api("inv.set", player=b.name, slots=[{"part": "main", "slot": 0, "item": {"id": "minecraft:water_bucket", "count": 1}}])
+hold(b, 0); n = len(b.received)
+place_block(b, (7, 4, 5), 1, 0); pump(0.4)
+place_block(b, (4, 3, 5), 1, 0); pump(0.4)
+check(not got(b, n, 0x2e) and api("block.get", world="rankup_terrenos", x=4, y=4, z=5)["block"] == "minecraft:air", "nor opens its chests or pours water on it")
+command(a, f"/terreno amigo {b.name}")
+n = len(b.received)
+place_block(b, (4, 3, 5), 1, 0); pump(0.4)
+wet = api("block.get", world="rankup_terrenos", x=4, y=4, z=5)["block"]
+place_block(b, (7, 4, 5), 1, 0); pump(0.4)
+check(wet == "minecraft:water" and got(b, n, 0x2e), f"a friend does both ({wet})")
+pump(3)
+road = api("block.get", world="rankup_terrenos", x=-1, y=4, z=5)["block"]
+check(api("block.get", world="rankup_terrenos", x=0, y=4, z=5)["block"] == "minecraft:flowing_water" and road == "minecraft:air", f"the water stops at the edge of the plot ({road})")
+tp(b, 4.5, 4, 4.5); mine(b, (5, 3, 5), 3)
+check(api("block.get", world="rankup_terrenos", x=5, y=3, z=5)["block"] in ("minecraft:air", "minecraft:flowing_water"), "a friend does")
 command(b, "/terreno", 0.6)
 check(info(b)["x"] > 36, f"the next plot is another one ({info(b)['x']})")
 n = len(a.received); command(a, "/ricos")

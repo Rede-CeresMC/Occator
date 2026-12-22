@@ -144,6 +144,14 @@ impl Server {
             Some(_) => MOB_EFFECT_MODIFY,
             None => MOB_EFFECT_ADD,
         };
+        if self.any_listener("effect") {
+            let name = self.players[&sid].name.clone();
+            let ev = serde_json::json!({"event": "effect", "player": name, "effect": effect_name(id), "level": amplifier as u32 + 1, "seconds": seconds});
+            if !self.plugins_allow(ev) {
+                return;
+            }
+        }
+        let Some(p) = self.players.get_mut(&sid) else { return };
         p.effects.insert(id, Effect { amplifier, ticks });
         let duration = if ticks == i32::MAX { -1 } else { ticks };
         p.out.push(protocol::mob_effect(p.entity_id, event, id as i32, amplifier as i32, particles, duration));
@@ -159,12 +167,16 @@ impl Server {
         if p.effects.remove(&id).is_none() {
             return;
         }
+        let name = p.name.clone();
         p.out.push(protocol::mob_effect(p.entity_id, MOB_EFFECT_REMOVE, id as i32, 0, false, 0));
         if id == effect::ABSORPTION {
             p.absorption = 0.0;
         }
         let pk = if id == effect::SPEED || id == effect::SLOWNESS { p.vitals_with_movement() } else { p.vitals_packet() };
         p.out.push(pk);
+        if self.any_listener("effect") {
+            self.plugin_event_all(serde_json::json!({"event": "effect", "player": name, "effect": effect_name(id), "level": 0}));
+        }
     }
 
     pub(crate) fn clear_effects(&mut self, sid: SessionId) {

@@ -50,7 +50,9 @@ impl Server {
             return;
         }
         let air = self.gd.air_id;
-        if !self.change_block(world, pos, air) {
+        let mut gone = false;
+        self.by_nature("fall", |s| gone = s.change_block(world, pos, air));
+        if !gone {
             return;
         }
         let eid = self.next_entity_id;

@@ -123,6 +123,46 @@ impl Server {
         self.plugins_ask_only(json!({"event": "packet", "player": name, "id": id, "data": hex}), |p| p.packets.contains(&id)).is_some()
     }
 
+    /// A bucket is about to take (`fill`) or pour water, lava or powder snow. When refused, the
+    /// client gets the block and the bucket back.
+    pub(crate) fn bucket_allowed(&mut self, sid: SessionId, pos: [i32; 3], what: &str, fill: bool) -> bool {
+        if !self.any_listener("bucket") {
+            return true;
+        }
+        let Some(p) = self.players.get(&sid) else { return false };
+        let ev = json!({
+            "event": "bucket", "player": p.name, "block": what, "fill": fill,
+            "world": self.worlds.worlds[p.world].folder, "x": pos[0], "y": pos[1], "z": pos[2],
+        });
+        let allowed = self.plugins_allow(ev);
+        if !allowed {
+            self.resync(sid, pos);
+            self.resync_held(sid);
+        }
+        allowed
+    }
+
+    /// Runs `work`, telling plugins about each block it changes (`cause`) and letting them refuse.
+    pub(crate) fn by_nature(&mut self, cause: &'static str, work: impl FnOnce(&mut Self)) {
+        self.nature = self.any_listener("block_change").then_some(cause);
+        work(self);
+        self.nature = None;
+    }
+
+    pub(crate) fn nature_allowed(&mut self, world: usize, pos: [i32; 3], id: i32) -> bool {
+        // what a plugin does while answering is not nature
+        let Some(cause) = self.nature.take() else { return true };
+        let w = &mut self.worlds.worlds[world];
+        let before = w.get_block(pos, &self.gd);
+        let ev = json!({
+            "event": "block_change", "cause": cause, "block": self.gd.block_name(before), "to": self.gd.block_name(id),
+            "world": w.folder, "x": pos[0], "y": pos[1], "z": pos[2],
+        });
+        let allowed = self.plugins_allow(ev);
+        self.nature = Some(cause);
+        allowed
+    }
+
     /// sneak, sprint, swim, glide, crawl, jump, fly
     pub(crate) fn toggle_allowed(&mut self, sid: SessionId, action: &str, on: bool) -> bool {
         if !self.any_listener("toggle") {
