@@ -81,6 +81,11 @@ pub(crate) fn item_field(item: &ItemDesc, key: &str) -> Option<Tag> {
     split_extra(item).and_then(|(t, _)| t.get(key).cloned())
 }
 
+/// All of the item's NBT.
+pub(crate) fn item_nbt(item: &ItemDesc) -> Option<Tag> {
+    split_extra(item).map(|(t, _)| t)
+}
+
 /// Sets (or with None removes) a field of the item's NBT, keeping the rest.
 pub(crate) fn set_item_field(item: &mut ItemDesc, key: &str, val: Option<Tag>) {
     let (mut tag, tail) = split_extra(item).unwrap_or_else(|| (Tag::Compound(Vec::new()), vec![0, 0, 0, 0, 0, 0, 0, 0]));

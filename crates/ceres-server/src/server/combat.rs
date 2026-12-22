@@ -175,6 +175,7 @@ impl Server {
         if forbidden {
             return false;
         }
+        let mut harmless = false;
         if self.plugins.list.iter().any(|q| q.enabled) {
             let attacker = src.attacker.and_then(|a| self.players.get(&a)).map(|a| a.name.clone());
             let final_damage = self.reduced_damage(p, raw_damage, bypass_armor);
@@ -187,6 +188,7 @@ impl Server {
             if let Some(v) = set.get("amount").and_then(|v| v.as_f64()).filter(|v| v.is_finite()) {
                 raw_damage = v.max(0.0) as f32;
             }
+            harmless = set.get("harmless").is_some_and(|v| v == true);
             if let Some(v) = set.get("knockback") {
                 knockback = json_vec3(v);
             }
@@ -207,6 +209,9 @@ impl Server {
                 self.broadcast(&mot_pk, |o, q| o != sid && q.world == world);
             }
             return true;
+        }
+        if harmless {
+            dmg = 0.0;
         }
         // absorption hearts go first
         if p.absorption > 0.0 {
@@ -240,7 +245,7 @@ impl Server {
             self.broadcast(&mot_pk, |o, q| o != sid && q.world == world);
         }
 
-        if !bypass_armor {
+        if !bypass_armor && !harmless {
             self.wear_armor(sid, raw_damage);
         }
         if health <= 0.0 {

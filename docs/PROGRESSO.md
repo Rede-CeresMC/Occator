@@ -38,7 +38,11 @@ Meta: fazer um servidor inteiro (BedWars, FFA, duels, rankup...) só com plugins
 - [x] partida completa por bots (solo e em equipes) nas três versões: `tools/run_bedwars.sh [teams | real <Mapa>]`
 - [ ] conferir o visual num cliente de verdade
 
-## Situação em 22/12, 15h20
+## F. Practice (`plugins-exemplo/Practice`)
+- [x] FFA por modo, duelos por fila (ELO mais próximo) e por desafio, NoDebuff, Gapple, Sopa, Boxe e Sumo
+- [x] marca de combate, sair no combate dá o abate, placar, ranking, perfil; bots nas três versões: `tools/run_practice.sh`
+
+## Situação em 22/12, 15h50
 - Feito: base síncrona dos plugins (pedido respondido na hora, eventos que o plugin altera), regras por mundo,
   causa e autor de cada dano, explosão configurável com evento, mundos que descarregam/copiam/resetam.
 - `ceres-plugin` tem os tipos: `Item`, `Player`, `World`, `Storage`, eventos alteráveis (dano, morte, renascer, explosão...).

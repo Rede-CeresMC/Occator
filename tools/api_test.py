@@ -68,6 +68,17 @@ check(inv["main"][0] == sword, f"the item comes back as it was given ({inv['main
 check(inv["armor"][1].get("color") == 0xFF0000 and inv["armor"][1].get("damage") == 7, f"dyed, worn armor ({inv['armor'][1]})")
 check(inv["offhand"] and inv["offhand"]["id"] == "minecraft:shield", "offhand")
 check(api(c, "inv.set", player=ME, slots=[{"slot": 3, "item": {"id": "nada"}}]).get("error"), "an unknown item is refused")
+# NBT without a field of its own (the content of a shulker box...) comes back as it went
+import base64
+raw = b"\x0a\x00\x00" + b"\x09\x05\x00Items\x0a" + struct.pack("<i", 1) + b"\x01\x04\x00Slot\x02" + b"\x08\x04\x00Name\x11\x00minecraft:diamond" + b"\x00\x00"
+box = {"id": "undyed_shulker_box", "count": 1, "name": "Kit", "nbt": base64.b64encode(raw).decode()}
+api(c, "inv.set", player=ME, slots=[{"part": "main", "slot": 20, "item": box}])
+back = api(c, "inv.get", player=ME)["main"][20]
+check(back and back.get("nbt") == box["nbt"] and back.get("name") == "Kit", f"NBT of an item, there and back ({back})")
+api(c, "inv.set", player=ME, slots=[{"part": "main", "slot": 20, "item": {**box, "nbt": "lixo!"}}])
+back = api(c, "inv.get", player=ME)["main"][20]
+check(back and back["id"].endswith("shulker_box") and "nbt" not in back, "broken NBT is left out")
+api(c, "inv.set", player=ME, slots=[{"part": "main", "slot": 20, "item": None}])
 api(c, "inv.add", player=ME, item={"id": "iron_ingot", "count": 64})
 api(c, "inv.add", player=ME, item={"id": "iron_ingot", "count": 10})
 check(api(c, "inv.count", player=ME, id="iron_ingot").get("count") == 74, "inv.count adds the stacks up")

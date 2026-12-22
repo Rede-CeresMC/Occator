@@ -27,7 +27,7 @@
 //! Everything a plugin asks for (messages, menus, teleports...) is done on the spot: what it reads
 //! right after a change is already the new value.
 
-pub use serde_json::{Value, json};
+pub use serde_json::{self, Value, json};
 
 mod command;
 mod entity;

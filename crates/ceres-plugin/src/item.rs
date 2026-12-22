@@ -32,6 +32,9 @@ pub struct Item {
     pub keep_on_death: bool,
     /// the plugin's own data: it stays with the item wherever it goes (null = none)
     pub tag: Value,
+    /// the rest of what the item has (what is in a shulker box, the pages of a book...): it goes
+    /// back with the item as it came
+    pub nbt: Option<String>,
 }
 
 impl Item {
@@ -51,6 +54,7 @@ impl Item {
             lock: None,
             keep_on_death: false,
             tag: Value::Null,
+            nbt: None,
         }
     }
 
@@ -117,7 +121,19 @@ impl Item {
             "id": self.id, "count": self.count, "meta": self.meta, "name": self.name, "lore": self.lore,
             "damage": self.damage, "unbreakable": self.unbreakable, "enchants": self.enchants, "glint": self.glint,
             "color": self.color, "lock": lock, "keep_on_death": self.keep_on_death, "tag": self.tag,
+            "nbt": self.nbt,
         })
+    }
+
+    /// Everything about the item, to keep in a file or a database.
+    pub fn to_value(&self) -> Value {
+        self.json()
+    }
+
+    /// The item kept with [`Item::to_value`], or written by hand: `{"id": "bow", "enchants":
+    /// {"power": 1}}`. None when there is no id.
+    pub fn from_value(v: &Value) -> Option<Item> {
+        Item::read(v)
     }
 
     pub(crate) fn to_json(&self, slot: u32) -> Value {
@@ -146,6 +162,7 @@ impl Item {
         };
         it.keep_on_death = v["keep_on_death"] == true;
         it.tag = v["tag"].clone();
+        it.nbt = v["nbt"].as_str().map(String::from);
         Some(it)
     }
 }

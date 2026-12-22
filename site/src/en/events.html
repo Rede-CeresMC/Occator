@@ -150,7 +150,7 @@
 <table>
   <tr><th>Event</th><th>When</th><th>What can be changed</th></tr>
   <tr><td><code>on_login</code></td><td>someone is logging in, before anything is loaded: <code>name</code>, <code>xuid</code>, <code>address</code>, <code>verified</code>, <code>op</code></td><td><code>event.refuse("reason")</code> keeps them out</td></tr>
-  <tr><td><code>on_damage_event</code></td><td>damage of any kind, with <code>cause</code>, <code>attacker</code>, <code>projectile</code>, <code>final_amount</code> and <code>is_lethal()</code></td><td><code>amount</code>, <code>knockback</code>, cancel</td></tr>
+  <tr><td><code>on_damage_event</code></td><td>damage of any kind, with <code>cause</code>, <code>attacker</code>, <code>projectile</code>, <code>final_amount</code> and <code>is_lethal()</code></td><td><code>amount</code>, <code>knockback</code>, <code>harmless</code> (pushes and flashes, takes no health: sumo, boxing), cancel</td></tr>
   <tr><td><code>on_attack_event</code></td><td>a player hits another; <code>distance</code></td><td>cancel</td></tr>
   <tr><td><code>on_death</code></td><td>about to die; <code>killer</code> also counts who pushed them into the void</td><td><code>message</code>, <code>keep_inventory</code>, <code>instant_respawn</code>, cancel (stays alive)</td></tr>
   <tr><td><code>on_respawn</code></td><td>coming back from death</td><td><code>world</code>, <code>pos</code>, <code>yaw</code></td></tr>

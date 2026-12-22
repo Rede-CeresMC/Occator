@@ -247,6 +247,8 @@ pub struct DamageEvent {
     pub health: f32,
     /// push, in blocks per tick (changeable)
     pub knockback: Option<[f32; 3]>,
+    /// hits as always (push, red flash, sound) but takes no health (changeable)
+    pub harmless: bool,
     before: (f32, Option<[f32; 3]>),
     cancelled: bool,
 }
@@ -264,6 +266,7 @@ impl DamageEvent {
             projectile: e["projectile"].as_str().map(String::from),
             health: number(&e["health"]),
             knockback,
+            harmless: false,
             before: (amount, knockback),
             cancelled: false,
         }
@@ -278,6 +281,9 @@ impl DamageEvent {
         let mut changes = Vec::new();
         if self.amount != self.before.0 {
             changes.push(("amount", json!(self.amount)));
+        }
+        if self.harmless {
+            changes.push(("harmless", json!(true)));
         }
         if self.knockback != self.before.1 {
             changes.push(("knockback", json!(self.knockback)));

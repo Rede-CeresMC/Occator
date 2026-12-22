@@ -150,7 +150,7 @@
 <table>
   <tr><th>Evento</th><th>Quando</th><th>O que pode ser mudado</th></tr>
   <tr><td><code>on_login</code></td><td>alguém está entrando, antes de carregar qualquer coisa: <code>name</code>, <code>xuid</code>, <code>address</code>, <code>verified</code>, <code>op</code></td><td><code>event.refuse("motivo")</code> não deixa entrar</td></tr>
-  <tr><td><code>on_damage_event</code></td><td>dano de qualquer tipo, com <code>cause</code>, <code>attacker</code>, <code>projectile</code>, <code>final_amount</code> e <code>is_lethal()</code></td><td><code>amount</code>, <code>knockback</code>, cancelar</td></tr>
+  <tr><td><code>on_damage_event</code></td><td>dano de qualquer tipo, com <code>cause</code>, <code>attacker</code>, <code>projectile</code>, <code>final_amount</code> e <code>is_lethal()</code></td><td><code>amount</code>, <code>knockback</code>, <code>harmless</code> (empurra e pisca, sem tirar vida: sumô, boxe), cancelar</td></tr>
   <tr><td><code>on_attack_event</code></td><td>um jogador bate em outro; <code>distance</code></td><td>cancelar</td></tr>
   <tr><td><code>on_death</code></td><td>prestes a morrer; <code>killer</code> também conta quem empurrou no void</td><td><code>message</code>, <code>keep_inventory</code>, <code>instant_respawn</code>, cancelar (continua vivo)</td></tr>
   <tr><td><code>on_respawn</code></td><td>voltando da morte</td><td><code>world</code>, <code>pos</code>, <code>yaw</code></td></tr>

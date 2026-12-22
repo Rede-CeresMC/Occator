@@ -1,13 +1,38 @@
 //! Items as JSON, both ways:
 //! `{"id", "count", "meta", "name", "lore", "damage", "unbreakable", "enchants": {"sharpness": 2},
 //!   "glint", "color": 0xRRGGBB, "lock": "slot"|"inventory", "keep_on_death", "tag": anything}`.
-//! `tag` is the plugin's own data: it stays with the item wherever it goes.
+//! `tag` is the plugin's own data: it stays with the item wherever it goes. `nbt` is everything else
+//! the item has (what is in a shulker box, the pages of a book...), only to be given back as it came.
 
 use super::*;
-use crate::server::durability::{self, ENCHANT_NAMES, enchantments, item_damage, item_field, set_enchant, set_item_field};
-use ceres_codec::nbt::Tag;
+use crate::server::durability::{self, ENCHANT_NAMES, enchantments, item_damage, item_field, item_nbt, set_enchant, set_item_field};
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
+use ceres_codec::nbt::{self, Flavor, Tag};
 
 const OWN_TAG: &str = "OccatorTag";
+/// The fields of an item's NBT that have a name of their own in the JSON.
+const NAMED: [&str; 8] =
+    ["display", "Damage", "ench", "Unbreakable", "customColor", "minecraft:item_lock", "minecraft:keep_on_death", OWN_TAG];
+
+fn other_nbt(it: &ItemDesc) -> Option<String> {
+    let Some(Tag::Compound(fields)) = item_nbt(it) else { return None };
+    let rest: Vec<_> = fields.into_iter().filter(|(k, _)| !NAMED.contains(&k.as_str())).collect();
+    if rest.is_empty() {
+        return None;
+    }
+    let mut w = ceres_codec::binary::W::new();
+    nbt::write_root(&mut w, "", &Tag::Compound(rest), Flavor::LittleEndian);
+    Some(STANDARD.encode(w.0))
+}
+
+fn read_nbt(text: &str) -> Vec<(String, Tag)> {
+    let bytes = STANDARD.decode(text).unwrap_or_default();
+    match nbt::read_root(&mut R::new(&bytes), Flavor::LittleEndian) {
+        Ok((_, Tag::Compound(fields))) => fields,
+        _ => Vec::new(),
+    }
+}
 
 pub(crate) fn enchant_id(name: &str) -> Option<i16> {
     let n = name.strip_prefix("minecraft:").unwrap_or(name);
@@ -29,6 +54,11 @@ impl Server {
             block_runtime_id: info.block_runtime_id,
             extra: ceres_world::data::extra_data(None),
         };
+        for (k, tag) in v["nbt"].as_str().map(read_nbt).unwrap_or_default() {
+            if !NAMED.contains(&k.as_str()) {
+                set_item_field(&mut item, &k, Some(tag));
+            }
+        }
         let mut display = Vec::new();
         if let Some(name) = v["name"].as_str() {
             display.push(("Name".to_string(), Tag::String(name.chars().take(256).collect())));
@@ -136,6 +166,9 @@ impl Server {
         }
         if let Some(tag) = item_field(it, OWN_TAG).and_then(|t| t.as_str().and_then(|s| serde_json::from_str(s).ok())) {
             put("tag", tag);
+        }
+        if let Some(nbt) = other_nbt(it) {
+            put("nbt", json!(nbt));
         }
         v
     }

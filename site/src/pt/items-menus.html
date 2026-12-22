@@ -32,6 +32,7 @@
   <tr><td><code>.lock(ItemLock::Slot)</code></td><td>não sai do slot (<code>Slot</code>) ou do inventário (<code>Inventory</code>); o servidor garante</td></tr>
   <tr><td><code>.keep_on_death()</code></td><td>continua com o jogador depois de morrer</td></tr>
   <tr><td><code>.tag(json!({"kit": 7}))</code></td><td>dados do seu plugin: vão com o item para onde ele for, e voltam em <code>item.tag</code></td></tr>
+  <tr><td><code>.to_value()</code> / <code>Item::from_value(&amp;v)</code></td><td>o item inteiro em JSON, para guardar em arquivo ou banco, e de volta. O que não tem campo próprio (o que está dentro de uma shulker, as páginas de um livro) vai em <code>nbt</code> e volta intacto</td></tr>
 </table>
 <p>O servidor procura o id na lista de itens vanilla. Um id desconhecido é descartado: o slot fica vazio e o <code>give</code> não faz nada.</p>
 <pre><code class="language-rust">let espada = Item::new("diamond_sword")

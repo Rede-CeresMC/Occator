@@ -9,7 +9,6 @@ use std::time::{Duration, Instant};
 pub enum Stage {
     Tick,
     PluginWasm,
-    PluginRequests,
     Sidebar,
     Encode,
     Send,
@@ -17,16 +16,16 @@ pub enum Stage {
     Events,
 }
 
-const NAMES: [&str; 8] = ["tick", "plugin wasm", "plugin requests", "sidebar", "encode", "send", "net flush", "net events"];
+const NAMES: [&str; 7] = ["tick", "plugin wasm", "sidebar", "encode", "send", "net flush", "net events"];
 
 struct State {
-    total: [Duration; 8],
-    calls: [u64; 8],
+    total: [Duration; 7],
+    calls: [u64; 7],
     since: Instant,
 }
 
 thread_local! {
-    static STATE: RefCell<State> = RefCell::new(State { total: [Duration::ZERO; 8], calls: [0; 8], since: Instant::now() });
+    static STATE: RefCell<State> = RefCell::new(State { total: [Duration::ZERO; 7], calls: [0; 7], since: Instant::now() });
 }
 
 pub fn enabled() -> bool {
@@ -68,6 +67,6 @@ pub fn report() {
             .collect();
         crate::logfile::log(&format!("[Prof] {}", parts.join(" | ")));
         println!("[Prof] {}", parts.join(" | "));
-        *s = State { total: [Duration::ZERO; 8], calls: [0; 8], since: Instant::now() };
+        *s = State { total: [Duration::ZERO; 7], calls: [0; 7], since: Instant::now() };
     });
 }
