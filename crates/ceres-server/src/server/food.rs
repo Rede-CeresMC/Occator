@@ -291,6 +291,7 @@ impl Server {
         let survival = p.gamemode == 0 || p.gamemode == 2;
         if !rules.hunger {
             p.exhaustion = 0.0;
+            p.hunger = 20.0;
         }
         let before = (p.hunger, p.saturation, p.health);
         if difficulty == 0 && p.hunger < 20.0 && ticks % 20 == 0 {
@@ -308,7 +309,8 @@ impl Server {
         let mut starve = false;
         if !rules.natural_regen {
             // only plugins, potions and food effects heal
-        } else if p.health < p.ext.max_health && (p.saturation > 0.0 && p.hunger >= 20.0) {
+        } else if p.health < p.ext.max_health && rules.hunger && p.saturation > 0.0 && p.hunger >= 20.0 {
+            // the quick healing costs food: without hunger only the slow one is left
             if p.food_timer >= 10 {
                 p.food_timer = 0;
                 p.health = (p.health + 1.0).min(p.ext.max_health);

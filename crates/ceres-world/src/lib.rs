@@ -14,4 +14,4 @@ pub mod data;
 pub mod world;
 
 pub use data::{BiomeInfo, BreakInfo, Tool, ToolInfo, BlockStateInfo, CreativeEntry, GameData, Ingredient, ItemInfo, Recipe, Smithing, extra_data};
-pub use world::{DIMENSION_HEIGHTS, Generator, MAX_Y, MIN_Y, Weather, World, WorldManager, dimension_sections, generator};
+pub use world::{DIMENSION_HEIGHTS, valid_folder, Generator, MAX_Y, MIN_Y, Weather, World, WorldManager, dimension_sections, generator};

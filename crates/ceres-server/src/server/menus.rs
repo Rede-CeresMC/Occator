@@ -6,9 +6,8 @@
 //! Nobody can take the items: each click is refused and reported to the plugin.
 
 use super::*;
-use ceres_codec::nbt::Tag;
 use ceres_protocol::ItemDesc;
-use serde_json::{Value, json};
+use serde_json::json;
 
 const EYE_HEIGHT: f32 = 1.62;
 
@@ -26,42 +25,6 @@ pub(crate) struct FakeMenu {
 }
 
 impl Server {
-    /// Item of a plugin request: {"id", "count", "meta", "name", "lore"}.
-    pub(crate) fn menu_item(&self, v: &Value) -> Option<ItemDesc> {
-        let info = self.gd.find_item(v["id"].as_str()?)?;
-        let mut display = Vec::new();
-        if let Some(name) = v["name"].as_str() {
-            display.push(("Name".to_string(), Tag::String(name.chars().take(256).collect())));
-        }
-        let lore: Vec<Tag> = v["lore"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|l| l.as_str())
-            .take(32)
-            .map(|l| Tag::String(l.chars().take(256).collect()))
-            .collect();
-        if !lore.is_empty() {
-            display.push(("Lore".to_string(), Tag::List(8, lore)));
-        }
-        let extra = if display.is_empty() {
-            ceres_world::data::extra_data(None)
-        } else {
-            let tag = Tag::Compound(vec![("display".to_string(), Tag::Compound(display))]);
-            let mut w = ceres_codec::binary::W::new();
-            ceres_codec::nbt::write_root(&mut w, "", &tag, ceres_codec::nbt::Flavor::LittleEndian);
-            ceres_world::data::extra_data(Some(&w.0))
-        };
-        Some(ItemDesc {
-            id: info.id,
-            count: v["count"].as_u64().unwrap_or(1).clamp(1, 64) as u16,
-            meta: v["meta"].as_u64().unwrap_or(0) as u32,
-            stack_id: 0,
-            block_runtime_id: info.block_runtime_id,
-            extra,
-        })
-    }
-
     fn feet_of(&self, sid: SessionId) -> Option<[f32; 3]> {
         let p = self.players.get(&sid)?;
         Some([p.pos[0], p.pos[1] - EYE_HEIGHT, p.pos[2]])

@@ -15,10 +15,11 @@ impl Plugin for Teste {
         register_command("formcampos", "Teste de formulário com campos");
         register_command("placar", "Teste de scoreboard e bossbar");
         register_command("placar2", "Teste de scoreboard por diferença");
+        register_command("api", "Pedido direto à API (JSON)");
         register_command("tarefa", "Teste de tarefa repetida");
     }
 
-    fn on_command(&mut self, player: &Player, command: &str, _args: &[String]) {
+    fn on_command(&mut self, player: &Player, command: &str, args: &[String]) {
         match command {
             "formteste" => player.send_form("botoes", &Form::simple("Teste", "Escolha").button("Zero").button("Um")),
             "formcampos" => player.send_form(
@@ -35,6 +36,10 @@ impl Plugin for Teste {
                 for n in 0..5 {
                     player.set_scoreboard("§6Ceres", &["Linha um", &format!("Mudou {n}"), "Linha um"]);
                 }
+            }
+            "api" => {
+                let request = args.join(" ").parse().unwrap_or(Value::Null);
+                player.send_message(&format!("api {}", call(request)));
             }
             "tarefa" => {
                 self.runs = 0;

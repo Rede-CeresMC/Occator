@@ -10,7 +10,7 @@ const DRAG: f32 = 0.98;
 
 pub(crate) struct FallingBlock {
     entity_id: i64,
-    world: usize,
+    pub(crate) world: usize,
     block: i32,
     pos: [f32; 3],
     speed: f32,

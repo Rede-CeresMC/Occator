@@ -58,6 +58,18 @@ pub(crate) struct Redstone {
     comparators: HashMap<(usize, [i32; 3]), i32>,
 }
 
+impl Redstone {
+    /// Forgets everything about a world (it was reset or unloaded).
+    pub(crate) fn forget_world(&mut self, world: usize) {
+        self.pending.retain(|p| p.0 != world);
+        self.scheduled.retain(|p| p.1 != world);
+        self.plates.retain(|k, _| k.0 != world);
+        self.powered.retain(|k| k.0 != world);
+        self.sensors.retain(|k| k.0 != world);
+        self.comparators.retain(|k, _| k.0 != world);
+    }
+}
+
 fn short(name: &str) -> &str {
     name.strip_prefix("minecraft:").unwrap_or(name)
 }

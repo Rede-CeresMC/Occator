@@ -5,6 +5,7 @@ mod menus;
 mod mobs;
 mod plugins;
 mod rules;
+mod worlds;
 mod ext;
 mod resource_packs;
 mod scoreboard;

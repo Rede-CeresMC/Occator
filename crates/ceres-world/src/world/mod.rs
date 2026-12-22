@@ -20,7 +20,7 @@ mod manager;
 mod palette;
 
 pub use generator::Generator;
-pub use manager::WorldManager;
+pub use manager::{WorldManager, valid_folder};
 
 use chunk::*;
 use column::*;

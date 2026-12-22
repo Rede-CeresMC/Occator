@@ -61,7 +61,7 @@ impl Kind {
 
 pub(crate) struct Projectile {
     entity_id: i64,
-    world: usize,
+    pub(crate) world: usize,
     kind: Kind,
     owner: SessionId,
     pos: [f32; 3],
@@ -82,6 +82,12 @@ pub(crate) struct Projectile {
     /// crossbow arrows with Piercing: entities it may still go through, and those it hit
     pierce: u8,
     pierced: Vec<i64>,
+}
+
+impl Projectile {
+    pub(crate) fn eid(&self) -> i64 {
+        self.entity_id
+    }
 }
 
 /// a stuck arrow stays this long (vanilla 60 s)

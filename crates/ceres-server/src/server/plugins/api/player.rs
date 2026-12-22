@@ -1,0 +1,261 @@
+//! `player.*`: everything about one player that is not the inventory.
+
+use super::*;
+use crate::server::effects::{effect_id, effect_name};
+
+fn num(v: &Value) -> Option<f32> {
+    v.as_f64().filter(|f| f.is_finite() && f.abs() < 3.0e7).map(|f| f as f32)
+}
+
+impl Server {
+    pub(super) fn target_player(&self, a: &Value) -> Result<SessionId, String> {
+        let name = a["player"].as_str().unwrap_or_default();
+        self.player_by_name(name).ok_or_else(|| format!("player {name:?} is not online"))
+    }
+
+    pub(super) fn player_api(&mut self, op: &str, a: &Value) -> Result<Value, String> {
+        let sid = self.target_player(a)?;
+        let text = |k: &str| a[k].as_str().unwrap_or_default();
+        let at = |p: &Player| match (num(&a["x"]), num(&a["y"]), num(&a["z"])) {
+            (Some(x), Some(y), Some(z)) => [x, y, z],
+            _ => p.pos,
+        };
+        match op {
+            "player.get" => return Ok(self.player_json(sid)),
+            "player.set" => return self.set_player_fields(sid, &a["fields"]),
+            "player.teleport" => {
+                let (Some(x), Some(y), Some(z)) = (num(&a["x"]), num(&a["y"]), num(&a["z"])) else {
+                    return Err("bad position".into());
+                };
+                let here = self.players[&sid].world;
+                let world = match a["world"].as_str() {
+                    Some(w) => self.world_index(w).ok_or_else(|| format!("world {w:?} is not loaded"))?,
+                    None => here,
+                };
+                if self.players[&sid].dead {
+                    return Err("the player is dead".into());
+                }
+                if let Some(p) = self.players.get_mut(&sid) {
+                    let yaw = num(&a["yaw"]).unwrap_or(p.rot[1]);
+                    p.rot = [num(&a["pitch"]).unwrap_or(p.rot[0]), yaw, yaw];
+                }
+                if world != here {
+                    self.switch_world_at(sid, world, Some([x, y, z]));
+                } else {
+                    self.teleport(sid, [x, y, z]);
+                }
+            }
+            "player.velocity" => {
+                let (Some(x), Some(y), Some(z)) = (num(&a["x"]), num(&a["y"]), num(&a["z"])) else {
+                    return Err("bad velocity".into());
+                };
+                let tick = self.ticks;
+                let p = self.players.get_mut(&sid).unwrap();
+                if let Some(t) = a["no_fall_ticks"].as_u64() {
+                    p.ext.no_fall_until = tick + t.min(20 * 60);
+                }
+                p.out.push(protocol::set_actor_motion(p.entity_id, [x, y, z]));
+            }
+            "player.damage" => {
+                let by = a["attacker"].as_str().and_then(|n| self.player_by_name(n));
+                let src = combat::Source { attacker: by, ..combat::Source::of("plugin") };
+                let msg = a["message"].as_str().map(String::from);
+                let msg = msg.unwrap_or_else(|| format!("§c{} morreu", self.players[&sid].name));
+                let kb = combat::json_vec3(&a["knockback"]);
+                let armor = a["ignore_armor"].as_bool().unwrap_or(false);
+                let hurt = self.damage_player(sid, num(&a["amount"]).unwrap_or(0.0).max(0.0), &msg, armor, kb, src);
+                return Ok(json!({"hurt": hurt}));
+            }
+            "player.kill" => {
+                let by = a["attacker"].as_str().and_then(|n| self.player_by_name(n));
+                let msg = format!("§c{} morreu", self.players[&sid].name);
+                self.kill_player(sid, &msg, combat::Source { attacker: by, ..combat::Source::of("plugin") });
+            }
+            "player.respawn" => {
+                if self.players[&sid].dead {
+                    self.respawn_player(sid);
+                }
+            }
+            "player.effect" => {
+                let id = effect_id(text("effect")).ok_or("unknown effect")?;
+                if a["remove"].as_bool() == Some(true) {
+                    self.remove_effect(sid, id);
+                } else {
+                    let level = a["level"].as_u64().unwrap_or(1).clamp(1, 255) as u8; // 1 = I
+                    let seconds = a["seconds"].as_u64().map(|s| s.min(1_000_000) as u32);
+                    self.add_effect(sid, id, level - 1, seconds, a["particles"].as_bool().unwrap_or(true));
+                }
+            }
+            "player.clear_effects" => self.clear_effects(sid),
+            // whether `player` sees `target`
+            "player.visible" => {
+                let target = self.player_by_name(text("target")).ok_or("the target is not online")?;
+                self.set_visible(sid, target, a["visible"].as_bool().unwrap_or(true));
+            }
+            "player.sound" => {
+                let p = self.players.get_mut(&sid).unwrap();
+                let pos = at(p);
+                let (vol, pitch) = (num(&a["volume"]).unwrap_or(1.0), num(&a["pitch"]).unwrap_or(1.0));
+                p.out.push(protocol::play_sound(text("sound"), pos, vol, pitch));
+            }
+            "player.stop_sound" => {
+                let p = self.players.get_mut(&sid).unwrap();
+                p.out.push(protocol::stop_sound(text("sound")));
+            }
+            "player.particle" => {
+                let p = self.players.get_mut(&sid).unwrap();
+                let pos = at(p);
+                p.out.push(protocol::spawn_particle(text("particle"), pos, None, None));
+            }
+            "player.title" => {
+                let t = |k: &str, d: i64| a[k].as_i64().unwrap_or(d).clamp(0, 72_000) as i32;
+                let (fade_in, stay, fade_out) = (t("fade_in", 10), t("stay", 70), t("fade_out", 20));
+                let p = self.players.get_mut(&sid).unwrap();
+                if !text("subtitle").is_empty() {
+                    p.out.push(protocol::set_title(protocol::title_type::SUBTITLE, text("subtitle"), fade_in, stay, fade_out));
+                }
+                p.out.push(protocol::set_title(protocol::title_type::TITLE, text("title"), fade_in, stay, fade_out));
+            }
+            "player.tip" => self.players.get_mut(&sid).unwrap().out.push(protocol::tip(text("text"))),
+            "player.popup" => self.players.get_mut(&sid).unwrap().out.push(protocol::popup(text("text"))),
+            "player.toast" => self.players.get_mut(&sid).unwrap().out.push(protocol::toast_request(text("title"), text("text"))),
+            "player.kick" => self.kick(sid, text("reason")),
+            "player.command" => self.run_command(commands::Sender::Player(sid), text("line")),
+            "player.close_window" => {
+                self.close_menu(sid, true, true);
+                self.close_container(sid, true);
+            }
+            _ => return Err(format!("unknown request {op}")),
+        }
+        Ok(json!({"ok": true}))
+    }
+
+    fn player_json(&self, sid: SessionId) -> Value {
+        let p = &self.players[&sid];
+        let feet = p.feet();
+        let effects: serde_json::Map<String, Value> = p
+            .effects
+            .iter()
+            .map(|(id, e)| (effect_name(*id).to_string(), json!({"level": e.amplifier as u32 + 1, "ticks": e.ticks})))
+            .collect();
+        json!({
+            "name": p.name, "entity": p.entity_id, "xuid": p.info.as_ref().map(|i| i.xuid.as_str()),
+            "world": self.worlds.worlds[p.world].folder, "x": feet[0], "y": feet[1], "z": feet[2],
+            "pitch": p.rot[0], "yaw": p.rot[1], "velocity": p.ext.velocity, "on_ground": p.ext.on_ground,
+            "health": p.health, "max_health": p.ext.max_health, "absorption": p.absorption,
+            "hunger": p.hunger, "saturation": p.saturation, "dead": p.dead, "gamemode": p.gamemode, "op": p.op,
+            "sneaking": p.actor_state.sneaking, "sprinting": p.actor_state.sprinting, "swimming": p.actor_state.swimming,
+            "gliding": p.actor_state.gliding, "flying": p.flying, "may_fly": p.can_fly(), "blocking": p.actor_state.blocking,
+            "walk_speed": p.ext.walk_speed, "fly_speed": p.ext.fly_speed, "xp_level": p.xp_level, "xp_points": p.xp_points,
+            "fire_ticks": p.fire_ticks, "invisible": p.actor_state.invisible, "immobile": p.actor_state.immobile,
+            "scale": p.actor_state.scale_factor(), "nametag": self.nametag_of(p), "score_tag": p.ext.score_tag,
+            "cps": p.cps(self.ticks), "ping": Value::Null, "protocol": p.protocol, "effects": effects,
+            "attacker": p.ext.last_attacker.and_then(|(a, _)| self.players.get(&a)).map(|a| a.name.as_str()),
+        })
+    }
+
+    fn set_player_fields(&mut self, sid: SessionId, fields: &Value) -> Result<Value, String> {
+        let mut unknown = Vec::new();
+        let (mut vitals, mut state, mut abilities, mut tag) = (false, false, false, false);
+        let mut gamemode = None;
+        // the limits first: health is held to the new max_health, flying to the new may_fly
+        let mut list: Vec<(&String, &Value)> = fields.as_object().into_iter().flatten().collect();
+        list.sort_by_key(|(k, _)| !matches!(k.as_str(), "max_health" | "may_fly" | "xp_level"));
+        for (k, v) in list {
+            let (f, b) = (num(v), v.as_bool());
+            // the spawn needs the world list
+            if k == "spawn" {
+                let spawn = match v {
+                    Value::Null => None,
+                    v => {
+                        let w = v["world"].as_str().and_then(|w| self.world_index(w)).ok_or("spawn: world not loaded")?;
+                        let c = |k: &str| num(&v[k]).map(|n| n.floor() as i32).ok_or("spawn: bad position");
+                        Some((w, [c("x")?, c("y")?, c("z")?]))
+                    }
+                };
+                self.players.get_mut(&sid).unwrap().spawn_point = spawn;
+                continue;
+            }
+            let p = self.players.get_mut(&sid).unwrap();
+            macro_rules! put {
+                ($place:expr, $value:expr, $flag:ident) => {
+                    match $value {
+                        Some(x) => {
+                            $place = x;
+                            $flag = true;
+                        }
+                        None => return Err(format!("bad value for {k}")),
+                    }
+                };
+            }
+            match k.as_str() {
+                // 0 would be death without a death: use player.kill
+                "health" if !p.dead => put!(p.health, f.map(|f| f.clamp(0.5, p.ext.max_health)), vitals),
+                "health" => {}
+                "max_health" => {
+                    put!(p.ext.max_health, f.map(|f| f.clamp(1.0, 2048.0)), vitals);
+                    p.health = p.health.min(p.ext.max_health);
+                }
+                "absorption" => put!(p.absorption, f.map(|f| f.max(0.0)), vitals),
+                "hunger" => put!(p.hunger, f.map(|f| f.clamp(0.0, 20.0)), vitals),
+                "saturation" => put!(p.saturation, f.map(|f| f.clamp(0.0, 20.0)), vitals),
+                "xp_level" => put!(p.xp_level, v.as_u64().map(|n| n.min(24_791) as u32), vitals),
+                "xp_points" => {
+                    let max = xp::points_for_level(p.xp_level).saturating_sub(1);
+                    put!(p.xp_points, v.as_u64().map(|n| (n as u32).min(max)), vitals)
+                }
+                "walk_speed" => put!(p.ext.walk_speed, f.map(|f| f.clamp(0.0, 10.0)), abilities),
+                "fly_speed" => put!(p.ext.fly_speed, f.map(|f| f.clamp(0.0, 10.0)), abilities),
+                "may_fly" => {
+                    put!(p.ext.may_fly, b, abilities);
+                    p.flying &= p.can_fly();
+                }
+                "flying" => put!(p.flying, b.map(|b| b && p.can_fly()), abilities),
+                "noclip" => put!(p.noclip, b, abilities),
+                "gamemode" => gamemode = v.as_i64().filter(|m| matches!(m, 0 | 1 | 2 | 6)).map(|m| m as i32),
+                "fire_ticks" => {
+                    put!(p.fire_ticks, v.as_u64().map(|n| n.min(72_000) as u32), state);
+                    p.actor_state.on_fire = p.fire_ticks > 0;
+                }
+                "invisible" => put!(p.actor_state.invisible, b, state),
+                "immobile" => put!(p.actor_state.immobile, b, state),
+                "hide_nametag" => put!(p.actor_state.hide_nametag, b, state),
+                "scale" => put!(p.actor_state.scale, f.map(|f| (f.clamp(0.05, 20.0) * 100.0) as u16), state),
+                "nametag" => {
+                    p.ext.nametag = v.as_str().map(String::from);
+                    state = true;
+                }
+                "score_tag" => put!(p.ext.score_tag, v.as_str().map(String::from), tag),
+                "lock_inventory" => p.ext.lock_inventory = b.unwrap_or(false),
+                "held_slot" => {
+                    let slot = v.as_u64().filter(|s| *s < 9).ok_or("bad held_slot")? as u8;
+                    p.inventory.held_slot = slot;
+                    p.out.push(protocol::player_hotbar(slot as u32, protocol::window::INVENTORY, true));
+                }
+                _ => unknown.push(k.clone()),
+            }
+        }
+        if let Some(m) = gamemode {
+            self.set_gamemode(sid, m);
+        }
+        let ab = protocol::update_abilities(&self.abilities_of(&self.players[&sid]));
+        let p = self.players.get_mut(&sid).unwrap();
+        if abilities {
+            p.out.push(ab);
+        }
+        if vitals || abilities {
+            let pk = p.vitals_with_movement();
+            p.out.push(pk);
+        }
+        if state {
+            self.sync_actor_state(sid);
+        }
+        if tag {
+            let p = &self.players[&sid];
+            let (world, eid) = (p.world, p.entity_id);
+            let pk = protocol::set_actor_metadata(eid, &[protocol::Meta::Str(84, p.ext.score_tag.clone())]);
+            self.broadcast(&pk, |o, q| o != sid && q.world == world && !q.ext.hidden.contains(&eid));
+        }
+        Ok(json!({"ok": true, "unknown": unknown}))
+    }
+}

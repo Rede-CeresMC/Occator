@@ -30,7 +30,7 @@ enum State {
 pub(crate) struct Bobber {
     entity_id: i64,
     owner: SessionId,
-    world: usize,
+    pub(crate) world: usize,
     pos: [f32; 3],
     motion: [f32; 3],
     state: State,

@@ -4,17 +4,18 @@ Meta: fazer um servidor inteiro (BedWars, FFA, duels, rankup...) só com plugins
 `[x]` feito e testado · `[~]` em andamento · `[ ]` falta
 
 ## A. Base dos plugins
-- [~] Chamadas síncronas (o plugin lê e muda o servidor na hora) e eventos com dados completos
+- [x] Chamadas síncronas (o plugin lê e muda o servidor na hora) e eventos com dados completos
 - [ ] Arquivos e configuração por plugin (`plugin_data/<Plugin>/`)
 
 ## B. API
-- [ ] Jogador: posição, vida, fome, velocidade, voo, efeitos, XP, esconder/mostrar, nametag, som, partícula
-- [ ] Item: nome, lore, encantamentos, dano, cor, inquebrável, dados próprios do plugin
-- [ ] Inventário: ler/gravar slots, armadura, mão secundária, contar, remover; eventos de clique e craft
-- [ ] Mundo: blocos, preencher, criar (void/plano/normal), carregar, descarregar, copiar modelo, resetar, regras por mundo
+- [x] Jogador (servidor; falta a parte tipada no `ceres-plugin`): posição, vida, fome, velocidade, voo, efeitos, XP, esconder/mostrar, nametag, som, partícula
+- [x] Item (idem): nome, lore, encantamentos, dano, cor, inquebrável, dados próprios do plugin
+- [x] Inventário (idem): ler/gravar slots, armadura, mão secundária, contar, remover
+- [ ] Eventos de clique e craft no inventário
+- [x] Mundo (idem): blocos, preencher, criar (void/plano/normal), carregar, descarregar, copiar modelo, resetar, regras por mundo
 - [ ] Entidades de plugin: NPC, texto flutuante, item/bloco exposto, projétil com evento de acerto
-- [ ] Combate por mundo: knockback, intervalo de golpes, alcance
-- [ ] Explosão com lista de blocos
+- [x] Combate por mundo: knockback, intervalo de golpes, alcance
+- [x] Explosão com lista de blocos
 
 ## C. Mods (`mods/`): blocos, itens e mobs novos por JSON
 - [ ] itens · [ ] blocos · [ ] entidades
@@ -29,7 +30,9 @@ Meta: fazer um servidor inteiro (BedWars, FFA, duels, rankup...) só com plugins
 ## Situação em 22/12, 13h30
 - Feito: base síncrona dos plugins (pedido respondido na hora, eventos que o plugin altera), regras por mundo,
   causa e autor de cada dano, explosão configurável com evento, mundos que descarregam/copiam/resetam.
-- Próximo: `plugins/api/` por assunto (jogador, inventário, item, mundo, entidade), `ceres-plugin` e depois o BedWars.
+- Próximo: tipos no `ceres-plugin` para `player.*`, `inv.*`, `world.*`, `block.*`; entidades de plugin; arquivos; BedWars.
+- `tools/api_test.py` testa cada pedido da API com um bot (comando `/api <json>` do plugin de teste).
 - Testes: `CERES_BUILD=target/novo/release bash tools/run_tests_parallel.sh` (partes em paralelo).
-- Falhas que já existiam antes destas mudanças, em `mobs_test.py`: cogumelo gigante com farinha de osso (sempre) e
-  esqueleto que atira ou acerta (às vezes). Corrigir.
+- **Decisão do dono em 22/12: o survival normal fica de lado** (haverá outro sistema depois). O servidor nasce como
+  base customizável, no estilo do PocketMine: `survival=off` é o padrão e cada parte é regra por mundo. Não gastar tempo
+  com mobs/plantas vanilla. Falhas antigas de `mobs_test.py` (cogumelo gigante, esqueleto) não são prioridade.

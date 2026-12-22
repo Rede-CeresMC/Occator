@@ -14,6 +14,7 @@ view-distance=10
 white-list=off
 pvp=on
 keep-inventory=off
+survival=off
 force-resource-packs=on
 spawn-animals=on
 spawn-monsters=on
@@ -35,6 +36,9 @@ pub struct Config {
     pub chunks_per_tick: usize,
     pub white_list: bool,
     pub pvp: bool,
+    /// Vanilla survival: mobs that appear by themselves, spawners, hunger, plants growing. Off, the
+    /// server is a blank base for plugins; each part is still a rule of its own, per world.
+    pub survival: bool,
     pub keep_inventory: bool,
     /// players must accept the packs in resource_packs/ to join
     pub force_resource_packs: bool,
@@ -112,6 +116,7 @@ impl Config {
             chunks_per_tick: 8,
             white_list: flag(&get("white-list", "off")),
             pvp: flag(&get("pvp", "on")),
+            survival: flag(&get("survival", "off")),
             keep_inventory: flag(&get("keep-inventory", "off")),
             force_resource_packs: flag(&get("force-resource-packs", "on")),
             spawn_animals: flag(&get("spawn-animals", "on")),

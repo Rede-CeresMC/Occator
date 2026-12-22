@@ -11,7 +11,7 @@ const BOLT_TICKS: u32 = 20;
 
 pub(crate) struct Bolt {
     entity_id: i64,
-    world: usize,
+    pub(crate) world: usize,
     age: u32,
 }
 

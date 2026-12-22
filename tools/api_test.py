@@ -1,0 +1,120 @@
+"""Plugin API request by request (python tools/api_test.py): the command /api of tools/plugin-teste
+passes a JSON request to the server and says the answer in the chat."""
+import sys, os, struct, json, time
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from bedrock_client import Client, uvarint, string
+
+ok = True
+def check(cond, what):
+    global ok
+    print(("  ok   " if cond else "  FAIL ") + what)
+    ok &= bool(cond)
+
+def command(c, line, wait=0.3):
+    c.send(uvarint(0x4d) + string(line) + string("player") + bytes(16) + string("") + struct.pack("<q", 0) + bytes(1) + string(""))
+    c.pump(wait)
+
+def api(c, op, **fields):
+    n = len(c.received)
+    command(c, "/api " + json.dumps({"op": op, **fields}), 0.1)
+    for _ in range(20):
+        for p, d in c.received[n:]:
+            i = d.find(b"api {")
+            if p == 0x09 and i >= 0:
+                return json.JSONDecoder().raw_decode(d[i + 4:].decode("utf-8", "replace"))[0]
+        c.pump(0.1)
+    return {"error": "no answer"}
+
+def got(c, since, packet):
+    return [d for p, d in c.received[since:] if p == packet]
+
+ME = "BotApi"
+c = Client(ME)
+c.join()
+c.pump(0.5)
+
+print("player")
+api(c, "world.rules", world="world", rules={"natural_regen": False})
+p = api(c, "player.get", player=ME)
+check(p.get("name") == ME and p.get("health") == 20.0, f"player.get answers at once ({p.get('error', 'ok')})")
+r = api(c, "player.set", player=ME, fields={"gamemode": 0, "max_health": 40, "health": 33, "walk_speed": 0.2, "may_fly": True, "nametag": "§aVip", "bogus": 1})
+check(r.get("ok") and r.get("unknown") == ["bogus"], f"player.set, with unknown fields named ({r})")
+p = api(c, "player.get", player=ME)
+check(p["max_health"] == 40.0 and p["health"] == 33.0 and p["nametag"] == "§aVip" and p["may_fly"], f"a change is readable right after ({p['health']}/{p['max_health']} {p['nametag']} {p['may_fly']})")
+check(api(c, "player.get", player="Ninguem").get("error"), "someone offline is an error, not a crash")
+api(c, "player.effect", player=ME, effect="speed", level=2, seconds=30)
+check(api(c, "player.get", player=ME)["effects"].get("speed", {}).get("level") == 2, "player.effect gives Speed II")
+api(c, "player.clear_effects", player=ME)
+check(api(c, "player.get", player=ME)["effects"] == {}, "player.clear_effects")
+r = api(c, "player.damage", player=ME, amount=5)
+check(r.get("hurt") and api(c, "player.get", player=ME)["health"] == 28.0, "player.damage takes 5")
+n = len(c.received)
+api(c, "player.velocity", player=ME, x=0, y=1, z=0, no_fall_ticks=100)
+check(got(c, n, 0x28), "player.velocity reaches the client")
+n = len(c.received)
+api(c, "player.sound", player=ME, sound="random.levelup")
+check(got(c, n, 0x56), "player.sound reaches the client")
+
+print("inventory")
+api(c, "clear_inventory", player=ME)
+sword = {"id": "minecraft:diamond_sword", "count": 1, "name": "§bEspada", "lore": ["um", "dois"], "enchants": {"sharpness": 3, "knockback": 1},
+         "unbreakable": True, "tag": {"loja": "espada", "nivel": 2}}
+r = api(c, "inv.set", player=ME, slots=[{"part": "main", "slot": 0, "item": sword},
+    {"part": "armor", "slot": 1, "item": {"id": "leather_chestplate", "color": 0xFF0000, "damage": 7}},
+    {"part": "offhand", "item": {"id": "minecraft:shield"}}])
+check(r.get("ok"), f"inv.set ({r})")
+inv = api(c, "inv.get", player=ME)
+check(inv["main"][0] == sword, f"the item comes back as it was given ({inv['main'][0]})")
+check(inv["armor"][1].get("color") == 0xFF0000 and inv["armor"][1].get("damage") == 7, f"dyed, worn armor ({inv['armor'][1]})")
+check(inv["offhand"] and inv["offhand"]["id"] == "minecraft:shield", "offhand")
+check(api(c, "inv.set", player=ME, slots=[{"slot": 3, "item": {"id": "nada"}}]).get("error"), "an unknown item is refused")
+api(c, "inv.add", player=ME, item={"id": "iron_ingot", "count": 64})
+api(c, "inv.add", player=ME, item={"id": "iron_ingot", "count": 10})
+check(api(c, "inv.count", player=ME, id="iron_ingot").get("count") == 74, "inv.count adds the stacks up")
+check(api(c, "inv.remove", player=ME, id="iron_ingot", count=100).get("removed") is False, "a price too high takes nothing")
+r = api(c, "inv.remove", player=ME, id="iron_ingot", count=70)
+check(r == {"removed": True, "count": 4} and api(c, "inv.count", player=ME, id="iron_ingot")["count"] == 4, f"inv.remove takes from several stacks ({r})")
+
+print("worlds")
+W, COPY = "api_mapa", "api_copia"
+r = api(c, "world.create", world=W, generator="void")
+check(r.get("ok"), f"world.create void ({r})")
+api(c, "block.fill", world=W, **{"from": {"x": 0, "y": 80, "z": 0}, "to": {"x": 9, "y": 80, "z": 9}}, block="stone")
+check(api(c, "block.get", world=W, x=5, y=80, z=5).get("block") == "minecraft:stone", "block.fill")
+r = api(c, "block.fill", world=W, **{"from": {"x": 0, "y": 80, "z": 0}, "to": {"x": 9, "y": 81, "z": 9}}, block="glass", only="air")
+check(r.get("changed") == 100, f"block.fill only on air ({r})")
+check(api(c, "world.unload", world=W).get("ok"), "world.unload")
+check(api(c, "block.get", world=W, x=5, y=80, z=5).get("error"), "an unloaded world is no longer reachable")
+check(api(c, "world.copy", world=W, to=COPY).get("ok"), "world.copy")
+check(api(c, "world.load", world=COPY, autosave=False).get("ok"), "world.load without autosave")
+check(api(c, "block.get", world=COPY, x=5, y=80, z=5).get("block") == "minecraft:stone", "the copy has the blocks")
+r = api(c, "world.rules", world=COPY, rules={"pvp": False, "void_y": 50, "fall_damage": False})
+check(r.get("ok"), "world.rules")
+check(api(c, "world.get", world=COPY)["rules"]["void_y"] == 50.0 and api(c, "world.get", world="world")["rules"]["void_y"] != 50.0, "rules belong to one world")
+n = c.chunks
+r = api(c, "player.teleport", player=ME, world=COPY, x=5.5, y=82, z=5.5, yaw=90)
+p = api(c, "player.get", player=ME)
+check(r.get("ok") and p["world"] == COPY and abs(p["y"] - 82) < 3, f"teleport to another world and place ({p['world']} {p['y']})")
+c.pump(0.5)
+check(c.chunks > n, "chunks of the new world arrive")
+api(c, "block.set", world=COPY, x=5, y=80, z=5, block="gold_block")
+api(c, "world.drop_item", world=COPY, x=8.5, y=82, z=8.5, item={"id": "diamond"})
+check(api(c, "block.get", world=COPY, x=5, y=80, z=5)["block"] == "minecraft:gold_block", "block.set")
+n = c.chunks
+r = api(c, "world.reset", world=COPY)
+c.pump(0.5)
+check(r.get("ok") and api(c, "block.get", world=COPY, x=5, y=80, z=5)["block"] == "minecraft:stone", f"world.reset puts the map back ({r})")
+check(c.chunks > n, "and sends the chunks again")
+check(api(c, "world.reset", world="world").get("error"), "a world that saves cannot be reset")
+api(c, "world.explode", world=COPY, x=2.5, y=81, z=2.5, power=3, drops=0)
+check(api(c, "block.get", world=COPY, x=2, y=81, z=2)["block"] == "minecraft:air", "world.explode breaks blocks")
+check(api(c, "world.delete", world=COPY).get("error"), "a loaded world is not deleted")
+check(api(c, "world.unload", world=COPY).get("ok") and api(c, "player.get", player=ME)["world"] == "world", "unloading sends the players to the default world")
+check(api(c, "world.delete", world=COPY).get("ok") and api(c, "world.load", world=COPY).get("error"), "world.delete")
+check(api(c, "world.delete", world="world").get("error"), "the default world is safe")
+check(api(c, "world.load", world="../fora").get("error"), "names cannot leave the worlds folder")
+check(api(c, "world.unload", world="world").get("error"), "the default world stays loaded")
+api(c, "world.delete", world=W)
+check(api(c, "world.list").get("worlds") is not None, "the server is still well")
+print("PASS" if ok else "FAILED")
+sys.exit(0 if ok else 1)

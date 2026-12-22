@@ -64,6 +64,9 @@ impl Server {
             w
         };
         for world in worlds {
+            if !self.rules(world).mob_spawning {
+                continue;
+            }
             let spawners = self.worlds.worlds[world].block_entities_with_id("MobSpawner");
             for pos in spawners {
                 let Some(mut tag) = self.worlds.worlds[world].get_block_entity(pos, &self.gd) else { continue };

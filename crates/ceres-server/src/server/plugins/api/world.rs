@@ -1,0 +1,231 @@
+//! `world.*` and `block.*`.
+
+use super::*;
+use ceres_codec::nbt::Tag;
+use ceres_world::{Generator, Weather};
+
+/// Blocks one `block.fill` may change.
+const MAX_FILL: i64 = 2_000_000;
+/// Above this many blocks the chunks are sent again instead of one packet per block.
+const RESEND_ABOVE: usize = 2048;
+
+fn block_pos(v: &Value) -> Result<[i32; 3], String> {
+    let c = |k: &str| v[k].as_f64().filter(|f| f.is_finite() && f.abs() < 3.0e7).map(|f| f.floor() as i32);
+    match (c("x"), c("y"), c("z")) {
+        (Some(x), Some(y), Some(z)) => Ok([x, y, z]),
+        _ => Err("bad position".into()),
+    }
+}
+
+impl Server {
+    fn target_world(&self, a: &Value) -> Result<usize, String> {
+        let name = a["world"].as_str().unwrap_or_default();
+        self.world_index(name).ok_or_else(|| format!("world {name:?} is not loaded"))
+    }
+
+    /// `"stone"`, or `{"id": "wool", "states": {"facing_direction": 2}}`.
+    fn block_from(&self, v: &Value) -> Result<i32, String> {
+        let name = v.as_str().or_else(|| v["id"].as_str()).unwrap_or_default();
+        let id = self.gd.default_block(name).ok_or_else(|| format!("unknown block {name:?}"))?;
+        let Some(states) = v["states"].as_object().filter(|s| !s.is_empty()) else { return Ok(id) };
+        let tags: Vec<(&str, Tag)> = states
+            .iter()
+            .filter_map(|(k, v)| {
+                let tag = match v {
+                    Value::Bool(b) => Tag::Byte(*b as i8),
+                    Value::Number(n) => Tag::Int(n.as_i64()? as i32),
+                    Value::String(s) => Tag::String(s.clone()),
+                    _ => return None,
+                };
+                Some((k.as_str(), tag))
+            })
+            .collect();
+        self.gd.with_states(id, &tags).ok_or_else(|| format!("{name} has no such states"))
+    }
+
+    pub(super) fn block_api(&mut self, op: &str, a: &Value) -> Result<Value, String> {
+        let world = self.target_world(a)?;
+        match op {
+            "block.get" => {
+                let id = self.worlds.worlds[world].get_block(block_pos(a)?, &self.gd);
+                Ok(json!({"block": self.gd.block_name(id), "solid": self.gd.is_solid(id), "replaceable": self.gd.is_replaceable(id)}))
+            }
+            "block.set" => {
+                let id = self.block_from(&a["block"])?;
+                Ok(json!({"ok": self.change_block(world, block_pos(a)?, id)}))
+            }
+            // many blocks at once, with no liquids or redstone set off: {"blocks": [[x, y, z, "stone"], ...]}
+            "block.set_many" => {
+                let mut list = Vec::new();
+                for b in a["blocks"].as_array().into_iter().flatten() {
+                    let c = |i: usize| b[i].as_i64().map(|v| v as i32).ok_or("bad position");
+                    list.push(([c(0)?, c(1)?, c(2)?], self.block_from(&b[3])?));
+                }
+                Ok(json!({"changed": self.set_blocks(world, list)}))
+            }
+            // {"from": {x,y,z}, "to": {x,y,z}, "block", "only": "air" (replace just these)}
+            "block.fill" => {
+                let (p, q) = (block_pos(&a["from"])?, block_pos(&a["to"])?);
+                let id = self.block_from(&a["block"])?;
+                let only = a["only"].as_str().map(|n| if n.contains(':') { n.to_string() } else { format!("minecraft:{n}") });
+                let lo: [i32; 3] = std::array::from_fn(|i| p[i].min(q[i]));
+                let hi: [i32; 3] = std::array::from_fn(|i| p[i].max(q[i]));
+                if (0..3).map(|i| (hi[i] - lo[i]) as i64 + 1).try_fold(1i64, |t, n| t.checked_mul(n)).is_none_or(|n| n > MAX_FILL) {
+                    return Err(format!("more than {MAX_FILL} blocks"));
+                }
+                let mut list = Vec::new();
+                for x in lo[0]..=hi[0] {
+                    for z in lo[2]..=hi[2] {
+                        for y in lo[1]..=hi[1] {
+                            if let Some(only) = &only {
+                                let old = self.worlds.worlds[world].get_block([x, y, z], &self.gd);
+                                if self.gd.block_name(old) != only {
+                                    continue;
+                                }
+                            }
+                            list.push(([x, y, z], id));
+                        }
+                    }
+                }
+                Ok(json!({"changed": self.set_blocks(world, list)}))
+            }
+            _ => Err(format!("unknown request {op}")),
+        }
+    }
+
+    fn set_blocks(&mut self, world: usize, list: Vec<([i32; 3], i32)>) -> usize {
+        let w = &mut self.worlds.worlds[world];
+        let changed: Vec<_> = list.into_iter().filter(|(pos, id)| w.get_block(*pos, &self.gd) != *id && w.set_block(*pos, *id, &self.gd)).collect();
+        if changed.len() <= RESEND_ABOVE {
+            for (pos, id) in &changed {
+                self.broadcast(&protocol::update_block(*pos, *id), |_, p| p.world == world);
+            }
+        } else {
+            let chunks: HashSet<(i32, i32)> = changed.iter().map(|(p, _)| (p[0] >> 4, p[2] >> 4)).collect();
+            for p in self.players.values_mut().filter(|p| p.world == world) {
+                for c in &chunks {
+                    if p.sent.remove(c) {
+                        p.queue.push_front(*c);
+                    }
+                }
+            }
+        }
+        changed.len()
+    }
+
+    pub(super) fn world_api(&mut self, op: &str, a: &Value) -> Result<Value, String> {
+        let name = a["world"].as_str().unwrap_or_default().to_string();
+        match op {
+            "world.list" => {
+                let l: Vec<&str> = self.worlds.worlds.iter().filter(|w| w.is_open()).map(|w| w.folder.as_str()).collect();
+                return Ok(json!({"worlds": l, "default": self.worlds.worlds[self.worlds.default].folder}));
+            }
+            "world.create" => {
+                let generator = match a["generator"].as_str().unwrap_or("void") {
+                    "void" => Generator::None,
+                    "flat" => Generator::Flat { layers: ceres_world::world::generator::default_flat_layers(), biome: 1, bottom: 0 },
+                    "normal" => Generator::Normal { seed: a["seed"].as_i64().unwrap_or_else(rand::random) },
+                    g => return Err(format!("unknown generator {g:?} (void, flat, normal)")),
+                };
+                self.worlds.create_world(&name, &generator, &self.gd)?;
+                self.mark_temporary(&name);
+                return Ok(json!({"ok": true}));
+            }
+            "world.load" => {
+                let i = self.worlds.load_world(&name)?;
+                if let Some(b) = a["autosave"].as_bool() {
+                    self.worlds.worlds[i].autosave = b;
+                }
+                return Ok(json!({"ok": true}));
+            }
+            "world.copy" => {
+                let to = a["to"].as_str().unwrap_or_default();
+                self.worlds.copy_world(&name, to)?;
+                self.mark_temporary(to);
+                return Ok(json!({"ok": true}));
+            }
+            "world.delete" => return self.delete_world(&name).map(|()| json!({"ok": true})),
+            _ => {}
+        }
+        let world = self.target_world(a)?;
+        let pos = || combat::json_vec3(&json!([a["x"], a["y"], a["z"]])).ok_or("bad position");
+        match op {
+            "world.unload" => self.unload_world(world)?,
+            "world.reset" => self.reset_world(world)?,
+            "world.clear_entities" => self.clear_entities(world),
+            "world.get" => {
+                let w = &self.worlds.worlds[world];
+                let players: Vec<&str> = self
+                    .players
+                    .values()
+                    .filter(|p| p.world == world && p.state == State::Spawned)
+                    .map(|p| p.name.as_str())
+                    .collect();
+                return Ok(json!({
+                    "name": w.folder, "time": w.time, "daylight": w.do_daylight_cycle, "autosave": w.autosave,
+                    "weather": match w.weather { Weather::Clear => "clear", Weather::Rain => "rain", Weather::Thunder => "thunder" },
+                    "spawn": w.spawn, "players": players, "rules": self.rules(world).to_json(),
+                }));
+            }
+            "world.set" => {
+                let f = &a["fields"];
+                let w = &mut self.worlds.worlds[world];
+                if let Some(b) = f["daylight"].as_bool() {
+                    w.do_daylight_cycle = b;
+                }
+                if let Some(b) = f["autosave"].as_bool() {
+                    w.autosave = b;
+                }
+                if let Some(s) = combat::json_vec3(&f["spawn"]) {
+                    w.spawn = s.map(|v| v.floor() as i32);
+                }
+                let time = f["time"].as_i64();
+                if let Some(t) = time {
+                    w.time = t;
+                }
+                w.mark_level_dat_dirty();
+                if let Some(t) = time {
+                    self.broadcast(&protocol::set_time(t as i32), |_, p| p.world == world);
+                }
+            }
+            "world.rules" => {
+                let mut rules = *self.rules(world);
+                let unknown = rules.apply(&a["rules"]);
+                self.world_rules.insert(world, rules);
+                return Ok(json!({"ok": true, "unknown": unknown}));
+            }
+            "world.explode" => {
+                let f = |k: &str, d: f64| a[k].as_f64().filter(|v| v.is_finite()).unwrap_or(d).clamp(0.0, 100.0) as f32;
+                let blast = mobs::fight::Blast {
+                    power: f("power", 4.0).min(16.0),
+                    fire: a["fire"].as_bool().unwrap_or(false),
+                    breaks: a["breaks"].as_bool().unwrap_or(true),
+                    source: None,
+                    attacker: a["player"].as_str().and_then(|n| self.player_by_name(n)),
+                    damage: f("damage", 1.0),
+                    knockback: f("knockback", 1.0),
+                    drops: a["drops"].as_f64().map(|d| d.clamp(0.0, 1.0) as f32),
+                };
+                self.explode_with(world, pos()?, &blast);
+            }
+            "world.drop_item" => {
+                let item = self.item_or_empty(&a["item"])?;
+                let motion = combat::json_vec3(&a["motion"]).unwrap_or_default();
+                let delay = a["pickup_delay"].as_u64().unwrap_or(10).min(u16::MAX as u64) as u16;
+                self.spawn_item(world, pos()?, motion, item, delay);
+            }
+            "world.sound" => {
+                let f = |k: &str| a[k].as_f64().unwrap_or(1.0) as f32;
+                let pk = protocol::play_sound(a["sound"].as_str().unwrap_or_default(), pos()?, f("volume"), f("pitch"));
+                self.broadcast(&pk, |_, p| p.world == world);
+            }
+            "world.particle" => {
+                let pk = protocol::spawn_particle(a["particle"].as_str().unwrap_or_default(), pos()?, None, None);
+                self.broadcast(&pk, |_, p| p.world == world);
+            }
+            "world.lightning" => self.strike_lightning(world, pos()?),
+            _ => return Err(format!("unknown request {op}")),
+        }
+        Ok(json!({"ok": true}))
+    }
+}

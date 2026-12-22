@@ -49,7 +49,7 @@ impl WorldRules {
     pub(crate) fn from_config(cfg: &Config) -> WorldRules {
         WorldRules {
             pvp: cfg.pvp,
-            hunger: true,
+            hunger: cfg.survival,
             natural_regen: true,
             fall_damage: true,
             fire_damage: true,
@@ -57,9 +57,9 @@ impl WorldRules {
             keep_inventory: cfg.keep_inventory,
             block_drops: true,
             explosions: true,
-            random_ticks: true,
+            random_ticks: cfg.survival,
             liquids: true,
-            mob_spawning: true,
+            mob_spawning: cfg.survival,
             instant_respawn: false,
             item_pickup: true,
             void_y: (ceres_world::MIN_Y - 16) as f32,

@@ -404,6 +404,11 @@ impl Server {
 
     /// Moves a player to another loaded world, at its safe spawn.
     pub(crate) fn switch_world(&mut self, sid: SessionId, world: usize) {
+        self.switch_world_at(sid, world, None);
+    }
+
+    /// Moves a player to another loaded world, at `feet` (None: its safe spawn).
+    pub(crate) fn switch_world_at(&mut self, sid: SessionId, world: usize, feet: Option<[f32; 3]>) {
         self.stop_sleeping(sid);
         self.close_menu(sid, true, true);
         let Some(p) = self.players.get(&sid) else { return };
@@ -419,8 +424,12 @@ impl Server {
             .map(|(_, q)| q.entity_id)
             .collect();
         gone.extend(self.items.iter().filter(|it| it.world == old).map(|it| it.entity_id));
+        gone.extend(self.mobs.iter().filter(|m| m.world == old).map(|m| m.entity_id));
+        gone.extend(self.xp_orbs.iter().filter(|o| o.world == old).map(|o| o.entity_id));
 
         let spawn = self.worlds.worlds[world].safe_spawn(&self.gd);
+        let feet = feet.unwrap_or([spawn[0] as f32 + 0.5, spawn[1] as f32, spawn[2] as f32 + 0.5]);
+        self.close_container(sid, true);
         let time = self.worlds.worlds[world].time as i32;
         let p = self.players.get_mut(&sid).unwrap();
         for e in gone {
@@ -432,7 +441,7 @@ impl Server {
         let dimension = self.worlds.worlds[world].bedrock_dimension();
         let p = self.players.get_mut(&sid).unwrap();
         if p.dimension != dimension {
-            let at = [spawn[0] as f32 + 0.5, spawn[1] as f32 + EYE_HEIGHT, spawn[2] as f32 + 0.5];
+            let at = [feet[0], feet[1] + EYE_HEIGHT, feet[2]];
             p.out.push(protocol::change_dimension(dimension as i32, at, false));
             p.dimension = dimension;
         }
@@ -441,11 +450,11 @@ impl Server {
         p.queue.clear();
         p.center = None;
         p.fall_start_y = None;
-        p.pos = [spawn[0] as f32 + 0.5, spawn[1] as f32 + EYE_HEIGHT, spawn[2] as f32 + 0.5];
+        p.pos = [feet[0], feet[1] + EYE_HEIGHT, feet[2]];
         p.out.push(protocol::set_time(time));
         p.out.push(protocol::set_world_spawn(spawn));
         self.show_players_in_world(sid);
-        self.teleport(sid, [spawn[0] as f32 + 0.5, spawn[1] as f32, spawn[2] as f32 + 0.5]);
+        self.teleport(sid, feet);
     }
 
     pub(crate) fn run_command(&mut self, sender: Sender, line: &str) {

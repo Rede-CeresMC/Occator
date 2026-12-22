@@ -10,7 +10,7 @@ const ELYTRA_WEAR_TICKS: u64 = 20;
 
 pub(crate) struct Firework {
     entity_id: i64,
-    world: usize,
+    pub(crate) world: usize,
     pos: [f32; 3],
     motion: [f32; 3],
     life: u32,

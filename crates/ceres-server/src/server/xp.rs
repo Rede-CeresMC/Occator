@@ -10,8 +10,8 @@ const SOUND_ORB: i32 = 1051;
 const EYE_HEIGHT: f32 = 1.62;
 
 pub(crate) struct XpOrb {
-    entity_id: i64,
-    world: usize,
+    pub(crate) entity_id: i64,
+    pub(crate) world: usize,
     pos: [f32; 3],
     value: u32,
     age: u32,

@@ -96,6 +96,7 @@ level-name=world
 allow-unverified-ops=on
 xbox-auth=off
 view-distance=4
+survival=on
 spawn-animals=off
 spawn-monsters=off
 EOF
@@ -159,6 +160,7 @@ TESTS=(
     "packs_test.py"
     "plugins_test.py"
     "plugin_api_test.py"
+    "api_test.py"
 )
 i=0
 # with several parts, the last one only has the mobs

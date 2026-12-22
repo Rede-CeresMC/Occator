@@ -332,7 +332,7 @@ impl Server {
         self.mobs.get_mut(i).filter(|m| m.entity_id == eid && m.alive())
     }
 
-    fn reindex(&mut self) {
+    pub(crate) fn reindex(&mut self) {
         self.mobsys.index.clear();
         for (i, m) in self.mobs.iter().enumerate() {
             if m.entity_id != 0 {

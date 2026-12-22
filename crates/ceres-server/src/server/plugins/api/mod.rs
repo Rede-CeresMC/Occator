@@ -3,6 +3,11 @@
 
 use super::*;
 
+mod inventory;
+mod item;
+mod player;
+mod world;
+
 const EYE_HEIGHT: f32 = 1.62;
 const DAY: u64 = 20 * 60 * 60 * 24;
 
@@ -14,7 +19,14 @@ impl Server {
         let Some(plugin) = self.plugins.list.get(idx).map(|p| p.name.clone()) else {
             return json!({"error": "unknown plugin"});
         };
-        self.player_request(&plugin, op, a)
+        let answer = match op.split_once('.').map(|(subject, _)| subject) {
+            Some("player") => self.player_api(op, a),
+            Some("inv") => self.inventory_api(op, a),
+            Some("world") => self.world_api(op, a),
+            Some("block") => self.block_api(op, a),
+            _ => return self.player_request(&plugin, op, a),
+        };
+        answer.unwrap_or_else(|e| json!({"error": e}))
     }
 
     /// What concerns the plugin itself (commands, tasks) and plain reads.
