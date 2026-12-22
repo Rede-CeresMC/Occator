@@ -9,6 +9,9 @@
   <tr><td><code>Entity::text("line 1\nline 2")</code></td><td>floating text</td></tr>
   <tr><td><code>Entity::of_type("minecraft:villager_v2")</code></td><td>any entity of the game, of a pack or of a <a href="mods.html">mod</a></td></tr>
   <tr><td><code>Entity::person(&amp;player)</code></td><td>a person with the skin of someone online</td></tr>
+  <tr><td><code>Entity::person_png("npc.png", slim)</code></td><td>a person with a skin from a PNG in the plugin's folder (<code>plugin_data/&lt;Plugin&gt;/</code>)</td></tr>
+  <tr><td><code>Entity::person_model(png, geometry, name)</code></td><td>the same with a model of its own (Blockbench geometry)</td></tr>
+  <tr><td><code>Entity::person_saved("top1.skin")</code></td><td>a skin kept with <code>player.save_skin("top1.skin")</code>: works with the player away</td></tr>
   <tr><td><code>Entity::item(&amp;item)</code></td><td>an item on the ground nobody can take</td></tr>
   <tr><td><code>Entity::block("minecraft:beacon")</code></td><td>a block with no collision</td></tr>
 </table>
@@ -36,6 +39,8 @@ self.shop = Some(shop);</code></pre>
   <tr><td><code>entity.set_item(Some(&amp;item))</code></td><td>the item on show, or in the hand</td></tr>
   <tr><td><code>entity.move_to(pos, yaw, pitch)</code></td><td>moves it</td></tr>
   <tr><td><code>entity.set_viewers(Some(&amp;players))</code></td><td>who sees it (<code>None</code>: everyone)</td></tr>
+  <tr><td><code>entity.swing()</code>, <code>entity.hurt()</code></td><td>swings the arm, flashes red</td></tr>
+  <tr><td><code>entity.animate("animation.…")</code></td><td>plays an animation of the game or of a pack</td></tr>
   <tr><td><code>entity.position()</code></td><td>world and place, also of a projectile; <code>None</code> when it is gone</td></tr>
   <tr><td><code>entity.remove()</code></td><td>takes it away</td></tr>
 </table>

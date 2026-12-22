@@ -186,10 +186,7 @@ impl Server {
         }
         match id {
             effect::INSTANT_HEALTH => {
-                let Some(p) = self.players.get_mut(&sid) else { return };
-                p.health = (p.health + amount).min(p.ext.max_health);
-                let pk = p.vitals_packet();
-                p.out.push(pk);
+                self.heal(sid, amount, "potion");
             }
             effect::INSTANT_DAMAGE => {
                 if self.players.get(&sid).is_some_and(|p| p.gamemode == 1 || p.gamemode == 6) {
@@ -242,11 +239,10 @@ impl Server {
         }
         let fatal = p.effects.contains_key(&effect::FATAL_POISON);
         let name = p.name.clone();
-        if heal > 0.0 && p.health < 20.0 {
-            p.health = (p.health + heal).min(p.ext.max_health);
-            let pk = p.vitals_packet();
-            p.out.push(pk);
+        if heal > 0.0 && p.health < p.ext.max_health {
+            self.heal(sid, heal, "regeneration");
         }
+        let Some(p) = self.players.get_mut(&sid) else { return };
         if exhaust > 0.0 && (p.gamemode == 0 || p.gamemode == 2) {
             p.exhaustion = (p.exhaustion + exhaust).min(40.0);
         }

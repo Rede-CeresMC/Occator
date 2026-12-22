@@ -22,7 +22,7 @@ Cada arena tem `name`, `mode` (`solo`, `dupla`, `squad`), `world`, `teams`, `gen
 
 ## Comandos
 
-`/bw jogar [modo] [mapa]`, `/bw sair`, `/bw stats`. Operadores: `/bw iniciar` (sozinho vira treino), `/bw tempo <segundo>`, `/bw loja [melhorias]`.
+`/bw jogar [modo] [mapa]`, `/bw sair`, `/bw stats`. Operadores: `/bwadmin iniciar` (sozinho vira treino), `/bwadmin tempo <segundo>`, `/bwadmin loja [melhorias]`.
 
 ## Testar
 

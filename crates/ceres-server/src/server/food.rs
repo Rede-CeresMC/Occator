@@ -321,25 +321,19 @@ impl Server {
             }
         }
         p.food_timer += 1;
-        let mut starve = false;
+        let (mut starve, mut regen) = (false, false);
         if !rules.natural_regen {
             // only plugins, potions and food effects heal
         } else if p.health < p.ext.max_health && rules.hunger && p.saturation > 0.0 && p.hunger >= 20.0 {
             // the quick healing costs food: without hunger only the slow one is left
             if p.food_timer >= 10 {
                 p.food_timer = 0;
-                p.health = (p.health + 1.0).min(p.ext.max_health);
-                if survival {
-                    p.exhaustion += exhaustion::REGEN;
-                }
+                regen = true;
             }
         } else if p.health < p.ext.max_health && (p.hunger >= 18.0 || difficulty == 0) {
             if p.food_timer >= 80 {
                 p.food_timer = 0;
-                p.health = (p.health + 1.0).min(p.ext.max_health);
-                if survival {
-                    p.exhaustion += exhaustion::REGEN;
-                }
+                regen = true;
             }
         } else if p.hunger <= 0.0 && survival {
             if p.food_timer >= 80 {
@@ -354,6 +348,11 @@ impl Server {
         if changed {
             let pk = p.vitals_packet();
             p.out.push(pk);
+        }
+        if regen && self.heal(sid, 1.0, "food") && survival {
+            if let Some(p) = self.players.get_mut(&sid) {
+                p.exhaustion += exhaustion::REGEN;
+            }
         }
         if starve {
             self.damage_player(sid, 1.0, &format!("§c{name} morreu de fome"), true, None, combat::Source::of("starvation"));
@@ -399,6 +398,9 @@ impl Server {
                 if solid(self, [x, y - 1, z]) && !solid(self, [x, y, z]) && !solid(self, [x, y + 1, z]) && !wet(self, [x, y, z]) && !wet(self, [x, y + 1, z]) {
                     let from = feet;
                     let to = [x as f32 + 0.5, y as f32, z as f32 + 0.5];
+                    if !self.teleport_allowed(sid, world, to, "chorus") {
+                        return;
+                    }
                     self.broadcast(&protocol::level_sound_event("teleport", from, -1), |_, q| q.world == world);
                     self.teleport(sid, to);
                     self.broadcast(&protocol::level_sound_event("teleport", to, -1), |_, q| q.world == world);

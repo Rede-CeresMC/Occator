@@ -127,7 +127,7 @@ fn look_vector(pitch: f32, yaw: f32) -> [f32; 3] {
 
 impl Server {
     /// Whether `sid` may launch a projectile now (cooldown and limits). Records the launch.
-    pub(crate) fn may_launch(&mut self, sid: SessionId) -> bool {
+    pub(crate) fn may_launch(&mut self, sid: SessionId, projectile: &str) -> bool {
         let ticks = self.ticks;
         let mine = self.projectiles.iter().filter(|p| p.owner == sid).count();
         if mine >= MAX_PER_PLAYER || self.projectiles.len() >= MAX_TOTAL {
@@ -138,7 +138,7 @@ impl Server {
             return false;
         }
         p.last_throw = ticks;
-        true
+        self.launch_allowed(sid, projectile)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -179,7 +179,7 @@ impl Server {
         let Some(name) = self.gd.items_by_id.get(&held.id).map(|i| i.name.clone()) else { return false };
         let Some(kind) = throwable(&name) else { return false };
         let pearl_wait = kind == Kind::EnderPearl && self.on_cooldown(sid, &name);
-        if pearl_wait || !self.may_launch(sid) {
+        if pearl_wait || !self.may_launch(sid, kind.name()) {
             // tell the client its item is still there
             let slot = (self.players[&sid].inventory.held_slot as usize).min(8);
             if let Some(p) = self.players.get_mut(&sid) {
@@ -241,7 +241,7 @@ impl Server {
         if gm != 1 && arrow_slot.is_none() {
             return;
         }
-        if !self.may_launch(sid) {
+        if !self.may_launch(sid, "arrow") {
             return;
         }
         let Some(p) = self.players.get_mut(&sid) else { return };
@@ -456,7 +456,11 @@ impl Server {
             Kind::EnderPearl => {
                 // the thrower lands where the pearl did, and the landing hurts
                 if self.players.get(&pr.owner).is_some_and(|p| p.world == pr.world && !p.dead) {
-                    self.teleport(pr.owner, [at[0], at[1].floor() + 0.1, at[2]]);
+                    let to = [at[0], at[1].floor() + 0.1, at[2]];
+                    if !self.teleport_allowed(pr.owner, pr.world, to, "pearl") {
+                        return;
+                    }
+                    self.teleport(pr.owner, to);
                     let name = owner_name.clone();
                     self.damage_player(pr.owner, 5.0, &format!("§c{name} caiu"), true, None, combat::Source::of("fall"));
                 }
@@ -555,7 +559,10 @@ impl Server {
             Kind::XpBottle => self.burst_xp_bottle(pr.world, at),
             Kind::EnderPearl => {
                 if self.players.get(&pr.owner).is_some_and(|p| p.world == pr.world && !p.dead) {
-                    self.teleport(pr.owner, [at[0], at[1].floor() + 0.1, at[2]]);
+                    let to = [at[0], at[1].floor() + 0.1, at[2]];
+                    if self.teleport_allowed(pr.owner, pr.world, to, "pearl") {
+                        self.teleport(pr.owner, to);
+                    }
                 }
             }
         }

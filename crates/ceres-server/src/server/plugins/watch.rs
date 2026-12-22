@@ -129,4 +129,49 @@ impl Server {
         let ev = json!({"event": "held_item", "player": p.name, "slot": slot, "previous": p.inventory.held_slot, "item": item});
         self.plugins_allow(ev)
     }
+
+    /// Someone is about to be moved to `feet`: "pearl", "chorus", "command" or "plugin".
+    pub(crate) fn teleport_allowed(&mut self, sid: SessionId, world: usize, feet: [f32; 3], cause: &str) -> bool {
+        let Some(p) = self.players.get(&sid) else { return false };
+        let folder = |w: usize| self.worlds.worlds[w].folder.as_str();
+        let ev = json!({
+            "event": "teleport", "player": p.name, "cause": cause,
+            "from_world": folder(p.world), "from": p.feet(), "to_world": folder(world), "to": feet,
+        });
+        self.plugins_allow(ev)
+    }
+
+    /// A player is about to run a command, of the server or of a plugin.
+    pub(crate) fn command_allowed(&mut self, sid: SessionId, line: &str) -> bool {
+        let Some(name) = self.players.get(&sid).map(|p| p.name.clone()) else { return false };
+        self.plugins_allow(json!({"event": "any_command", "player": name, "line": line}))
+    }
+
+    /// A player is about to shoot or throw something. When refused, the client gets its items back.
+    pub(crate) fn launch_allowed(&mut self, sid: SessionId, projectile: &str) -> bool {
+        let Some(p) = self.players.get(&sid) else { return false };
+        let ev = json!({"event": "launch", "player": p.name, "projectile": projectile, "item": self.item_view(p.inventory.held_item())});
+        let allowed = self.plugins_allow(ev);
+        if let Some(p) = self.players.get_mut(&sid).filter(|_| !allowed) {
+            p.out.push(protocol::inventory_content(protocol::window::INVENTORY as u32, &p.inventory.main));
+        }
+        allowed
+    }
+
+    /// Gives health back, unless a plugin refuses. `cause`: "food", "regeneration" or "potion".
+    pub(crate) fn heal(&mut self, sid: SessionId, mut amount: f32, cause: &str) -> bool {
+        if self.any_listener("heal") {
+            let Some(p) = self.players.get(&sid) else { return false };
+            let ev = json!({"event": "heal", "player": p.name, "amount": amount, "cause": cause, "health": p.health});
+            let Some(set) = self.plugins_ask(ev) else { return false };
+            if let Some(v) = set.get("amount").and_then(Value::as_f64).filter(|v| v.is_finite()) {
+                amount = v.max(0.0) as f32;
+            }
+        }
+        let Some(p) = self.players.get_mut(&sid).filter(|p| !p.dead) else { return false };
+        p.health = (p.health + amount).min(p.ext.max_health);
+        let pk = p.vitals_packet();
+        p.out.push(pk);
+        true
+    }
 }

@@ -117,6 +117,9 @@ player.give(&amp;Item::new("minecraft:cooked_beef").count(16));</code></pre>
   <tr><td><code>count_item("emerald"), take_item("emerald", 5)</code></td><td>um preço: <code>take_item</code> tira tudo ou nada e diz se tirou</td></tr>
 </table>
 
+<h3 id="set_cooldown"><code>set_cooldown</code></h3>
+<p><code>player.set_cooldown("ender_pearl", 200)</code>: o item não pode ser usado por esse tanto de ticks. A barra mostra a espera nos itens que têm recarga no jogo (pérola, carga de vento, chifre de cabra, escudo); nos outros, avise você mesmo.</p>
+
 <h2 id="hud">Placar e bossbar</h2>
 
 <h3 id="set_scoreboard"><code>set_scoreboard</code> / <code>clear_scoreboard</code></h3>

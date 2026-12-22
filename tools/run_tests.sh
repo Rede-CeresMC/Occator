@@ -132,6 +132,7 @@ TESTS=(
     "smoke_client.py"
     "events_test.py"
     "links_test.py"
+    "world_events_test.py"
     "inventory_test.py"
     "commands_test.py"
     "enderchest_test.py"

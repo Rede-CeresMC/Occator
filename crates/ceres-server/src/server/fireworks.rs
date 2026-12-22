@@ -63,7 +63,7 @@ impl Server {
             return false;
         }
         let (world, gm) = (p.world, p.gamemode);
-        if !self.may_launch(sid) {
+        if !self.may_launch(sid, "firework_rocket") {
             return true; // cooldown and limits shared with projectiles
         }
         let jitter = || (rand::random::<f32>() - 0.5) * 0.004;
@@ -83,7 +83,7 @@ impl Server {
             return true; // vanilla: a rocket in the air only does something while gliding
         }
         let (world, gm, pos, rot) = (p.world, p.gamemode, p.pos, p.rot);
-        if !self.may_launch(sid) {
+        if !self.may_launch(sid, "firework_rocket") {
             return true;
         }
         let Some(p) = self.players.get(&sid) else { return true };

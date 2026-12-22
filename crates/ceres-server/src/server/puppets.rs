@@ -116,7 +116,7 @@ impl Puppet {
 }
 
 impl Server {
-    fn to_viewers(&mut self, i: usize, pks: Vec<Vec<u8>>) {
+    pub(crate) fn to_viewers(&mut self, i: usize, pks: Vec<Vec<u8>>) {
         let pup = &self.puppets[i];
         for p in self.players.values_mut().filter(|p| p.state == State::Spawned && pup.seen_by(p)) {
             p.out.extend(pks.iter().cloned());

@@ -73,7 +73,7 @@ check(info(red[1])["nametag"].startswith("§9"), f"changed team ({info(red[1])['
 command(blue[1], "/bw jogar dupla", 0.5)
 red, blue = [red[0], blue[1]], [blue[0], red[1]]
 check(info(red[1])["nametag"].startswith("§c"), "who comes back fills the hole")
-command(a, "/bw iniciar", 4.6)
+command(a, "/bwadmin iniciar", 4.6)
 check(all(info(x)["gamemode"] == 0 for x in bots), "started")
 for x in red: tp(x, -4.5, 64, 0.5)
 before = [api("inv.count", player=x.name, id="iron_ingot")["count"] for x in red]
@@ -89,7 +89,7 @@ at = {id(x): m for x, m in zip(bots, n)}
 check(said(red[1], at[id(red[1])], "so o time") and not said(blue[0], at[id(blue[0])], "so o time"), "chat of the team")
 red[0].send_text("!para todos"); pump(0.3)
 check(said(blue[0], at[id(blue[0])], "para todos"), "and of everyone with !")
-command(a, "/bw tempo 1151", 2.2)
+command(a, "/bwadmin tempo 1151", 2.2)
 victim = next(x for x in blue if x is not a)
 api("player.kill", player=victim.name); pump(0.4)
 p = info(victim)

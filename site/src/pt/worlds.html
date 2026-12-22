@@ -18,6 +18,8 @@
   <tr><td><code>.block(x, y, z)</code></td><td>nome de um bloco</td></tr>
   <tr><td><code>.set_block(x, y, z, block)</code></td><td>muda um bloco</td></tr>
   <tr><td><code>.fill(from, to, block, only)</code></td><td>preenche uma área; com <code>only</code>, só os blocos desse nome</td></tr>
+  <tr><td><code>.container(x, y, z)</code>, <code>.set_container(x, y, z, &amp;items)</code>, <code>.set_container_slot(...)</code></td><td>o que um baú, barril, fornalha… guarda. Quem está com ele aberto vê a mudança. Um baú duplo são dois blocos de 27</td></tr>
+  <tr><td><code>.sign(x, y, z)</code>, <code>.set_sign(x, y, z, text, locked)</code></td><td>o texto de uma placa; <code>locked</code>: jogadores não podem editar</td></tr>
   <tr><td><code>.explode(pos, &amp;Explosion)</code></td><td>uma explosão; todo campo tem um padrão</td></tr>
   <tr><td><code>.drop_item(pos, &amp;item, motion)</code></td><td>um item no chão</td></tr>
   <tr><td><code>.play_sound(...), .particle(...), .lightning(pos)</code></td><td>para todos por perto</td></tr>

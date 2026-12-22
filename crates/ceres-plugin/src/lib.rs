@@ -42,7 +42,7 @@ mod world;
 pub use command::{Command, Param};
 pub use entity::{Entity, EntityBuilder};
 pub use event::{
-    AttackEvent, DamageEvent, DeathEvent, ExplodeEvent, InventoryMove, LoginEvent, Place, ProjectileHitEvent, RespawnEvent, SignEvent,
+    AttackEvent, DamageEvent, DeathEvent, ExplodeEvent, HealEvent, InventoryMove, LoginEvent, Place, ProjectileHitEvent, RespawnEvent, SignEvent, TeleportEvent,
 };
 pub use general::{call_plugin, chance, emit, now, random, random_f64, shuffle};
 pub use item::{Item, ItemLock};
@@ -467,6 +467,35 @@ pub trait Plugin {
     }
     /// A player finished writing a sign: the text can be changed, or the whole change cancelled.
     fn on_sign(&mut self, event: &mut SignEvent) {}
+    /// A player is about to be teleported by a pearl, a chorus fruit, a command or another plugin.
+    /// Return false to refuse.
+    fn on_teleport(&mut self, event: &TeleportEvent) -> bool {
+        true
+    }
+    /// A player is now in another world.
+    fn on_world_change(&mut self, player: &Player, from: &str, to: &str) {}
+    /// A player is about to run any command, of the server or of a plugin (`line` without the `/`).
+    /// Return false to refuse; say why yourself.
+    fn on_any_command(&mut self, player: &Player, line: &str) -> bool {
+        true
+    }
+    /// The player's game mode is about to change. Return false to refuse.
+    fn on_gamemode(&mut self, player: &Player, from: GameMode, to: GameMode) -> bool {
+        true
+    }
+    /// A player is about to open a chest, furnace, crafting table... Return false to refuse.
+    fn on_container_open(&mut self, player: &Player, block: &Block) -> bool {
+        true
+    }
+    /// A player closed it.
+    fn on_container_close(&mut self, player: &Player, block: &Block) {}
+    /// A player is about to shoot or throw ("arrow", "snowball", "ender_pearl"...). Return false to
+    /// refuse: the item is not spent.
+    fn on_launch(&mut self, player: &Player, projectile: &str) -> bool {
+        true
+    }
+    /// A player is about to get health back; only after `listen(&["heal"])`.
+    fn on_heal(&mut self, event: &mut HealEvent) {}
     /// A player answered (or closed) a form this plugin sent.
     fn on_form(&mut self, player: &Player, form: &str, response: FormResponse) {}
     /// A task from [`schedule`] / [`schedule_repeating`] is due.
@@ -687,6 +716,25 @@ pub fn dispatch(plugin: &mut dyn Plugin, event: &[u8]) {
             let mut ev = ProjectileHitEvent::read(&e);
             plugin.on_projectile_hit(&mut ev);
             ev.finish();
+        }
+        "world_change" => plugin.on_world_change(&player(), e["from"].as_str().unwrap_or_default(), e["to"].as_str().unwrap_or_default()),
+        "container_close" => plugin.on_container_close(&player(), &block_of(&e)),
+        "heal" => {
+            let mut ev = HealEvent::read(&e);
+            plugin.on_heal(&mut ev);
+            ev.finish();
+        }
+        "teleport" | "any_command" | "gamemode" | "container_open" | "launch" => {
+            let allowed = match e["event"].as_str().unwrap_or_default() {
+                "teleport" => plugin.on_teleport(&TeleportEvent::read(&e)),
+                "any_command" => plugin.on_any_command(&player(), e["line"].as_str().unwrap_or_default()),
+                "gamemode" => plugin.on_gamemode(&player(), GameMode::read(&e["from"]), GameMode::read(&e["to"])),
+                "container_open" => plugin.on_container_open(&player(), &block_of(&e)),
+                _ => plugin.on_launch(&player(), e["projectile"].as_str().unwrap_or_default()),
+            };
+            if !allowed {
+                call(json!({"op": "cancel"}));
+            }
         }
         "task" => plugin.on_task(e["task"].as_u64().unwrap_or(0) as u32),
         "chat" | "block_break" | "block_place" | "block_interact" | "item_use" | "item_drop" => {

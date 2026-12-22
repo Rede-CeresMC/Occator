@@ -41,7 +41,7 @@ macro_rules! cancellable {
         }
     )*};
 }
-cancellable!(DamageEvent, AttackEvent, DeathEvent, ExplodeEvent, ProjectileHitEvent, SignEvent);
+cancellable!(DamageEvent, AttackEvent, DeathEvent, ExplodeEvent, ProjectileHitEvent, SignEvent, HealEvent);
 
 /// Someone is logging in: not in the game yet, so nothing can be sent to them.
 #[derive(Debug, Clone)]
@@ -75,6 +75,57 @@ impl LoginEvent {
     pub(crate) fn finish(self) {
         if let Some(r) = self.refused {
             answer(false, vec![("reason", json!(r))]);
+        }
+    }
+}
+
+/// A player is about to get health back.
+#[derive(Debug, Clone)]
+pub struct HealEvent {
+    pub player: Player,
+    /// half hearts (changeable)
+    pub amount: f32,
+    /// "food", "regeneration" or "potion"
+    pub cause: String,
+    before: f32,
+    cancelled: bool,
+}
+
+impl HealEvent {
+    pub(crate) fn read(e: &Value) -> Self {
+        let amount = number(&e["amount"]);
+        HealEvent { player: Player::new(text(&e["player"])), amount, cause: text(&e["cause"]), before: amount, cancelled: false }
+    }
+
+    pub(crate) fn finish(self) {
+        let changes = if self.amount != self.before { vec![("amount", json!(self.amount))] } else { vec![] };
+        answer(self.cancelled, changes);
+    }
+}
+
+/// A player is about to be moved.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TeleportEvent {
+    pub player: Player,
+    pub from_world: String,
+    /// feet
+    pub from: [f64; 3],
+    pub to_world: String,
+    pub to: [f64; 3],
+    /// "pearl", "chorus", "command" or "plugin" (another one)
+    pub cause: String,
+}
+
+impl TeleportEvent {
+    pub(crate) fn read(e: &Value) -> Self {
+        let place = |v: &Value| std::array::from_fn(|i| v[i].as_f64().unwrap_or(0.0));
+        TeleportEvent {
+            player: Player::new(text(&e["player"])),
+            from_world: text(&e["from_world"]),
+            from: place(&e["from"]),
+            to_world: text(&e["to_world"]),
+            to: place(&e["to"]),
+            cause: text(&e["cause"]),
         }
     }
 }

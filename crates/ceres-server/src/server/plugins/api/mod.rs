@@ -23,7 +23,7 @@ impl Server {
             return json!({"error": "unknown plugin"});
         };
         let answer = match op.split_once('.').map(|(subject, _)| subject) {
-            Some("player") => self.player_api(op, a),
+            Some("player") => self.player_api(&plugin, op, a),
             Some("inv") => self.inventory_api(op, a),
             Some("world") => self.world_api(op, a),
             Some("block") => self.block_api(op, a),

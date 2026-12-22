@@ -13,7 +13,7 @@ impl Server {
         self.player_by_name(name).ok_or_else(|| format!("player {name:?} is not online"))
     }
 
-    pub(super) fn player_api(&mut self, op: &str, a: &Value) -> Result<Value, String> {
+    pub(super) fn player_api(&mut self, plugin: &str, op: &str, a: &Value) -> Result<Value, String> {
         let sid = self.target_player(a)?;
         let text = |k: &str| a[k].as_str().unwrap_or_default();
         let at = |p: &Player| match (num(&a["x"]), num(&a["y"]), num(&a["z"])) {
@@ -30,6 +30,9 @@ impl Server {
                 let home = self.worlds.default;
                 let spawn = self.worlds.worlds[home].safe_spawn(&self.gd);
                 let feet = [spawn[0] as f32 + 0.5, spawn[1] as f32, spawn[2] as f32 + 0.5];
+                if !self.teleport_allowed(sid, home, feet, "plugin") {
+                    return Err("another plugin refused".into());
+                }
                 if self.players[&sid].world == home {
                     self.teleport(sid, feet);
                 } else {
@@ -47,6 +50,9 @@ impl Server {
                 };
                 if self.players[&sid].dead {
                     return Err("the player is dead".into());
+                }
+                if !self.teleport_allowed(sid, world, [x, y, z], "plugin") {
+                    return Err("another plugin refused".into());
                 }
                 if let Some(p) = self.players.get_mut(&sid) {
                     let yaw = num(&a["yaw"]).unwrap_or(p.rot[1]);
@@ -134,6 +140,21 @@ impl Server {
             "player.toast" => self.players.get_mut(&sid).unwrap().out.push(protocol::toast_request(text("title"), text("text"))),
             "player.kick" => self.kick(sid, text("reason")),
             "player.command" => self.run_command(commands::Sender::Player(sid), text("line")),
+            // the item cannot be used for a while; the client shows it when the item has a cooldown of its own
+            "player.cooldown" => {
+                let item = self.item_or_empty(&json!({"id": text("item")}))?;
+                let name = self.gd.items_by_id.get(&item.id).map(|i| i.name.clone()).ok_or("unknown item")?;
+                let ticks = a["ticks"].as_u64().unwrap_or(0).min(20 * 60 * 60) as u32;
+                let category = name.trim_start_matches("minecraft:").to_string();
+                self.start_cooldown(sid, &format!("plugin:{name}"), &category, ticks);
+            }
+            // {"file": "skins/ana.skin"}: kept in the plugin's folder, for entity.spawn
+            "player.save_skin" => {
+                use base64::Engine;
+                let skin = self.players[&sid].info.as_ref().map(|i| i.skin.clone()).ok_or("no skin")?;
+                let text = base64::engine::general_purpose::STANDARD.encode(skin.as_slice());
+                return storage::file_api(plugin, "file.write", &json!({"file": a["file"], "text": text}));
+            }
             "player.close_window" => {
                 self.close_menu(sid, true, true);
                 self.close_container(sid, true);

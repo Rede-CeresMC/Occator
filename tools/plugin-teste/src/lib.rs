@@ -11,9 +11,19 @@ struct Teste {
     mode: String,
 }
 
+impl Teste {
+    /// /modo vigia: says it; /modo nega: refuses it
+    fn watch(&self, player: &Player, what: &str) -> bool {
+        if self.mode == "vigia" {
+            player.send_message(what);
+        }
+        self.mode != "nega"
+    }
+}
+
 impl Plugin for Teste {
     fn on_enable(&mut self) {
-        listen(&["pickup", "move", "toggle", "held_item", "swing", "inventory"]);
+        listen(&["pickup", "move", "toggle", "held_item", "swing", "inventory", "heal"]);
         register_command("formteste", "Teste de formulário");
         register_command("formcampos", "Teste de formulário com campos");
         register_command("placar", "Teste de scoreboard e bossbar");
@@ -67,6 +77,47 @@ impl Plugin for Teste {
             }
             _ => {}
         }
+    }
+
+    fn on_teleport(&mut self, e: &TeleportEvent) -> bool {
+        self.watch(&e.player, &format!("teleport {} {} {:.0}", e.cause, e.to_world, e.to[0]))
+    }
+
+    fn on_world_change(&mut self, player: &Player, from: &str, to: &str) {
+        self.watch(player, &format!("mundo {from} {to}"));
+    }
+
+    fn on_any_command(&mut self, player: &Player, line: &str) -> bool {
+        // the way out of the mode stays open
+        line.starts_with("modo") || line.starts_with("api") || self.watch(player, &format!("comando {line}"))
+    }
+
+    fn on_gamemode(&mut self, player: &Player, from: GameMode, to: GameMode) -> bool {
+        self.watch(player, &format!("modo {from:?} {to:?}"))
+    }
+
+    fn on_container_open(&mut self, player: &Player, block: &Block) -> bool {
+        self.watch(player, &format!("abre {} {} {} {}", block.name, block.x, block.y, block.z))
+    }
+
+    fn on_container_close(&mut self, player: &Player, block: &Block) {
+        self.watch(player, &format!("fecha {}", block.name));
+    }
+
+    fn on_launch(&mut self, player: &Player, projectile: &str) -> bool {
+        self.watch(player, &format!("atira {projectile}"))
+    }
+
+    fn on_heal(&mut self, event: &mut HealEvent) {
+        if self.mode == "cura" {
+            event.amount = 3.0;
+        } else if !self.watch(&event.player, &format!("cura {} {}", event.cause, event.amount)) {
+            event.cancel();
+        }
+    }
+
+    fn on_block_interact(&mut self, player: &Player, block: &Block) -> bool {
+        self.mode != "vigia" || self.watch(player, &format!("clica {}", block.name))
     }
 
     fn on_console_command(&mut self, command: &str, args: &[String]) {

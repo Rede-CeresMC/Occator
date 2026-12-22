@@ -231,7 +231,25 @@ const OURS: [&str; 8] = [
 impl Plugin for BedWars {
     fn on_enable(&mut self) {
         self.load();
-        register_command("bw", "BedWars: /bw jogar [solo|dupla|squad] [mapa], /bw sair, /bw stats");
+        let maps = Param::message("mapa").optional();
+        let commands = [
+            Command::new("bw", "BedWars: jogar, sair e ver seus números")
+                .alias("bedwars")
+                .form(&[])
+                .form(&[Param::word("jogar"), Param::choice("modo", &["solo", "dupla", "squad"]).optional(), maps])
+                .form(&[Param::word("sair")])
+                .form(&[Param::word("stats")]),
+            Command::new("bwadmin", "BedWars: testar e conduzir partidas")
+                .permission("bedwars.admin")
+                .form(&[Param::word("iniciar")])
+                .form(&[Param::word("tempo"), Param::int("segundo")])
+                .form(&[Param::word("loja"), Param::word("melhorias").optional()]),
+        ];
+        for c in commands {
+            if let Err(e) = c.register() {
+                log(&e);
+            }
+        }
         schedule_repeating(1, STEP as u32);
         for p in online_players() {
             self.lobby(&p);
@@ -261,39 +279,29 @@ impl Plugin for BedWars {
 
     fn on_command(&mut self, player: &Player, _command: &str, args: &[String]) {
         let arg = |i: usize| args.get(i).map(String::as_str).unwrap_or_default();
-        let op = player.info().is_some_and(|p| p.op);
         match arg(0) {
-            "jogar" | "join" | "play" => match Mode::parse(arg(1)) {
-                Some(mode) => {
-                    let map = args.get(2..).unwrap_or_default().join(" ");
-                    self.play(player, mode, (!map.is_empty()).then_some(map.as_str()));
-                }
+            "jogar" => match Mode::parse(arg(1)) {
+                Some(mode) => self.play(player, mode, args.get(2).map(String::as_str)),
                 None => self.choose(player, Mode::Solo, true),
             },
-            "sair" | "leave" | "lobby" => self.go(player),
+            "sair" => self.go(player),
             "stats" => self.show_stats(player),
-            "iniciar" | "start" if op => {
+            "iniciar" => {
                 if !self.game_of(player).is_some_and(Game::force) {
                     player.send_message("§cEntre em uma partida que ainda não começou.");
                 }
             }
-            "tempo" if op => {
+            "tempo" => {
                 if let (Some(g), Ok(second)) = (self.game_of(player), arg(1).parse()) {
                     g.skip_to(second);
                 }
             }
-            "loja" if op => {
+            "loja" => {
                 if let Some(g) = self.game_of(player) {
                     g.open_shop_for(player, arg(1) == "melhorias");
                 }
             }
-            "" => self.choose(player, Mode::Solo, true),
-            _ => {
-                player.send_message("§e/bw jogar §7[solo|dupla|squad] [mapa]\n§e/bw sair\n§e/bw stats");
-                if op {
-                    player.send_message("§e/bw iniciar §7começa já (sozinho: treino)\n§e/bw tempo §7<segundo> §7adianta a partida\n§e/bw loja §7[melhorias]");
-                }
-            }
+            _ => self.choose(player, Mode::Solo, true),
         }
     }
 

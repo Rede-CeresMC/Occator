@@ -22,7 +22,7 @@ pub(crate) fn side(pos: [i32; 3], face: u8) -> Option<[i32; 3]> {
 const REACH: f32 = 12.0;
 const EYE_HEIGHT: f32 = 1.62;
 
-fn default_sign_nbt(pos: [i32; 3]) -> Tag {
+pub(crate) fn default_sign_nbt(pos: [i32; 3]) -> Tag {
     let text_side = || {
         Tag::Compound(vec![
             ("Text".into(), Tag::String(String::new())),
@@ -228,7 +228,7 @@ impl Server {
             return;
         }
         let (world, gm, sneaking, pitch, yaw) = (p.world, p.gamemode, p.actor_state.sneaking, p.rot[0], p.rot[1]);
-        if gm == 2 || gm == 6 || !Self::in_reach(p, clicked) {
+        if gm == 6 || !Self::in_reach(p, clicked) {
             self.resync(sid, clicked);
             if let Some(t) = side(clicked, face) {
                 self.resync(sid, t);
@@ -250,7 +250,8 @@ impl Server {
 
         // 1. Containers (chest, barrel, shulker box) and interactive blocks (doors, trapdoors,
         //    fence gates, levers) when not sneaking
-        if !sneaking && self.use_music_block(sid, clicked) {
+        let adventure = gm == 2;
+        if !sneaking && !adventure && self.use_music_block(sid, clicked) {
             if let Some(t) = side(clicked, face) {
                 self.resync(sid, t);
             }
@@ -266,25 +267,25 @@ impl Server {
             }
             return;
         }
-        if self.place_vehicle(sid, clicked, face) {
+        if !adventure && self.place_vehicle(sid, clicked, face) {
             if let Some(t) = side(clicked, face) {
                 self.resync(sid, t);
             }
             return;
         }
-        if !sneaking && self.use_fence_leash(sid, clicked) {
+        if !sneaking && !adventure && self.use_fence_leash(sid, clicked) {
             if let Some(t) = side(clicked, face) {
                 self.resync(sid, t);
             }
             return;
         }
-        if !sneaking && self.use_on_decoration(sid, clicked) {
+        if !sneaking && !adventure && self.use_on_decoration(sid, clicked) {
             if let Some(t) = side(clicked, face) {
                 self.resync(sid, t);
             }
             return;
         }
-        if !sneaking && self.use_holder(sid, clicked) {
+        if !sneaking && !adventure && self.use_holder(sid, clicked) {
             if let Some(t) = side(clicked, face) {
                 self.resync(sid, t);
             }
@@ -345,6 +346,15 @@ impl Server {
                 }
                 return;
             }
+        }
+
+        // adventure: nothing is placed or changed with an item
+        if adventure {
+            self.resync(sid, clicked);
+            if let Some(t) = side(clicked, face) {
+                self.resync(sid, t);
+            }
+            return;
         }
 
         // cauldrons take and give buckets and bottles

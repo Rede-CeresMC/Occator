@@ -134,6 +134,35 @@ impl World {
         self.ask("block.set", json!({"x": x, "y": y, "z": z, "block": block})).map(|_| ())
     }
 
+    /// What a chest, barrel, shulker box, furnace... holds; None when the block holds nothing. A
+    /// double chest is two blocks, 27 slots each.
+    pub fn container(&self, x: i32, y: i32, z: i32) -> Option<Vec<Option<Item>>> {
+        let v = self.ask("block.items", json!({"x": x, "y": y, "z": z})).ok()?;
+        Some(v["items"].as_array()?.iter().map(Item::read).collect())
+    }
+
+    /// Puts these items in a container, from the first slot; the slots after them are emptied.
+    pub fn set_container(&self, x: i32, y: i32, z: i32, items: &[Option<Item>]) -> Result<(), String> {
+        let items: Vec<Value> = items.iter().map(|i| i.as_ref().map_or(Value::Null, Item::json)).collect();
+        self.ask("block.set_items", json!({"x": x, "y": y, "z": z, "items": items})).map(|_| ())
+    }
+
+    /// Changes one slot of a container.
+    pub fn set_container_slot(&self, x: i32, y: i32, z: i32, slot: u32, item: Option<&Item>) -> Result<(), String> {
+        let slots = json!({slot.to_string(): item.map(|i| i.json())});
+        self.ask("block.set_items", json!({"x": x, "y": y, "z": z, "slots": slots})).map(|_| ())
+    }
+
+    /// The text on the front of a sign (lines split by \n).
+    pub fn sign(&self, x: i32, y: i32, z: i32) -> Option<String> {
+        self.ask("block.sign", json!({"x": x, "y": y, "z": z})).ok()?["text"].as_str().map(String::from)
+    }
+
+    /// Writes the front of a sign; `locked`: players cannot edit it.
+    pub fn set_sign(&self, x: i32, y: i32, z: i32, text: &str, locked: bool) -> Result<(), String> {
+        self.ask("block.sign", json!({"x": x, "y": y, "z": z, "text": text, "waxed": locked})).map(|_| ())
+    }
+
     /// Fills a box, both corners included; with `only`, just the blocks of that name.
     /// Returns how many changed.
     pub fn fill(&self, from: [i32; 3], to: [i32; 3], block: &str, only: Option<&str>) -> Result<u32, String> {

@@ -18,6 +18,8 @@ Meta: fazer um servidor inteiro (BedWars, FFA, duels, rankup...) só com plugins
 - [x] Explosão com lista de blocos
 - [x] Comandos com parâmetros conferidos, apelidos, permissão, pelo console e no lugar dos do servidor
 - [x] Conversa entre plugins (`call_plugin`, `emit`, `depend:`), relógio, sorteio e ping
+- [x] Teleporte, troca de mundo, qualquer comando, modo de jogo, abrir/fechar baú, atirar e curar (recusáveis); clique em bloco também no modo aventura
+- [x] Conteúdo de baús, texto de placas, recarga de item, NPC com skin de PNG, de modelo próprio ou guardada de um jogador
 - [x] Web e MySQL sem travar o servidor (`plugin-http`, `plugin-mysql`), desligados por padrão
 
 ## C. Mods (`mods/`): blocos, itens e mobs novos por JSON

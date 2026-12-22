@@ -185,6 +185,9 @@ impl Server {
                 return true;
             }
         }
+        if !self.plugins_allow(self.block_event_json("container_open", sid, world, pos, block)) {
+            return true;
+        }
         self.close_container(sid, false);
         // crafting table and stonecutter: no storage of their own
         let workbench = tile_id.is_empty();
@@ -462,6 +465,9 @@ impl Server {
         if self.container_viewers(c.world, c.pos) == 0 {
             self.play_container_sound(c.world, c.pos, false);
         }
+        let at = self.worlds.worlds[c.world].get_block(c.pos, &self.gd);
+        let ev = self.block_event_json("container_close", sid, c.world, c.pos, at);
+        self.plugin_event_all(ev);
         let block = self.worlds.worlds[c.world].get_block(c.pos, &self.gd);
         if let Some((_, _, true)) = container_kind(self.gd.block_name(block)) {
             let viewers = self.container_viewers(c.world, c.pos);

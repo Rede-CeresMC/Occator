@@ -45,6 +45,36 @@ impl Entity {
         EntityBuilder(json!({"look": "person", "skin_of": skin_of.name}))
     }
 
+    /// A person with a skin kept by [`Player::save_skin`]: works with the player away.
+    pub fn person_saved(file: &str) -> EntityBuilder {
+        EntityBuilder(json!({"look": "person", "skin": {"saved": file}}))
+    }
+
+    /// A person with a skin from a PNG in the plugin's folder (`plugin_data/<Plugin>/`).
+    pub fn person_png(file: &str, slim: bool) -> EntityBuilder {
+        EntityBuilder(json!({"look": "person", "skin": {"png": file, "slim": slim}}))
+    }
+
+    /// The same with a model of its own: a geometry file and the name of the geometry in it.
+    pub fn person_model(png: &str, geometry: &str, name: &str) -> EntityBuilder {
+        EntityBuilder(json!({"look": "person", "skin": {"png": png, "geometry": geometry, "geometry_name": name}}))
+    }
+
+    /// Plays an animation of the game or of a pack: "animation.player.sleeping".
+    pub fn animate(self, animation: &str) {
+        self.ask("entity.animate", json!({"animation": animation}));
+    }
+
+    /// Swings the arm.
+    pub fn swing(self) {
+        self.ask("entity.gesture", json!({"gesture": "swing"}));
+    }
+
+    /// Flashes red, as if hit.
+    pub fn hurt(self) {
+        self.ask("entity.gesture", json!({"gesture": "hurt"}));
+    }
+
     fn ask(self, op: &str, mut fields: Value) -> Value {
         fields["op"] = json!(op);
         fields["entity"] = json!(self.id);

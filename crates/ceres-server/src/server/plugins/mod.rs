@@ -361,6 +361,13 @@ impl Server {
         }
         let item = self.gd.items_by_id.get(&held.id).map(|i| i.name.clone()).unwrap_or_default();
         let name = p.name.clone();
+        if self.on_cooldown(sid, &format!("plugin:{item}")) {
+            if let Some(p) = self.players.get_mut(&sid) {
+                // the client may think it used it
+                p.out.push(protocol::inventory_content(protocol::window::INVENTORY as u32, &p.inventory.main));
+            }
+            return false;
+        }
         self.plugins_allow(json!({"event": "item_use", "player": name, "item": item}))
     }
 

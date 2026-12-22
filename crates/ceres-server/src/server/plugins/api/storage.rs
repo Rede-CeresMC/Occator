@@ -6,7 +6,7 @@ const ROOT: &str = "plugin_data";
 const MAX_FILE: usize = 4 * 1024 * 1024;
 
 /// `players/steve.json`: plain names separated by `/`, nothing that leaves the folder.
-fn path_of(plugin: &str, file: &str, allow_root: bool) -> Result<PathBuf, String> {
+pub(super) fn path_of(plugin: &str, file: &str, allow_root: bool) -> Result<PathBuf, String> {
     let base = Path::new(ROOT).join(plugin.replace(['/', '\\', '.', ':'], "_"));
     if file.is_empty() && allow_root {
         return Ok(base);

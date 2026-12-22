@@ -22,6 +22,17 @@ pub enum Slot {
     Offhand,
 }
 
+impl GameMode {
+    pub(crate) fn read(v: &Value) -> GameMode {
+        match v.as_i64() {
+            Some(1) => GameMode::Creative,
+            Some(2) => GameMode::Adventure,
+            Some(6) => GameMode::Spectator,
+            _ => GameMode::Survival,
+        }
+    }
+}
+
 impl Slot {
     fn place(self) -> (&'static str, u32) {
         match self {
@@ -230,6 +241,17 @@ impl Player {
     /// Runs a command as this player.
     pub fn run_command(&self, line: &str) {
         self.ask("player.command", json!({"line": line}));
+    }
+
+    /// The item cannot be used for this long. The hotbar shows it on items that have a cooldown in
+    /// the game (ender pearl, wind charge, goat horn, shield...).
+    pub fn set_cooldown(&self, item: &str, ticks: u32) {
+        self.ask("player.cooldown", json!({"item": item, "ticks": ticks}));
+    }
+
+    /// Keeps the player's skin in a file of the plugin, for [`crate::Entity::person_saved`].
+    pub fn save_skin(&self, file: &str) {
+        self.ask("player.save_skin", json!({"file": file}));
     }
 
     // ---- inventory

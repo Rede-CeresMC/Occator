@@ -166,6 +166,26 @@
     }
 }</code></pre>
 
+<h2 id="places">Lugares, portas e mãos</h2>
+<p>Devolva <code>false</code> para recusar (menos os marcados como “aviso”).</p>
+<table>
+  <tr><th>Evento</th><th>Quando</th></tr>
+  <tr><td><code>on_teleport(event)</code></td><td>uma pérola, uma fruta do coro, um comando ou outro plugin vai mover alguém: <code>from</code>, <code>to</code>, os dois mundos e a causa (<code>cause</code>)</td></tr>
+  <tr><td><code>on_world_change(player, from, to)</code></td><td>aviso: o jogador está em outro mundo</td></tr>
+  <tr><td><code>on_any_command(player, line)</code></td><td>qualquer comando vai rodar, do servidor ou de um plugin: nada de comandos em combate, por exemplo</td></tr>
+  <tr><td><code>on_gamemode(player, from, to)</code></td><td>o modo de jogo vai mudar</td></tr>
+  <tr><td><code>on_container_open(player, block)</code></td><td>um baú, fornalha, bancada… vai abrir</td></tr>
+  <tr><td><code>on_container_close(player, block)</code></td><td>aviso: foi fechado</td></tr>
+  <tr><td><code>on_launch(player, projectile)</code></td><td>vai atirar ou jogar (<code>arrow</code>, <code>snowball</code>, <code>ender_pearl</code>, <code>trident</code>, <code>firework_rocket</code>…). Recusado: o item não é gasto</td></tr>
+</table>
+<pre><code class="language-rust">fn on_any_command(&amp;mut self, player: &amp;Player, line: &amp;str) -&gt; bool {
+    if self.in_combat(player) &amp;&amp; !line.starts_with("msg") {
+        player.send_message("§cVocê está em combate!");
+        return false;
+    }
+    true
+}</code></pre>
+
 <h2 id="listen">Eventos frequentes</h2>
 <p>Podem acontecer muitas vezes por segundo, então só chegam a quem pediu, normalmente em <code>on_enable</code>: <code>listen(&amp;["move", "toggle"])</code>. Todos menos <code>on_swing</code> devolvem <code>false</code> para recusar.</p>
 <table>
@@ -176,6 +196,7 @@
   <tr><td><code>swing</code></td><td><code>on_swing</code></td><td>balançou o braço, mesmo no ar</td></tr>
   <tr><td><code>pickup</code></td><td><code>on_pickup</code></td><td>vai pegar um item do chão</td></tr>
   <tr><td><code>inventory</code></td><td><code>on_inventory_move</code></td><td>move um item no inventário ou em um recipiente aberto: <code>item</code>, <code>count</code>, <code>from</code>, <code>to</code>, <code>replaced</code>, <code>container</code></td></tr>
+  <tr><td><code>heal</code></td><td><code>on_heal</code></td><td>vai recuperar vida: <code>amount</code> pode mudar, <code>cause</code> é <code>food</code>, <code>regeneration</code> ou <code>potion</code>, e <code>event.cancel()</code> recusa</td></tr>
 </table>
 <pre><code class="language-rust">// pulo duplo: pode voar, mas a tentativa vira um pulo
 fn on_toggle(&amp;mut self, player: &amp;Player, action: &amp;str, on: bool) -&gt; bool {

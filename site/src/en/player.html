@@ -117,6 +117,9 @@ player.give(&amp;Item::new("minecraft:cooked_beef").count(16));</code></pre>
   <tr><td><code>count_item("emerald"), take_item("emerald", 5)</code></td><td>a price: <code>take_item</code> takes all or nothing and says whether it did</td></tr>
 </table>
 
+<h3 id="set_cooldown"><code>set_cooldown</code></h3>
+<p><code>player.set_cooldown("ender_pearl", 200)</code>: the item cannot be used for that many ticks. The hotbar shows it on the items that have a cooldown in the game (ender pearl, wind charge, goat horn, shield); for the others, say it yourself.</p>
+
 <h2 id="hud">Scoreboard and bossbar</h2>
 
 <h3 id="set_scoreboard"><code>set_scoreboard</code> / <code>clear_scoreboard</code></h3>

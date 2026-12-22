@@ -89,6 +89,55 @@ impl Server {
                 }
                 Ok(json!({"changed": self.set_blocks(world, list)}))
             }
+            // what a chest, barrel, furnace... holds (one half of a double chest at a time)
+            "block.items" => {
+                let pos = block_pos(a)?;
+                let (_, _, items) = self.stored_items(world, pos).ok_or("that block holds no items")?;
+                let list: Vec<Value> = items.iter().map(|i| self.item_view(i)).collect();
+                Ok(json!({"items": list}))
+            }
+            // {"items": [item or null, ...]} from the first slot, or {"slots": {"3": item}} to change some
+            "block.set_items" => {
+                let pos = block_pos(a)?;
+                let (ui, tile, mut items) = self.stored_items(world, pos).ok_or("that block holds no items")?;
+                if let Some(list) = a["items"].as_array() {
+                    for (i, slot) in items.iter_mut().enumerate() {
+                        *slot = self.item_or_empty(list.get(i).unwrap_or(&Value::Null))?;
+                    }
+                }
+                for (k, v) in a["slots"].as_object().into_iter().flatten() {
+                    let slot = k.parse::<usize>().ok().and_then(|i| items.get_mut(i)).ok_or_else(|| format!("no slot {k}"))?;
+                    *slot = self.item_or_empty(v)?;
+                }
+                self.store_items(world, pos, ui, tile, items);
+                Ok(json!({"ok": true}))
+            }
+            // {"text": "a\nb", "back": false}; without text, reads it
+            "block.sign" => {
+                let pos = block_pos(a)?;
+                let id = self.worlds.worlds[world].get_block(pos, &self.gd);
+                if !self.gd.is_sign(id) {
+                    return Err("that block is not a sign".into());
+                }
+                let mut sign = self.worlds.worlds[world].get_block_entity(pos, &self.gd).unwrap_or_else(|| blocks::default_sign_nbt(pos));
+                let side = if a["back"] == true { "BackText" } else { "FrontText" };
+                let Some(text) = a["text"].as_str() else {
+                    let text = sign.get(side).and_then(|t| t.get("Text")).and_then(|t| t.as_str()).unwrap_or("");
+                    return Ok(json!({"text": text}));
+                };
+                let mut written = sign.get(side).cloned().unwrap_or_else(Tag::empty_compound);
+                written.set("Text", Tag::String(text.chars().take(512).collect()));
+                if let Some(b) = a["glow"].as_bool() {
+                    written.set("IgnoreLighting", Tag::Byte(b as i8));
+                }
+                sign.set(side, written);
+                if let Some(b) = a["waxed"].as_bool() {
+                    sign.set("IsWaxed", Tag::Byte(b as i8));
+                }
+                self.worlds.worlds[world].set_block_entity(pos, sign.clone(), &self.gd);
+                self.broadcast(&protocol::block_actor_data(pos, &sign), |_, q| q.world == world);
+                Ok(json!({"ok": true}))
+            }
             _ => Err(format!("unknown request {op}")),
         }
     }

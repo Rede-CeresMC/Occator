@@ -64,6 +64,7 @@ mod players;
 mod potions;
 mod projectiles;
 mod puppets;
+mod png;
 mod skin;
 mod spawners;
 mod support;

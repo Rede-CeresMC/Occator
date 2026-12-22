@@ -204,7 +204,7 @@ impl Server {
     }
 
     fn fire_crossbow(&mut self, sid: SessionId, mut crossbow: ItemDesc) {
-        if !self.may_launch(sid) {
+        if !self.may_launch(sid, "arrow") {
             return;
         }
         let Some(p) = self.players.get(&sid) else { return };
@@ -278,7 +278,7 @@ impl Server {
             }
             return;
         }
-        if !self.may_launch(sid) {
+        if !self.may_launch(sid, "trident") {
             return;
         }
         let mut thrown = trident.clone();

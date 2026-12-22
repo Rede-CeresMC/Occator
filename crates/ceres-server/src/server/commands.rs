@@ -366,6 +366,13 @@ impl Server {
     }
 
     pub(crate) fn set_gamemode(&mut self, sid: SessionId, mode: i32) {
+        let Some(p) = self.players.get(&sid) else { return };
+        if p.gamemode != mode && p.state == State::Spawned {
+            let ev = serde_json::json!({"event": "gamemode", "player": p.name, "from": p.gamemode, "to": mode});
+            if !self.plugins_allow(ev) {
+                return;
+            }
+        }
         let Some(p) = self.players.get_mut(&sid) else { return };
         p.gamemode = mode;
         if mode != 1 && mode != 6 {
@@ -453,6 +460,11 @@ impl Server {
         p.out.push(protocol::set_world_spawn(spawn));
         self.show_players_in_world(sid);
         self.teleport(sid, feet);
+        let ev = serde_json::json!({
+            "event": "world_change", "player": self.players[&sid].name,
+            "from": self.worlds.worlds[old].folder, "to": self.worlds.worlds[world].folder,
+        });
+        self.plugin_event_all(ev);
     }
 
     pub(crate) fn run_command(&mut self, sender: Sender, line: &str) {
@@ -463,6 +475,9 @@ impl Server {
         if let Sender::Player(sid) = sender {
             if let Some(p) = self.players.get(&sid) {
                 println!("[Command] {}: /{line}", p.name);
+            }
+            if !self.command_allowed(sid, line) {
+                return;
             }
         }
         if let Some(command) = self.plugin_command(&name) {
@@ -763,6 +778,11 @@ impl Server {
                 let targets = self.resolve_targets(sender, args.get(1).copied());
                 let folder = self.worlds.worlds[wi].folder.clone();
                 for target in targets {
+                    let spawn = self.worlds.worlds[wi].safe_spawn(&self.gd);
+                    let feet = [spawn[0] as f32 + 0.5, spawn[1] as f32, spawn[2] as f32 + 0.5];
+                    if !self.teleport_allowed(target, wi, feet, "command") {
+                        continue;
+                    }
                     self.switch_world(target, wi);
                     self.reply(Sender::Player(target), &format!("§aVocê foi para o mundo {folder}."));
                 }
@@ -1174,6 +1194,7 @@ impl Server {
         };
         for who in targets {
             let base = self.players.get(&who).map(|p| [p.pos[0], p.pos[1] - EYE_HEIGHT, p.pos[2]]).unwrap_or_default();
+            let mut world = self.players.get(&who).map_or(0, |p| p.world);
             let feet = if rest.len() == 3 {
                 match (coord(rest[0], base[0]), coord(rest[1], base[1]), coord(rest[2], base[2])) {
                     (Some(x), Some(y), Some(z)) => [x, y, z],
@@ -1185,12 +1206,17 @@ impl Server {
                     Some(p) => (p.world, [p.pos[0], p.pos[1] - EYE_HEIGHT, p.pos[2]]),
                     None => return,
                 };
-                if self.players.get(&who).is_some_and(|p| p.world != dest_world) {
-                    self.switch_world(who, dest_world);
-                }
+                world = dest_world;
                 dpos
             };
-            self.teleport(who, feet);
+            if !self.teleport_allowed(who, world, feet, "command") {
+                continue;
+            }
+            if self.players.get(&who).is_some_and(|p| p.world != world) {
+                self.switch_world_at(who, world, Some(feet));
+            } else {
+                self.teleport(who, feet);
+            }
             let name = self.players.get(&who).map(|p| p.name.clone()).unwrap_or_default();
             self.reply(sender, &format!("§aTeleportado {name} para {:.1} {:.1} {:.1}.", feet[0], feet[1], feet[2]));
         }

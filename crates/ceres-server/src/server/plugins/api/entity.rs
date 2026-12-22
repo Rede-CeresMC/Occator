@@ -12,6 +12,34 @@ fn names(v: &Value) -> Option<HashSet<String>> {
     v.as_array().map(|a| a.iter().filter_map(|n| n.as_str()).map(|n| n.to_ascii_lowercase()).collect())
 }
 
+/// A skin from the plugin's folder: `{"saved": file}` (player.save_skin), or `{"png": file, "slim",
+/// "geometry": file, "geometry_name"}`.
+fn skin_of_files(plugin: &str, a: &Value) -> Result<Vec<u8>, String> {
+    use base64::Engine;
+    let b64 = base64::engine::general_purpose::STANDARD;
+    let read = |key: &str| -> Result<Vec<u8>, String> {
+        let file = a[key].as_str().unwrap_or_default();
+        std::fs::read(storage::path_of(plugin, file, false)?).map_err(|e| format!("{file}: {e}"))
+    };
+    if a["saved"].is_string() {
+        return b64.decode(read("saved")?.trim_ascii()).map_err(|e| format!("not a saved skin: {e}"));
+    }
+    let (w, h, pixels) = crate::server::png::decode(&read("png")?)?;
+    let geometry = if a["geometry"].is_string() { read("geometry")? } else { Vec::new() };
+    let slim = a["slim"] == true;
+    let shape = a["geometry_name"].as_str().unwrap_or(if slim { "geometry.humanoid.customSlim" } else { "geometry.humanoid.custom" });
+    if geometry.is_empty() && !matches!((w, h), (64, 32) | (64, 64) | (128, 128)) {
+        return Err(format!("a skin is 64x32, 64x64 or 128x128, not {w}x{h}"));
+    }
+    Ok(crate::server::skin::encode(&json!({
+        "SkinId": format!("plugin.{}", rand::random::<u64>()),
+        "SkinResourcePatch": b64.encode(json!({"geometry": {"default": shape}}).to_string()),
+        "SkinImageWidth": w, "SkinImageHeight": h, "SkinData": b64.encode(pixels),
+        "SkinGeometryData": b64.encode(geometry), "SkinGeometryDataEngineVersion": b64.encode("0.0.0"),
+        "ArmSize": if slim { "slim" } else { "wide" }, "TrustedSkin": true,
+    })))
+}
+
 impl Server {
     pub(super) fn entity_api(&mut self, plugin: &str, op: &str, a: &Value) -> Result<Value, String> {
         let text = |k: &str| a[k].as_str().unwrap_or_default();
@@ -26,6 +54,15 @@ impl Server {
                     "text" => Look::Text,
                     "item" => Look::Item(self.item_or_empty(&a["item"])?),
                     "block" => Look::Block(self.gd.default_block(text("block")).ok_or("unknown block")?),
+                    "person" if a["skin"].is_object() => Look::Person(Box::new(protocol::PlayerInfo {
+                        uuid: crate::server::skin::random_uuid(),
+                        entity_id: 0,
+                        name: "npc".into(),
+                        xuid: String::new(),
+                        device_id: String::new(),
+                        build_platform: 0,
+                        skin: std::rc::Rc::new(skin_of_files(plugin, &a["skin"])?),
+                    })),
                     "person" => {
                         let of = self.player_by_name(text("skin_of")).ok_or("skin_of: not online")?;
                         let mut info = self.players[&of].info.clone().ok_or("skin_of: no skin")?;
@@ -108,6 +145,19 @@ impl Server {
                     Look::Item(it) => *it = item,
                     _ => p.hand = item,
                 });
+            }
+            "entity.animate" => {
+                let pk = protocol::animate_entity(text("animation"), "default", "ceres_plugin", 0.0, &[eid]);
+                self.to_viewers(i, vec![pk]);
+            }
+            // "swing" or "hurt"
+            "entity.gesture" => {
+                let pk = match text("gesture") {
+                    "swing" => protocol::animate(eid, 1),
+                    "hurt" => protocol::actor_event(eid, 2, 0),
+                    g => return Err(format!("unknown gesture {g:?} (swing, hurt)")),
+                };
+                self.to_viewers(i, vec![pk]);
             }
             "entity.move" => {
                 let pos = combat::json_vec3(&json!([a["x"], a["y"], a["z"]])).ok_or("bad position")?;

@@ -160,7 +160,7 @@ check("stained_glass" in (block([cage[0], cage[1] - 1, cage[2]]) or "") and pa["
 for c, t in ((a, ta), (b, tb)):
     c.move(t["cages"][0][0], t["cages"][0][1] + 1.62, t["cages"][0][2])
 n = len(b.received)
-command(a, "/bw iniciar", 4.6)
+command(a, "/bwadmin iniciar", 4.6)
 check(said(b, n, "PARTIDA INICIADA"), "the match starts after the countdown")
 pa = info(a)
 check(pa["gamemode"] == 0 and not pa["immobile"] and abs(pa["x"] - ta["spawn"][0]) < 1.5, f"in the base, in survival ({pa['x']}, {pa['y']}, {pa['z']})")
@@ -277,7 +277,7 @@ pb = info(b)
 check(pb["gamemode"] == 0 and abs(pb["x"] - tb["respawn"][0] if "respawn" in tb else pb["x"] - tb["spawn"][0]) < 1.5 and pb["health"] == 20, f"back after 5 seconds ({pb['x']}, {pb['y']}, {pb['z']})")
 
 print("the end")
-command(a, "/bw tempo 1151", 2.5)
+command(a, "/bwadmin tempo 1151", 2.5)
 check(said(a, n, "FIM DAS CAMAS") and block([int(v) for v in tb["bed"]]) == "minecraft:air", "late in the match every bed goes")
 b.move(tb["spawn"][0], tb["spawn"][1] + 1.62, tb["spawn"][2]); pump(3.5)
 n = len(b.received)
