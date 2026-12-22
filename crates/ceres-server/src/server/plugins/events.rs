@@ -122,7 +122,12 @@ impl Server {
 
     /// Asks every enabled plugin about something that is about to happen. None: one of them
     /// cancelled it. Otherwise the fields they changed (a later plugin sees the earlier changes).
-    pub(crate) fn plugins_ask(&mut self, mut event: Value) -> Option<Fields> {
+    pub(crate) fn plugins_ask(&mut self, event: Value) -> Option<Fields> {
+        self.plugins_ask_only(event, |_| true)
+    }
+
+    /// The same, only to the plugins `to` chooses.
+    pub(super) fn plugins_ask_only(&mut self, mut event: Value, to: impl Fn(&LoadedPlugin) -> bool) -> Option<Fields> {
         let kind = event["event"].as_str().unwrap_or_default().to_string();
         let mut set = Fields::new();
         if self.plugins.depth >= MAX_DEPTH {
@@ -130,7 +135,7 @@ impl Server {
         }
         let mut allowed = true;
         for idx in 0..self.plugins.list.len() {
-            if !self.wants(idx, &kind) {
+            if !self.wants(idx, &kind) || !to(&self.plugins.list[idx]) {
                 continue;
             }
             let Some(outcome) = self.deliver_now(idx, &event) else { continue };

@@ -49,9 +49,8 @@
 <p>The plugin was loaded: at server start, after <code>/reload</code>, or with <code>/plugin enable</code>. Register commands and start repeating tasks here. Right after <code>on_enable</code>, the plugin receives an <code>on_join</code> for <strong>every player already online</strong>, so per-player setup can live in <code>on_join</code> alone.</p>
 
 <h3 id="on_disable"><code>on_disable</code></h3>
-<p>The plugin is being switched off: <code>/reload</code>, <code>/plugin disable</code>, or the server stopping (<code>/stop</code>, Ctrl+C). Requests made here still run (a goodbye message, a final log line). Afterwards the server:</p>
+<p>The plugin is being switched off (its menus are already closed, with <code>on_menu_items</code> and <code>on_menu_close</code>): <code>/reload</code>, <code>/plugin disable</code>, or the server stopping (<code>/stop</code>, Ctrl+C, <code>kill</code>, <code>systemctl stop</code>). Requests made here still run (a goodbye message, a final log line). Afterwards the server:</p>
 <ul>
-  <li>closes every menu the plugin opened (no <code>on_menu_close</code> is sent),</li>
   <li>removes its commands and cancels all its tasks,</li>
   <li>discards forms still waiting for an answer.</li>
 </ul>
@@ -89,6 +88,9 @@
 
 <h3 id="on_menu_click"><code>on_menu_click(player, menu, slot)</code></h3>
 <p>The player clicked slot <code>slot</code> (0–26) of a menu opened by this plugin. <code>menu</code> is the id given to <code>Menu::new</code>. The click is always refused on the client — nothing is taken or placed — and the window stays open. See <a href="items-menus.html#menus">menus</a>.</p>
+
+<h3 id="on_menu_items"><code>on_menu_items(player, menu, items, closed)</code></h3>
+<p>What the player keeps in the <a href="items-menus.html#free">free slots</a> of a menu changed, or the menu is closing (<code>closed</code>). <code>items</code> has all 27 slots; those that are not free are <code>None</code>. It also comes when the player leaves and when the server stops. On closing, those items are the plugin's: keep them or give them back.</p>
 
 <h3 id="on_menu_close"><code>on_menu_close(player, menu)</code></h3>
 <p>A menu of this plugin closed: the player closed it, the plugin called <code>close_menu</code>, another menu replaced it, or the player died, changed world or left.</p>
@@ -150,6 +152,8 @@
 <table>
   <tr><th>Event</th><th>When</th><th>What can be changed</th></tr>
   <tr><td><code>on_login</code></td><td>someone is logging in, before anything is loaded: <code>name</code>, <code>xuid</code>, <code>address</code>, <code>verified</code>, <code>op</code></td><td><code>event.refuse("reason")</code> keeps them out</td></tr>
+  <tr><td><code>on_skin_change</code></td><td>a player changed skin in the game</td><td>cancel (they keep the old one)</td></tr>
+  <tr><td><code>on_break_event</code></td><td>a player breaks a block: <code>player</code>, <code>block</code>, what will drop and the experience. When not written, <code>on_block_break</code> is used</td><td><code>drops</code>, <code>xp</code>, cancel</td></tr>
   <tr><td><code>on_damage_event</code></td><td>damage of any kind, with <code>cause</code>, <code>attacker</code>, <code>projectile</code>, <code>final_amount</code> and <code>is_lethal()</code></td><td><code>amount</code>, <code>knockback</code>, <code>harmless</code> (pushes and flashes, takes no health: sumo, boxing), cancel</td></tr>
   <tr><td><code>on_attack_event</code></td><td>a player hits another; <code>distance</code></td><td>cancel</td></tr>
   <tr><td><code>on_death</code></td><td>about to die; <code>killer</code> also counts who pushed them into the void</td><td><code>message</code>, <code>keep_inventory</code>, <code>instant_respawn</code>, cancel (stays alive)</td></tr>

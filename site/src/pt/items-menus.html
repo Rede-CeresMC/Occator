@@ -51,7 +51,8 @@ let vidro = Item::new("black_stained_glass_pane").name(" "); // nome em branco: 
   <tr><th>Método</th><th>Significado</th></tr>
   <tr><td><code>Menu::new(id, título, MenuSize::Chest)</code></td><td><code>id</code> é como você reconhece o menu nos cliques. O título é cortado em 64 caracteres.</td></tr>
   <tr><td><code>.set(slot, item)</code></td><td>coloca um item num slot (0–26), substituindo o que havia. Slots fora do menu são ignorados.</td></tr>
-  <tr><td><code>.fill(item)</code></td><td>preenche todos os slots ainda vazios (uma borda de vidro, por exemplo). Chame por último.</td></tr>
+  <tr><td><code>.fill(item)</code></td><td>preenche todos os slots ainda vazios que não são livres. Chame por último.</td></tr>
+  <tr><td><code>.free(slots)</code></td><td>deixa esses slots para o jogador pôr e tirar itens (veja <a href="#free">abaixo</a>)</td></tr>
 </table>
 <p>Os slots contam da esquerda para a direita, de cima para baixo:</p>
 <pre><code> 0  1  2  3  4  5  6  7  8
@@ -73,7 +74,7 @@ let vidro = Item::new("black_stained_glass_pane").name(" "); // nome em branco: 
 <h2 id="how">Como os menus funcionam</h2>
 <ul>
   <li><strong>Não existe baú no mundo.</strong> O menu é o inventário de uma entidade invisível (sem modelo, colisão ou nome) que só aquele jogador recebe. Ela acompanha o jogador a cada tick, então o menu nunca fecha por distância — nem voando de élitro.</li>
-  <li><strong>Os itens não saem.</strong> Todo clique num slot do menu é recusado e vira <a href="events.html#on_menu_click"><code>on_menu_click</code></a>. O menu e o inventário do jogador são reenviados, então nada é duplicado nem perdido. Cliques no inventário do próprio jogador, embaixo do menu, não chegam aos plugins.</li>
+  <li><strong>Os itens não saem</strong> (fora dos espaços livres). Todo clique num slot do menu é recusado e vira <a href="events.html#on_menu_click"><code>on_menu_click</code></a>. O menu e o inventário do jogador são reenviados, então nada é duplicado nem perdido. Cliques no inventário do próprio jogador, embaixo do menu, não chegam aos plugins.</li>
   <li><strong>O menu acompanha o teleporte.</strong> A entidade pula junto com o jogador e a janela continua aberta.</li>
   <li><strong>O menu fecha sozinho</strong> quando o jogador morre, troca de mundo ou sai, e quando o plugin dele é desligado.</li>
   <li><strong>Um menu por jogador.</strong> Abrir outro substitui o atual.</li>
@@ -148,3 +149,24 @@ impl Plugin for Loja {
 }
 
 ceres_plugin::plugin!(Loja);</code></pre>
+
+<h2 id="free">Menu em que o jogador guarda itens</h2>
+<p>Com <code>.free(0..27)</code> os espaços funcionam como os de um baú: arrastar, dividir, trocar e shift. Serve para cofre, venda e troca. O servidor confere cada movimento, e itens presos com <code>.lock(...)</code> não entram.</p>
+<pre><code class="language-rust">fn abrir_cofre(player: &amp;Player) {
+    let mut menu = Menu::new("cofre", "Cofre", MenuSize::Chest);
+    menu.free(0..27);
+    let salvo = Storage::read_json(&amp;format!("cofres/{}.json", player.name));
+    for (slot, v) in salvo.as_array().into_iter().flatten().enumerate() {
+        if let Some(item) = Item::from_value(v) {
+            menu.set(slot as u32, item);
+        }
+    }
+    player.open_menu(&amp;menu);
+}
+
+fn on_menu_items(&amp;mut self, player: &amp;Player, menu: &amp;str, items: &amp;[Option&lt;Item&gt;], _closed: bool) {
+    if menu == "cofre" {
+        let lista: Value = items.iter().map(|i| i.as_ref().map_or(Value::Null, Item::to_value)).collect();
+        let _ = Storage::write_json(&amp;format!("cofres/{}.json", player.name), &amp;lista);
+    }
+}</code></pre>

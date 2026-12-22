@@ -56,7 +56,8 @@ impl Server {
                     StackAction::Drop { count, src } => (end(src), None, *count, true),
                     _ => continue,
                 };
-                let window = p.inventory.container.as_ref().map(|c| (c.world, c.pos));
+                let window = p.inventory.container.as_ref().filter(|c| !c.menu).map(|c| (c.world, c.pos));
+                let menu = p.inventory.container.as_ref().filter(|c| c.menu).and(p.menu.as_ref()).map(|m| m.id.clone());
                 let block = window.map(|(w, pos)| {
                     let id = self.worlds.worlds[w].get_block(pos, &self.gd);
                     self.gd.block_name(id).to_string()
@@ -66,7 +67,7 @@ impl Server {
                 let ev = json!({
                     "event": "inventory", "player": name, "count": count, "drop": drop,
                     "from": from.0.name(), "from_slot": from.1, "item": from.2,
-                    "to": tp.name(), "to_slot": ts, "to_item": ti, "container": block, "container_pos": window.map(|w| w.1),
+                    "to": tp.name(), "to_slot": ts, "to_item": ti, "container": block, "container_pos": window.map(|w| w.1), "menu": menu,
                 });
                 if !self.plugins_allow(ev) {
                     return false;
@@ -109,6 +110,17 @@ impl Server {
             self.teleport(sid, from);
         }
         allowed && still
+    }
+
+    /// A packet some plugin asked to see. False: the server ignores it.
+    pub(crate) fn packet_allowed(&mut self, sid: SessionId, id: u32, body: &[u8]) -> bool {
+        let wanted = |p: &LoadedPlugin| p.enabled && p.packets.contains(&id);
+        if !self.plugins.list.iter().any(wanted) {
+            return true;
+        }
+        let Some(name) = self.players.get(&sid).map(|p| p.name.clone()) else { return true };
+        let hex: String = body.iter().map(|b| format!("{b:02x}")).collect();
+        self.plugins_ask_only(json!({"event": "packet", "player": name, "id": id, "data": hex}), |p| p.packets.contains(&id)).is_some()
     }
 
     /// sneak, sprint, swim, glide, crawl, jump, fly

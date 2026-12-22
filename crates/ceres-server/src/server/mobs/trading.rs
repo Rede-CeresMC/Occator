@@ -357,7 +357,7 @@ impl Server {
         p.out.push(pk);
         p.inventory.trade_offers = checks;
         p.inventory.trading = Some(m.entity_id);
-        p.inventory.container = Some(inventory::OpenContainer { ui: TRADE_UI, window, world, pos, pair: None, items: Vec::new(), changed: false });
+        p.inventory.container = Some(inventory::OpenContainer { ui: TRADE_UI, window, world, pos, pair: None, items: Vec::new(), changed: false, menu: false });
         true
     }
 

@@ -7,7 +7,7 @@
 cp server.properties.example server.properties
 mkdir worlds            # put world folders with level.dat + db/ here
 ./target/release/occator</code></pre>
-<p><code>iniciar.sh</code> (Linux/macOS) and <code>iniciar.cmd</code> (Windows) do the same: build if the code changed, then start. Stop with <code>stop</code> in the console or Ctrl+C: both save worlds, <code>level.dat</code> and players first.</p>
+<p><code>iniciar.sh</code> (Linux/macOS) and <code>iniciar.cmd</code> (Windows) do the same: build if the code changed, then start. Stop with <code>stop</code> in the console, Ctrl+C or <code>kill</code> (what systemd and Docker use): all of them save worlds, <code>level.dat</code> and players first.</p>
 <p>The server looks for everything in the folder it runs from.</p>
 
 <h2 id="folders">Files and folders</h2>

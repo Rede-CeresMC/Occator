@@ -218,9 +218,7 @@ impl Server {
         }
         let world = p.world;
         if let Some(m) = &p.menu {
-            if let Some(idx) = self.plugins.index_of(&m.plugin) {
-                self.plugin_event(idx, serde_json::json!({"event": "menu_close", "player": p.name, "menu": m.id}));
-            }
+            self.menu_closed_event(&p.name, m);
         }
         self.plugin_event_all(serde_json::json!({"event": "quit", "player": p.name}));
         self.broadcast(&protocol::player_list_remove(&info.uuid), |_, _| true);
@@ -420,6 +418,18 @@ impl Server {
             return Ok(());
         }
         p.last_skin_change = Some(Instant::now());
+        let name = p.name.clone();
+        if !self.plugins_allow(serde_json::json!({"event": "skin", "player": name})) {
+            // the player's own game goes back to the old one too
+            if let Some(p) = self.players.get_mut(&sid) {
+                if let Some(info) = &p.info {
+                    let pk = protocol::player_skin(&info.uuid, &info.skin, "", "");
+                    p.out.push(pk);
+                }
+            }
+            return Ok(());
+        }
+        let Some(p) = self.players.get_mut(&sid) else { return Ok(()) };
         let Some(info) = p.info.as_mut() else { return Ok(()) };
         info.skin = std::rc::Rc::new(skin_bytes.clone());
         let uuid = info.uuid;

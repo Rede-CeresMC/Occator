@@ -171,6 +171,19 @@ impl World {
         Ok(v["changed"].as_u64().unwrap_or(0) as u32)
     }
 
+    /// Fills a box drawing each block by weight: `&[("stone", 80.0), ("coal_ore", 20.0)]`.
+    pub fn fill_mix(&self, from: [i32; 3], to: [i32; 3], mix: &[(&str, f64)]) -> Result<u32, String> {
+        let p = |p: [i32; 3]| json!({"x": p[0], "y": p[1], "z": p[2]});
+        let v = self.ask("block.fill", json!({"from": p(from), "to": p(to), "mix": mix}))?;
+        Ok(v["changed"].as_u64().unwrap_or(0) as u32)
+    }
+
+    /// Many blocks at once, with no liquids or redstone set off. Returns how many changed.
+    pub fn set_blocks(&self, blocks: &[([i32; 3], &str)]) -> Result<u32, String> {
+        let list: Vec<Value> = blocks.iter().map(|([x, y, z], b)| json!([x, y, z, b])).collect();
+        Ok(self.ask("block.set_many", json!({"blocks": list}))?["changed"].as_u64().unwrap_or(0) as u32)
+    }
+
     pub fn explode(&self, pos: [f64; 3], e: &Explosion) {
         let v = json!({
             "power": e.power, "fire": e.fire, "breaks": e.breaks_blocks, "player": e.player.map(|p| &p.name),

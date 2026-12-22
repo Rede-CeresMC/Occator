@@ -108,6 +108,10 @@ match call_plugin("Coins", "take", json!({"player": player.name, "amount": 50}))
 <div class="sig">fn broadcast(text: &amp;str)</div>
 <p>Uma mensagem de sistema para todos os jogadores online, em todos os mundos.</p>
 
+<h2 id="set_motd"><code>set_motd</code></h2>
+<div class="sig">fn set_motd(text: &amp;str)</div>
+<p>O texto que aparece na lista de servidores, até o servidor reiniciar.</p>
+
 <h2 id="run_console_command"><code>run_console_command</code></h2>
 <div class="sig">fn run_console_command(line: &amp;str)</div>
 <p>Roda um comando como se tivesse sido digitado no console, com todas as permissões de operador. A <code>/</code> no começo é opcional. É assim que o plugin usa recursos que ainda não têm função própria:</p>

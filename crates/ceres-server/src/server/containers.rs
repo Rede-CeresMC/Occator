@@ -243,7 +243,7 @@ impl Server {
             p.out.push(protocol::open_block_container(window, window_type_of(ui, tile_id), pos));
             p.out.push(protocol::inventory_content(window as u32, &items));
         }
-        p.inventory.container = Some(OpenContainer { ui, window, world, pos, pair, items, changed: false });
+        p.inventory.container = Some(OpenContainer { ui, window, world, pos, pair, items, changed: false, menu: false });
         if self.container_viewers(world, pos) == 1 {
             self.play_container_sound(world, pos, true);
         }
@@ -332,6 +332,7 @@ impl Server {
         let Some(p) = self.players.get_mut(&sid) else { return };
         let Some(c) = p.inventory.container.as_mut() else { return };
         if !c.changed
+            || c.menu
             || c.ui == WORKBENCH_UI
             || c.ui == STONECUTTER_UI
             || c.ui == enchanting::ENCHANT_UI
@@ -437,6 +438,9 @@ impl Server {
         self.return_craft_grid(sid);
         let Some(p) = self.players.get_mut(&sid) else { return };
         let Some(c) = p.inventory.container.take() else { return };
+        if c.menu {
+            return;
+        }
         p.inventory.trading = None;
         p.inventory.trade_offers.clear();
         if c.ui == mobs::trading::TRADE_UI {

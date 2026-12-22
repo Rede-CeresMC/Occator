@@ -3,18 +3,24 @@
 //! the player every tick, so the menu never closes for distance (flying, elytra, teleports) and
 //! nothing appears in the world. It has 27 slots (the client keeps the chest minecart's size: no
 //! entity tried showed 54).
-//! Nobody can take the items: each click is refused and reported to the plugin.
+//! Nobody can take the items: each click is refused and reported to the plugin. Except in the slots
+//! the plugin left free, where the player puts and takes items as in a chest (`free`): what they
+//! hold is told to the plugin after each change and when the menu closes.
 
 use super::*;
+use crate::server::inventory::OpenContainer;
 use ceres_protocol::ItemDesc;
 use serde_json::json;
 
 const EYE_HEIGHT: f32 = 1.62;
 
+#[derive(Clone)]
 pub(crate) struct FakeMenu {
     pub plugin: String,
     pub id: String,
     pub items: Vec<ItemDesc>,
+    /// slots that are the player's to use
+    pub free: Vec<bool>,
     pub window: u8,
     /// the invisible entity holding the menu, and where the player last saw it
     pub entity: i64,
@@ -31,7 +37,7 @@ impl Server {
     }
 
     /// Opens a plugin menu for the player (closing what they had open).
-    pub(crate) fn open_menu(&mut self, sid: SessionId, plugin: &str, id: &str, title: &str, items: Vec<ItemDesc>) {
+    pub(crate) fn open_menu(&mut self, sid: SessionId, plugin: &str, id: &str, title: &str, items: Vec<ItemDesc>, free: Vec<bool>) {
         self.close_container(sid, true);
         if self.players.get(&sid).is_some_and(|p| p.menu.is_some()) {
             self.close_menu(sid, true, true);
@@ -57,6 +63,7 @@ impl Server {
             plugin: plugin.to_string(),
             id: id.to_string(),
             items,
+            free,
             window: p.window_counter,
             entity,
             entity_pos: feet,
@@ -94,9 +101,95 @@ impl Server {
         // the player's own inventory may have been touched by refused clicks
         self.sync_full_inventory(sid);
         if notify {
-            if let Some(idx) = self.plugins.index_of(&m.plugin) {
-                self.plugin_event(idx, json!({"event": "menu_close", "player": name, "menu": m.id}));
+            self.menu_closed_event(&name, &m);
+        }
+    }
+
+    pub(crate) fn menu_closed_event(&mut self, player: &str, m: &FakeMenu) {
+        let Some(idx) = self.plugins.index_of(&m.plugin) else { return };
+        self.menu_items_event(idx, player, m, true);
+        self.plugin_event(idx, json!({"event": "menu_close", "player": player, "menu": m.id}));
+    }
+
+    /// What is in the slots the player may use (null in the others).
+    fn menu_items_event(&mut self, idx: usize, player: &str, m: &FakeMenu, closed: bool) {
+        if m.free.contains(&true) {
+            let view = |(it, free): (&ItemDesc, &bool)| if *free { self.item_view(it) } else { serde_json::Value::Null };
+            let items: Vec<_> = m.items.iter().zip(&m.free).map(view).collect();
+            self.plugin_event(idx, json!({"event": "menu_items", "player": player, "menu": m.id, "items": items, "closed": closed}));
+        }
+    }
+
+    /// The slots of the menu named in a request.
+    fn menu_slots(req: &protocol::StackRequest) -> Vec<protocol::SlotRef> {
+        use protocol::container as c;
+        // the menu's slots are whatever is not the player's own inventory
+        let own = [c::ARMOR, c::COMBINED_HOTBAR_AND_INVENTORY, c::HOTBAR, c::INVENTORY, c::CRAFTING_INPUT, c::OFFHAND, c::CURSOR, c::CREATED_OUTPUT];
+        let mut slots = Vec::new();
+        for a in &req.actions {
+            match a {
+                protocol::StackAction::Move { src, dst, .. } => slots.extend([src.clone(), dst.clone()]),
+                protocol::StackAction::Swap { a, b } => slots.extend([a.clone(), b.clone()]),
+                protocol::StackAction::Drop { src, .. } | protocol::StackAction::Remove { src, .. } => slots.push(src.clone()),
+                _ => {}
             }
+        }
+        slots.retain(|s| !own.contains(&s.container));
+        slots
+    }
+
+    /// A request about the menu's free slots only: the menu becomes the open container of the
+    /// inventory until [`Server::return_menu`]. False when it is not that kind of request.
+    pub(crate) fn lend_menu(&mut self, sid: SessionId, req: &protocol::StackRequest) -> bool {
+        let Some(p) = self.players.get_mut(&sid) else { return false };
+        let Some(m) = p.menu.as_ref().filter(|m| m.open_at.is_none()) else { return false };
+        let slots = Self::menu_slots(req);
+        let Some(ui) = slots.first().map(|s| s.container) else { return false };
+        if p.dead || !slots.iter().all(|s| s.container == ui && m.free.get(s.slot as usize) == Some(&true)) {
+            return false;
+        }
+        p.inventory.container = Some(OpenContainer {
+            ui,
+            window: m.window,
+            world: p.world,
+            pos: [0; 3],
+            pair: None,
+            items: m.items.clone(),
+            changed: false,
+            menu: true,
+        });
+        true
+    }
+
+    /// Whether the lent menu is still the open one (a plugin asked about the move may have closed
+    /// it), with the items it has now.
+    pub(crate) fn refresh_lent_menu(&mut self, sid: SessionId) -> bool {
+        let Some(p) = self.players.get_mut(&sid) else { return false };
+        match (p.menu.as_ref(), p.inventory.container.as_mut()) {
+            (Some(m), Some(c)) if c.menu && c.window == m.window => {
+                c.items = m.items.clone();
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Ends [`Server::lend_menu`]: what changed goes to the menu, and the plugin hears of it.
+    pub(crate) fn return_menu(&mut self, sid: SessionId, done: bool) {
+        let Some(p) = self.players.get_mut(&sid) else { return };
+        let Some(c) = p.inventory.container.take_if(|c| c.menu) else { return };
+        let Some(m) = p.menu.as_mut().filter(|m| m.window == c.window) else { return };
+        if !done {
+            p.out.push(protocol::inventory_content(m.window as u32, &m.items));
+            return;
+        }
+        if !c.changed {
+            return;
+        }
+        m.items = c.items;
+        let (name, m) = (p.name.clone(), m.clone());
+        if let Some(idx) = self.plugins.index_of(&m.plugin) {
+            self.menu_items_event(idx, &name, &m, false);
         }
     }
 
@@ -133,23 +226,10 @@ impl Server {
     pub(crate) fn menu_stack_request(&mut self, sid: SessionId, req: &protocol::StackRequest) -> bool {
         let Some(p) = self.players.get(&sid) else { return false };
         let Some(m) = p.menu.as_ref() else { return false };
-        use protocol::container as c;
-        // the menu's slots are whatever is not the player's own inventory
-        let own = [c::ARMOR, c::COMBINED_HOTBAR_AND_INVENTORY, c::HOTBAR, c::INVENTORY, c::CRAFTING_INPUT, c::OFFHAND, c::CURSOR, c::CREATED_OUTPUT];
-        let in_menu = |s: &protocol::SlotRef| !own.contains(&s.container);
-        let mut clicked: Option<u8> = None;
-        for a in &req.actions {
-            let refs: Vec<&protocol::SlotRef> = match a {
-                protocol::StackAction::Move { src, dst, .. } => vec![src, dst],
-                protocol::StackAction::Swap { a, b } => vec![a, b],
-                protocol::StackAction::Drop { src, .. } | protocol::StackAction::Remove { src, .. } => vec![src],
-                _ => vec![],
-            };
-            if let Some(s) = refs.into_iter().find(|s| in_menu(s)) {
-                clicked.get_or_insert(s.slot);
-            }
-        }
-        let Some(slot) = clicked else { return false };
+        let slots = Self::menu_slots(req);
+        // of a move between a free slot and a button, the button was clicked
+        let button = slots.iter().find(|s| m.free.get(s.slot as usize) != Some(&true));
+        let Some(slot) = button.or(slots.first()).map(|s| s.slot) else { return false };
         crate::logfile::log(&format!("[Menus] {} clicked slot {slot} of {} ({:?})", p.name, m.id, req.actions));
         let (window, items, plugin, id, name) = (m.window, m.items.clone(), m.plugin.clone(), m.id.clone(), p.name.clone());
         let p = self.players.get_mut(&sid).unwrap();

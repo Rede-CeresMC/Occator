@@ -78,6 +78,8 @@ pub(crate) struct OpenContainer {
     pub(crate) items: Vec<ItemDesc>,
     /// changed since it was last written back to the block entity
     pub(crate) changed: bool,
+    /// no block: the free slots of a plugin's menu, only during one request (menus.rs)
+    pub(crate) menu: bool,
 }
 
 impl Default for Inventory {
@@ -1601,16 +1603,18 @@ impl Server {
     }
 
     pub(crate) fn handle_single_stack_request(&mut self, sid: SessionId, req: StackRequest) {
-        if self.menu_stack_request(sid, &req) {
+        let menu = self.lend_menu(sid, &req);
+        if !menu && self.menu_stack_request(sid, &req) {
             return;
         }
-        if !self.container_still_valid(sid) {
+        if !menu && !self.container_still_valid(sid) {
             self.close_container(sid, true);
         }
         // a plugin may refuse throwing these items (item_drop): the whole request is refused
         let drops = self.players.get(&sid).map(|p| p.inventory.drop_ids(&req)).unwrap_or_default();
         let refused = !drops.is_empty() && !drops.iter().all(|&id| self.item_drop_allowed(sid, id));
-        if refused || !self.inventory_allowed(sid, &req) {
+        if refused || !self.inventory_allowed(sid, &req) || (menu && !self.refresh_lent_menu(sid)) {
+            self.return_menu(sid, false);
             if let Some(p) = self.players.get_mut(&sid) {
                 p.out.push(protocol::item_stack_response(req.id, false, &[]));
             }
@@ -1630,6 +1634,10 @@ impl Server {
             None => (false, Vec::new(), Vec::new()),
         };
         p.out.push(protocol::item_stack_response(req.id, ok, &slots));
+        if menu {
+            self.return_menu(sid, ok);
+        }
+        let Some(p) = self.players.get(&sid) else { return };
         let paid = p.inventory.enchant_paid.is_some();
         let input_changed = p.inventory.enchant_input != enchant_before;
         let anvil_used = self.players.get(&sid).is_some_and(|p| p.inventory.anvil_paid.is_some());

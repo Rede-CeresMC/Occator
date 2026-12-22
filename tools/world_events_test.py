@@ -4,7 +4,7 @@ item cooldowns, people with skins from files. The plugin tools/plugin-teste tell
 chat with /modo vigia and refuses them with /modo nega."""
 import sys, os, struct, json, zlib
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from bedrock_client import Client, block_id, uvarint, svarint, string, place_block
+from bedrock_client import MAGIC, Client, block_id, uvarint, svarint, string, place_block
 
 ok = True
 def check(cond, what):
@@ -143,6 +143,19 @@ r2, seen, skin = person("Campeao", saved="top1.skin")
 check(seen and len(skin) > 1000, "and using it later")
 check("error" in person("X", png="../server.properties")[0] and "error" in person("X", png="nada.png")[0] and "error" in person("X", saved="npc.png")[0], "files that cannot be")
 for e in (eid, r2.get("entity")): api("entity.remove", entity=e)
+# raw packets: the plugin asked for Animate, answers with a Text it wrote itself, and refuses the packet
+api("listen_packets", ids=[0x2c])
+text = heard(lambda: c.send(uvarint(0x2c) + b"\x01" + uvarint(1) + struct.pack("<f", 0) + b"\x00"))
+check("texto cru" in text, f"a packet asked for reaches the plugin, and one it wrote reaches the player ({text!r})")
+api("listen_packets", ids=[])
+check("hexadecimal" in str(api("player.packet", player=ME, id=9, data="zz")), "data that is not hexadecimal")
+api("motd", text="Outro;Nome")
+import socket, time
+time.sleep(1.2); c.pump(0.2)
+s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.settimeout(2)
+s.sendto(b"\x01" + struct.pack(">Q", 1) + MAGIC + struct.pack(">Q", 1), c.addr)
+answer = s.recv(2000)
+check(b"MCPE;OutroNome;" in answer, "the name in the server list")
 api("clear_inventory", player=ME); api("player.set", player=ME, fields={"gamemode": 1, "health": 20})
 c.close(); c.pump(0.3)
 print("PASS" if ok else "FAILED")

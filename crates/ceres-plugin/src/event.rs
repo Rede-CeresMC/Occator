@@ -1,7 +1,7 @@
 //! Events a plugin can change. Fields marked "changeable" are sent back to the server when they
 //! differ from what came in.
 
-use crate::{Entity, Item, Player, Value, call, json};
+use crate::{Block, Entity, Item, Player, Value, call, json};
 
 fn text(v: &Value) -> String {
     v.as_str().unwrap_or_default().to_string()
@@ -41,7 +41,7 @@ macro_rules! cancellable {
         }
     )*};
 }
-cancellable!(DamageEvent, AttackEvent, DeathEvent, ExplodeEvent, ProjectileHitEvent, SignEvent, HealEvent);
+cancellable!(BreakEvent, DamageEvent, AttackEvent, DeathEvent, ExplodeEvent, ProjectileHitEvent, SignEvent, HealEvent);
 
 /// Someone is logging in: not in the game yet, so nothing can be sent to them.
 #[derive(Debug, Clone)]
@@ -212,6 +212,8 @@ pub struct InventoryMove {
     pub replaced: Option<Item>,
     /// the open block and where it is
     pub container: Option<(String, [i32; 3])>,
+    /// the open menu, when it is one with free slots
+    pub menu: Option<String>,
 }
 
 impl InventoryMove {
@@ -226,7 +228,42 @@ impl InventoryMove {
             to: (Place::read(&e["to"]), slot("to_slot")),
             replaced: Item::read(&e["to_item"]),
             container: e["container"].as_str().map(|b| (b.to_string(), std::array::from_fn(|i| at[i].as_i64().unwrap_or(0) as i32))),
+            menu: e["menu"].as_str().map(String::from),
         }
+    }
+}
+
+/// A player breaks a block.
+#[derive(Debug, Clone)]
+pub struct BreakEvent {
+    pub player: Player,
+    pub block: Block,
+    /// what will fall on the ground (changeable: other items, none, straight to the inventory...)
+    pub drops: Vec<Item>,
+    /// experience (changeable)
+    pub xp: u32,
+    before: (Value, u32),
+    cancelled: bool,
+}
+
+impl BreakEvent {
+    pub(crate) fn read(e: &Value, block: Block) -> Self {
+        let drops: Vec<Item> = e["drops"].as_array().into_iter().flatten().filter_map(Item::read).collect();
+        let xp = e["xp"].as_u64().unwrap_or(0) as u32;
+        let before = (drops.iter().map(Item::to_value).collect(), xp);
+        BreakEvent { player: Player::new(text(&e["player"])), block, drops, xp, before, cancelled: false }
+    }
+
+    pub(crate) fn finish(self) {
+        let drops: Value = self.drops.iter().map(Item::to_value).collect();
+        let mut changes = Vec::new();
+        if drops != self.before.0 {
+            changes.push(("drops", drops));
+        }
+        if self.xp != self.before.1 {
+            changes.push(("xp", json!(self.xp)));
+        }
+        answer(self.cancelled, changes);
     }
 }
 

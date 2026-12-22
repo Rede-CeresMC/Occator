@@ -216,6 +216,14 @@ impl Player {
         self.ask("player.particle", json!({"particle": particle, "x": pos[0], "y": pos[1], "z": pos[2]}));
     }
 
+    /// Blocks only this player sees (None = the real one again), in the world they are in. Nothing
+    /// changes in the world; the client forgets them when it loads the area again or when the real
+    /// block changes.
+    pub fn show_blocks(&self, blocks: &[([i32; 3], Option<&str>)]) {
+        let list: Vec<Value> = blocks.iter().map(|([x, y, z], b)| json!([x, y, z, b])).collect();
+        self.ask("player.show_blocks", json!({"blocks": list}));
+    }
+
     /// Title with its times, in ticks.
     pub fn send_title_timed(&self, title: &str, subtitle: &str, fade_in: u32, stay: u32, fade_out: u32) {
         let t = json!({"title": title, "subtitle": subtitle, "fade_in": fade_in, "stay": stay, "fade_out": fade_out});

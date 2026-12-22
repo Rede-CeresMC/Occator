@@ -64,6 +64,7 @@
   <tr><td><code>join</code> / <code>quit</code></td><td><code>player</code></td><td><code>on_join</code> / <code>on_quit</code></td></tr>
   <tr><td><code>command</code></td><td><code>player</code>, <code>command</code>, <code>args</code> (array of strings)</td><td><code>on_command</code></td></tr>
   <tr><td><code>menu_click</code></td><td><code>player</code>, <code>menu</code>, <code>slot</code></td><td><code>on_menu_click</code></td></tr>
+  <tr><td><code>menu_items</code></td><td><code>player</code>, <code>menu</code>, <code>items</code>, <code>closed</code></td><td><code>on_menu_items</code></td></tr>
   <tr><td><code>menu_close</code></td><td><code>player</code>, <code>menu</code></td><td><code>on_menu_close</code></td></tr>
   <tr><td><code>form</code></td><td><code>player</code>, <code>form</code>, <code>kind</code> (<code>"form"</code>, <code>"modal"</code>, <code>"custom_form"</code>), <code>response</code> (number, bool, array or <code>null</code>)</td><td><code>on_form</code></td></tr>
   <tr><td><code>task</code></td><td><code>task</code></td><td><code>on_task</code></td></tr>
@@ -116,7 +117,7 @@
 <p>Used by the typed functions of <code>ceres_plugin</code>; its source shows the fields of each one.</p>
 <table>
   <tr><th>Group</th><th>ops</th></tr>
-  <tr><td><code>player.*</code></td><td>get, set, teleport, velocity, damage, kill, respawn, effect, clear_effects, visible, sound, stop_sound, particle, title, tip, popup, toast, kick, command, cooldown, save_skin, close_window</td></tr>
+  <tr><td><code>player.*</code></td><td>get, set, teleport, velocity, damage, kill, respawn, effect, clear_effects, visible, sound, stop_sound, particle, title, tip, popup, toast, kick, command, cooldown, save_skin, show_blocks, close_window</td></tr>
   <tr><td><code>inv.*</code></td><td>get, held, set, add, count, remove</td></tr>
   <tr><td><code>block.*</code></td><td>get, set, set_many, fill, items, set_items, sign</td></tr>
   <tr><td><code>world.*</code></td><td>list, create, load, copy, delete, unload, reset, clear_entities, get, set, rules, explode, drop_item, sound, particle, lightning</td></tr>
@@ -146,3 +147,20 @@
   <li>for a cancellable event, counts the failed plugin as “allow”.</li>
 </ol>
 <p>The plugin stays loaded but disabled. Fix it and run <code>/reload</code>, which starts every plugin from scratch. <code>/plugin enable Name</code> also turns it back on, but keeps the same instance, with its memory as it was when it failed.</p>
+
+<h2 id="packets">Raw packets</h2>
+<p>For what the API does not cover. <code>listen_packets(&amp;[ids])</code> chooses the packets of players that come to <code>on_packet</code> (return <code>false</code> and the server ignores them), and <code>player.send_packet(id, &amp;body)</code> sends one of yours.</p>
+<pre><code class="language-rust">fn on_enable(&amp;mut self) {
+    listen_packets(&amp;[0x2c]); // Animate
+}
+
+fn on_packet(&amp;mut self, e: &amp;PacketEvent) -&gt; bool {
+    let action = e.reader().u8();
+    log(&amp;format!("{} sent action {action:?}", e.player.name));
+    true
+}</code></pre>
+<ul>
+  <li>Write packets as Minecraft 1.26.60 (protocol 2225) reads them: the server converts the ones that differ for players on other versions.</li>
+  <li>Packets from players come in the format of each one's version (<code>player.protocol()</code>).</li>
+  <li>A wrong packet can close the player's game, and this part changes when Minecraft updates. Prefer the rest of the API whenever you can.</li>
+</ul>

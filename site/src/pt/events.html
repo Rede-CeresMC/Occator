@@ -49,9 +49,8 @@
 <p>O plugin foi carregado: ao ligar o servidor, depois do <code>/reload</code> ou com <code>/plugin enable</code>. Registre comandos e inicie tarefas repetidas aqui. Logo depois do <code>on_enable</code>, o plugin recebe um <code>on_join</code> para <strong>cada jogador que já está online</strong>, então a preparação por jogador pode ficar só no <code>on_join</code>.</p>
 
 <h3 id="on_disable"><code>on_disable</code></h3>
-<p>O plugin está sendo desligado: <code>/reload</code>, <code>/plugin disable</code> ou o servidor desligando (<code>/stop</code>, Ctrl+C). Os pedidos feitos aqui ainda rodam (uma mensagem de despedida, uma última linha no log). Depois disso o servidor:</p>
+<p>O plugin está sendo desligado (os menus dele já fecharam, com <code>on_menu_items</code> e <code>on_menu_close</code>): <code>/reload</code>, <code>/plugin disable</code> ou o servidor desligando (<code>/stop</code>, Ctrl+C, <code>kill</code>, <code>systemctl stop</code>). Os pedidos feitos aqui ainda rodam (uma mensagem de despedida, uma última linha no log). Depois disso o servidor:</p>
 <ul>
-  <li>fecha todos os menus que o plugin abriu (sem mandar <code>on_menu_close</code>),</li>
   <li>remove os comandos dele e cancela todas as tarefas,</li>
   <li>descarta os formulários que ainda esperavam resposta.</li>
 </ul>
@@ -89,6 +88,9 @@
 
 <h3 id="on_menu_click"><code>on_menu_click(player, menu, slot)</code></h3>
 <p>O jogador clicou no slot <code>slot</code> (0–26) de um menu aberto por este plugin. <code>menu</code> é o id passado para <code>Menu::new</code>. O clique é sempre recusado no cliente — nada é tirado nem colocado — e a janela continua aberta. Veja <a href="items-menus.html#menus">menus</a>.</p>
+
+<h3 id="on_menu_items"><code>on_menu_items(player, menu, items, closed)</code></h3>
+<p>O que o jogador guardou nos <a href="items-menus.html#free">espaços livres</a> de um menu mudou, ou o menu está fechando (<code>closed</code>). <code>items</code> tem os 27 espaços; os que não são livres vêm como <code>None</code>. Chega também quando o jogador sai e quando o servidor desliga. Ao fechar, esses itens são do plugin: guarde ou devolva.</p>
 
 <h3 id="on_menu_close"><code>on_menu_close(player, menu)</code></h3>
 <p>Um menu deste plugin fechou: o jogador fechou, o plugin chamou <code>close_menu</code>, outro menu tomou o lugar, ou o jogador morreu, trocou de mundo ou saiu.</p>
@@ -150,6 +152,8 @@
 <table>
   <tr><th>Evento</th><th>Quando</th><th>O que pode ser mudado</th></tr>
   <tr><td><code>on_login</code></td><td>alguém está entrando, antes de carregar qualquer coisa: <code>name</code>, <code>xuid</code>, <code>address</code>, <code>verified</code>, <code>op</code></td><td><code>event.refuse("motivo")</code> não deixa entrar</td></tr>
+  <tr><td><code>on_skin_change</code></td><td>um jogador trocou de skin no jogo</td><td>cancelar (ele fica com a antiga)</td></tr>
+  <tr><td><code>on_break_event</code></td><td>um jogador quebra um bloco: <code>player</code>, <code>block</code>, o que vai cair e a experiência. Sem ele, vale o <code>on_block_break</code></td><td><code>drops</code>, <code>xp</code>, cancelar</td></tr>
   <tr><td><code>on_damage_event</code></td><td>dano de qualquer tipo, com <code>cause</code>, <code>attacker</code>, <code>projectile</code>, <code>final_amount</code> e <code>is_lethal()</code></td><td><code>amount</code>, <code>knockback</code>, <code>harmless</code> (empurra e pisca, sem tirar vida: sumô, boxe), cancelar</td></tr>
   <tr><td><code>on_attack_event</code></td><td>um jogador bate em outro; <code>distance</code></td><td>cancelar</td></tr>
   <tr><td><code>on_death</code></td><td>prestes a morrer; <code>killer</code> também conta quem empurrou no void</td><td><code>message</code>, <code>keep_inventory</code>, <code>instant_respawn</code>, cancelar (continua vivo)</td></tr>

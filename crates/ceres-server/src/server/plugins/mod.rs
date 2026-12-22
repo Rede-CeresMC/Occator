@@ -65,6 +65,8 @@ pub(crate) struct LoadedPlugin {
     depend: Vec<String>,
     /// frequent events it asked for with `listen` (see events::OPT_IN)
     pub listen: HashSet<String>,
+    /// packets of players it asked to see (`listen_packets`)
+    pub packets: HashSet<u32>,
     pub tasks: Vec<Task>,
     next_task: u32,
     /// the WebAssembly instance; None while it is handling an event
@@ -106,6 +108,7 @@ impl LoadedPlugin {
             commands: Vec::new(),
             depend: src.depend,
             listen: HashSet::new(),
+            packets: HashSet::new(),
             tasks: Vec::new(),
             next_task: 1,
             rt: Some(rt),
@@ -120,6 +123,7 @@ impl LoadedPlugin {
         self.commands.clear();
         self.tasks.clear();
         self.listen.clear();
+        self.packets.clear();
     }
 }
 
@@ -315,19 +319,20 @@ impl Server {
             return;
         }
         let name = p.name.clone();
-        self.plugin_event(idx, json!({"event": "disable"}));
-        self.remove_puppets_of(&name);
+        // before on_disable: what players left in a menu must reach the plugin while it can save it
         let with_menu: Vec<SessionId> = self
             .players
             .iter()
             .filter(|(_, q)| q.menu.as_ref().is_some_and(|m| m.plugin == name))
             .map(|(s, _)| *s)
             .collect();
+        for sid in with_menu {
+            self.close_menu(sid, true, true);
+        }
+        self.plugin_event(idx, json!({"event": "disable"}));
+        self.remove_puppets_of(&name);
         if let Some(p) = self.plugins.list.get_mut(idx) {
             p.switch_off();
-        }
-        for sid in with_menu {
-            self.close_menu(sid, true, false);
         }
         for q in self.players.values_mut() {
             q.forms.retain(|_, f| f.plugin != name);

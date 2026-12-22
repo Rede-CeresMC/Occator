@@ -7,7 +7,7 @@
 cp server.properties.example server.properties
 mkdir worlds            # coloque aqui pastas de mundo com level.dat + db/
 ./target/release/occator</code></pre>
-<p><code>iniciar.sh</code> (Linux/macOS) e <code>iniciar.cmd</code> (Windows) fazem o mesmo: compilam se o código mudou e ligam o servidor. Para desligar, use <code>stop</code> no console ou Ctrl+C: os dois salvam mundos, <code>level.dat</code> e jogadores antes.</p>
+<p><code>iniciar.sh</code> (Linux/macOS) e <code>iniciar.cmd</code> (Windows) fazem o mesmo: compilam se o código mudou e ligam o servidor. Para desligar, use <code>stop</code> no console, Ctrl+C ou <code>kill</code> (é o que o systemd e o Docker usam): todos salvam mundos, <code>level.dat</code> e jogadores antes.</p>
 <p>O servidor procura tudo na pasta de onde é executado.</p>
 
 <h2 id="folders">Arquivos e pastas</h2>

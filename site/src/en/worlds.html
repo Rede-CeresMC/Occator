@@ -18,6 +18,8 @@
   <tr><td><code>.block(x, y, z)</code></td><td>name of a block</td></tr>
   <tr><td><code>.set_block(x, y, z, block)</code></td><td>changes a block</td></tr>
   <tr><td><code>.fill(from, to, block, only)</code></td><td>fills a box; with <code>only</code>, just the blocks of that name</td></tr>
+  <tr><td><code>.fill_mix(from, to, &amp;[("stone", 80.0), ("coal_ore", 20.0)])</code></td><td>fills a box drawing each block by weight (a mine)</td></tr>
+  <tr><td><code>.set_blocks(&amp;[([x, y, z], "stone")])</code></td><td>many blocks at once</td></tr>
   <tr><td><code>.container(x, y, z)</code>, <code>.set_container(x, y, z, &amp;items)</code>, <code>.set_container_slot(...)</code></td><td>what a chest, barrel, furnace… holds. Whoever has it open sees the change. A double chest is two blocks of 27</td></tr>
   <tr><td><code>.sign(x, y, z)</code>, <code>.set_sign(x, y, z, text, locked)</code></td><td>the text of a sign; <code>locked</code>: players cannot edit it</td></tr>
   <tr><td><code>.explode(pos, &amp;Explosion)</code></td><td>an explosion; every field has a default</td></tr>

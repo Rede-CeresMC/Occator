@@ -118,10 +118,26 @@ impl Server {
             self.resync(sid, pos);
             return;
         }
-        let ev = self.block_event_json("block_break", sid, world, pos, old);
-        if !self.plugins_allow(ev) {
-            self.resync(sid, pos);
-            return;
+        let (mut drops, mut xp) = self.mined_drops(sid, world, pos, old);
+        if self.any_listener("block_break") {
+            let mut ev = self.block_event_json("block_break", sid, world, pos, old);
+            ev["drops"] = drops.iter().map(|it| self.item_view(it)).collect();
+            ev["xp"] = xp.into();
+            let Some(set) = self.plugins_ask(ev) else {
+                self.resync(sid, pos);
+                return;
+            };
+            if let Some(list) = set.get("drops").and_then(|v| v.as_array()) {
+                drops = list.iter().filter_map(|v| self.menu_item(v)).collect();
+            }
+            if let Some(v) = set.get("xp").and_then(|v| v.as_u64()) {
+                xp = v.min(10_000) as _;
+            }
+            // the plugin may have changed the block already
+            if self.worlds.worlds[world].get_block(pos, &self.gd) != old {
+                self.resync(sid, pos);
+                return;
+            }
         }
         let mut contents = if containers::container_kind(self.gd.block_name(old)).is_some() {
             self.take_container_items(world, pos)
@@ -132,14 +148,6 @@ impl Server {
             contents.extend(self.eject_jukebox(world, pos));
         }
         contents.extend(self.take_holder_contents(world, pos));
-        let bed_color = if self.gd.block_name(old) == "minecraft:bed" {
-            self.worlds.worlds[world]
-                .get_block_entity(pos, &self.gd)
-                .and_then(|t| t.get("color").and_then(|v| v.as_i64()))
-                .unwrap_or(0) as u32
-        } else {
-            0
-        };
         let held_water = self.water_layer(world, pos);
         if held_water {
             self.set_water_layer(world, pos, false);
@@ -164,60 +172,68 @@ impl Server {
         let destroy_fx = protocol::level_event(level_event::PARTICLE_DESTROY, center, old);
         self.broadcast(&destroy_fx, |_, q| q.world == world);
 
-        // Survival block drops (nothing when the tool is not good enough, like stone by hand); the
-        // tool is checked before it wears, so a tool breaking on its last block still drops it
-        let held_item = self.players.get(&sid).map(|p| p.inventory.held_item().clone()).unwrap_or_default();
-        let held = held_item.id;
-        let (fortune, silk_touch) = loot::loot_enchants(&held_item);
         if self.gd.break_info(old).is_some_and(|b| b.hardness > 0.0) {
             self.wear_held_item(sid, false);
         }
         self.exhaust(sid, food::exhaustion::MINE);
-        if gm == 0 && self.rules(world).block_drops && self.gd.can_harvest(old, held) {
-            let xp = if silk_touch { 0 } else { xp::block_xp(self.gd.block_name(old)) };
-            if xp > 0 {
-                self.spawn_xp(world, center, xp);
-            }
-            let crop_name = self.gd.block_name(old).to_string();
-            let loot = if farming::is_crop(&crop_name) {
-                let g = self.gd.block_states.get(&old).and_then(|s| s.states.get("growth")).and_then(|t| t.as_i64());
-                loot::Loot::Items(
-                    farming::crop_drops(&crop_name, g.unwrap_or(0)).into_iter().map(|(n, c)| (n.to_string(), c)).collect(),
-                )
-            } else {
-                let shears = self.gd.items_by_id.get(&held).is_some_and(|i| i.name == "minecraft:shears");
-                loot::block_loot(&crop_name, fortune, silk_touch, shears)
-            };
-            if let loot::Loot::Items(items) = loot {
-                for (name, count) in items {
-                    let Some(info) = self.gd.items_by_name.get(&name) else { continue };
-                    let drop = ItemDesc {
-                        id: info.id,
-                        count: count.min(64) as u16,
-                        meta: 0,
-                        stack_id: 0,
-                        block_runtime_id: info.block_runtime_id,
-                        extra: ceres_world::extra_data(None),
-                    };
-                    let rx = (rand::random::<f32>() - 0.5) * 0.15;
-                    let rz = (rand::random::<f32>() - 0.5) * 0.15;
-                    self.spawn_item(world, center, [rx, 0.15, rz], drop, 10);
-                }
-            } else if let Some(ce) = self.gd.block_to_item.get(&old).cloned() {
-                let count = if self.gd.block_name(old).contains("_double_slab") { 2 } else { 1 };
-                let drop = ItemDesc {
-                    id: ce.id,
-                    count,
-                    meta: if bed_color != 0 { bed_color } else { ce.meta },
-                    stack_id: 0,
-                    block_runtime_id: ce.block_runtime_id,
-                    extra: ce.extra,
-                };
-                let rx = (rand::random::<f32>() - 0.5) * 0.15;
-                let rz = (rand::random::<f32>() - 0.5) * 0.15;
-                self.spawn_item(world, center, [rx, 0.15, rz], drop, 10);
-            }
+        if xp > 0 {
+            self.spawn_xp(world, center, xp);
         }
+        for drop in drops {
+            let rx = (rand::random::<f32>() - 0.5) * 0.15;
+            let rz = (rand::random::<f32>() - 0.5) * 0.15;
+            self.spawn_item(world, center, [rx, 0.15, rz], drop, 10);
+        }
+    }
+
+    /// What a survival player gets from this block with what is in hand: items and experience
+    /// (nothing when the tool is not good enough, like stone by hand).
+    fn mined_drops(&mut self, sid: SessionId, world: usize, pos: [i32; 3], block: i32) -> (Vec<ItemDesc>, u32) {
+        let Some(p) = self.players.get(&sid) else { return Default::default() };
+        let held = p.inventory.held_item();
+        if p.gamemode != 0 || !self.rules(world).block_drops || !self.gd.can_harvest(block, held.id) {
+            return Default::default();
+        }
+        let (fortune, silk_touch) = loot::loot_enchants(held);
+        let name = self.gd.block_name(block);
+        let xp = if silk_touch { 0 } else { xp::block_xp(name) };
+        let loot = if farming::is_crop(name) {
+            let g = self.gd.block_states.get(&block).and_then(|s| s.states.get("growth")).and_then(|t| t.as_i64());
+            loot::Loot::Items(farming::crop_drops(name, g.unwrap_or(0)).into_iter().map(|(n, c)| (n.to_string(), c)).collect())
+        } else {
+            let shears = self.gd.items_by_id.get(&held.id).is_some_and(|i| i.name == "minecraft:shears");
+            loot::block_loot(name, fortune, silk_touch, shears)
+        };
+        let mut drops = Vec::new();
+        if let loot::Loot::Items(items) = loot {
+            for (name, count) in items {
+                let Some(info) = self.gd.items_by_name.get(&name) else { continue };
+                drops.push(ItemDesc {
+                    id: info.id,
+                    count: count.min(64) as u16,
+                    meta: 0,
+                    stack_id: 0,
+                    block_runtime_id: info.block_runtime_id,
+                    extra: ceres_world::extra_data(None),
+                });
+            }
+        } else if let Some(ce) = self.gd.block_to_item.get(&block).cloned() {
+            let bed = if name == "minecraft:bed" {
+                let tile = self.worlds.worlds[world].get_block_entity(pos, &self.gd);
+                tile.and_then(|t| t.get("color").and_then(|v| v.as_i64())).unwrap_or(0) as u32
+            } else {
+                0
+            };
+            drops.push(ItemDesc {
+                id: ce.id,
+                count: if name.contains("_double_slab") { 2 } else { 1 },
+                meta: if bed != 0 { bed } else { ce.meta },
+                stack_id: 0,
+                block_runtime_id: ce.block_runtime_id,
+                extra: ce.extra,
+            });
+        }
+        (drops, xp)
     }
 
     pub(crate) fn place_block(&mut self, sid: SessionId, u: UseItem) {

@@ -24,7 +24,7 @@ impl Server {
     }
 
     /// `"stone"`, or `{"id": "wool", "states": {"facing_direction": 2}}`.
-    fn block_from(&self, v: &Value) -> Result<i32, String> {
+    pub(super) fn block_from(&self, v: &Value) -> Result<i32, String> {
         let name = v.as_str().or_else(|| v["id"].as_str()).unwrap_or_default();
         let id = self.gd.default_block(name).ok_or_else(|| format!("unknown block {name:?}"))?;
         let Some(states) = v["states"].as_object().filter(|s| !s.is_empty()) else { return Ok(id) };
@@ -64,9 +64,22 @@ impl Server {
                 Ok(json!({"changed": self.set_blocks(world, list)}))
             }
             // {"from": {x,y,z}, "to": {x,y,z}, "block", "only": "air" (replace just these)}
+            // or, instead of "block", "mix": [["stone", 80], ["coal_ore", 20]]: each block drawn by weight
             "block.fill" => {
                 let (p, q) = (block_pos(&a["from"])?, block_pos(&a["to"])?);
-                let id = self.block_from(&a["block"])?;
+                let mut mix: Vec<(i32, f64)> = Vec::new();
+                for m in a["mix"].as_array().into_iter().flatten() {
+                    let weight = m[1].as_f64().filter(|w| w.is_finite() && *w > 0.0).ok_or("bad weight in mix")?;
+                    mix.push((self.block_from(&m[0])?, weight));
+                }
+                if mix.is_empty() {
+                    mix.push((self.block_from(&a["block"])?, 1.0));
+                }
+                let total: f64 = mix.iter().map(|m| m.1).sum();
+                let draw = || {
+                    let mut at = if mix.len() == 1 { 0.0 } else { rand::random::<f64>() * total };
+                    mix.iter().find(|m| { at -= m.1; at < 0.0 }).unwrap_or(&mix[0]).0
+                };
                 let only = a["only"].as_str().map(|n| if n.contains(':') { n.to_string() } else { format!("minecraft:{n}") });
                 let lo: [i32; 3] = std::array::from_fn(|i| p[i].min(q[i]));
                 let hi: [i32; 3] = std::array::from_fn(|i| p[i].max(q[i]));
@@ -83,7 +96,7 @@ impl Server {
                                     continue;
                                 }
                             }
-                            list.push(([x, y, z], id));
+                            list.push(([x, y, z], draw()));
                         }
                     }
                 }

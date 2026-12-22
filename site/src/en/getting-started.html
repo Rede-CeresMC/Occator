@@ -110,3 +110,11 @@ ceres_plugin::plugin!(Shop);</code></pre>
 
 <h2 id="testing">Unit tests</h2>
 <p>Outside WebAssembly, every request goes nowhere and returns <code>null</code>, so plugin logic can be tested with plain <code>cargo test</code>: <code>online_players()</code> returns an empty list and <code>schedule()</code> returns <code>0</code>.</p>
+
+<h2 id="complete-examples">Complete examples</h2>
+<p>Three whole servers made only with this API are in <code>plugins-exemplo/</code>, each with its README (in Portuguese):</p>
+<ul>
+  <li><strong>BedWars</strong>: queues, teams, generators, shops, upgrades, special items.</li>
+  <li><strong>Practice</strong>: FFA, duels by queue and challenge, ELO.</li>
+  <li><strong>Rankup</strong>: mines, selling, pickaxe, vault, plots and an economy other plugins use.</li>
+</ul>

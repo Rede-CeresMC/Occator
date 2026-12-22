@@ -50,7 +50,8 @@
   <tr><th>Method</th><th>Meaning</th></tr>
   <tr><td><code>Menu::new(id, title, MenuSize::Chest)</code></td><td><code>id</code> is how you recognise the menu in clicks. The title is cut at 64 characters.</td></tr>
   <tr><td><code>.set(slot, item)</code></td><td>puts an item in a slot (0–26), replacing what was there. Slots outside the menu are ignored.</td></tr>
-  <tr><td><code>.fill(item)</code></td><td>fills every slot still empty (a glass-pane border, for example). Call it last.</td></tr>
+  <tr><td><code>.fill(item)</code></td><td>fills every slot still empty that is not free. Call it last.</td></tr>
+  <tr><td><code>.free(slots)</code></td><td>leaves these slots for the player to put and take items (see <a href="#free">below</a>)</td></tr>
 </table>
 <p>Slots count left to right, top to bottom:</p>
 <pre><code> 0  1  2  3  4  5  6  7  8
@@ -72,7 +73,7 @@
 <h2 id="how">How menus work</h2>
 <ul>
   <li><strong>There is no chest in the world.</strong> The menu is the inventory of an invisible entity (no model, no collision, no name) that only this player receives. It follows the player every tick, so the menu never closes for being too far away — not even while flying with elytra.</li>
-  <li><strong>Items never leave.</strong> Every click on a menu slot is refused and becomes <a href="events.html#on_menu_click"><code>on_menu_click</code></a>. The menu and the player's inventory are re-sent, so nothing is duplicated or lost. Clicks on the player's own inventory below the menu are ignored by plugins.</li>
+  <li><strong>Items never leave</strong> (outside the free slots). Every click on a menu slot is refused and becomes <a href="events.html#on_menu_click"><code>on_menu_click</code></a>. The menu and the player's inventory are re-sent, so nothing is duplicated or lost. Clicks on the player's own inventory below the menu are ignored by plugins.</li>
   <li><strong>The menu follows teleports.</strong> The entity jumps with the player and the window stays open.</li>
   <li><strong>The menu closes by itself</strong> when the player dies, changes world or leaves, and when its plugin is disabled.</li>
   <li><strong>One menu per player.</strong> Opening another replaces it.</li>
@@ -147,3 +148,24 @@ impl Plugin for Shop {
 }
 
 ceres_plugin::plugin!(Shop);</code></pre>
+
+<h2 id="free">A menu the player keeps items in</h2>
+<p>With <code>.free(0..27)</code> the slots work like a chest's: drag, split, swap and shift-click. Good for a vault, a selling box or a trade. The server checks every move, and items held with <code>.lock(...)</code> do not go in.</p>
+<pre><code class="language-rust">fn open_vault(player: &amp;Player) {
+    let mut menu = Menu::new("vault", "Vault", MenuSize::Chest);
+    menu.free(0..27);
+    let saved = Storage::read_json(&amp;format!("vaults/{}.json", player.name));
+    for (slot, v) in saved.as_array().into_iter().flatten().enumerate() {
+        if let Some(item) = Item::from_value(v) {
+            menu.set(slot as u32, item);
+        }
+    }
+    player.open_menu(&amp;menu);
+}
+
+fn on_menu_items(&amp;mut self, player: &amp;Player, menu: &amp;str, items: &amp;[Option&lt;Item&gt;], _closed: bool) {
+    if menu == "vault" {
+        let list: Value = items.iter().map(|i| i.as_ref().map_or(Value::Null, Item::to_value)).collect();
+        let _ = Storage::write_json(&amp;format!("vaults/{}.json", player.name), &amp;list);
+    }
+}</code></pre>

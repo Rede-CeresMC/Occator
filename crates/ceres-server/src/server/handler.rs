@@ -37,6 +37,9 @@ impl Server {
     pub(crate) fn handle_packet(&mut self, sid: SessionId, buf: &[u8]) -> Res<()> {
         let mut r = R::new(buf);
         let pid = r.uvarint()? & 0x3ff;
+        if self.players.get(&sid).is_some_and(|p| p.state == State::Spawned) && !self.packet_allowed(sid, pid, &buf[buf.len() - r.remaining()..]) {
+            return Ok(());
+        }
         let Some(p) = self.players.get_mut(&sid) else { return Ok(()) };
         if p.state == State::Spawned && pid != id::PLAYER_AUTH_INPUT {
             // first packet of each kind (inventory transactions and sounds by subtype) -> server.log

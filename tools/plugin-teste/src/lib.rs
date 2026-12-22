@@ -79,6 +79,18 @@ impl Plugin for Teste {
         }
     }
 
+    fn on_packet(&mut self, e: &PacketEvent) -> bool {
+        // Animate: action, entity...
+        log(&format!("pacote {:#x} de {}: {} bytes, primeiro {:?}", e.id, e.player.name, e.data.len(), e.reader().u8()));
+        e.player.send_packet(0x09, &PacketWriter::new().bool(false).u8(0).u8(0).string("texto cru").string("").string("").bool(false));
+        false
+    }
+
+    fn on_skin_change(&mut self, player: &Player) -> bool {
+        log(&format!("{} trocou de skin", player.name));
+        true
+    }
+
     fn on_teleport(&mut self, e: &TeleportEvent) -> bool {
         self.watch(&e.player, &format!("teleport {} {} {:.0}", e.cause, e.to_world, e.to[0]))
     }

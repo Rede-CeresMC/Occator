@@ -76,6 +76,10 @@ impl Server {
                 p.listen.extend(a["events"].as_array().into_iter().flatten().filter_map(|e| e.as_str().map(String::from)));
                 json!({"ok": true})
             }
+            "listen_packets" => {
+                p.packets = a["ids"].as_array().into_iter().flatten().filter_map(|v| v.as_u64()).map(|v| v as u32).collect();
+                json!({"ok": true})
+            }
             "schedule" => {
                 if p.tasks.len() >= 1000 {
                     return Some(json!({"error": "too many tasks"}));
@@ -102,6 +106,11 @@ impl Server {
         let text = |k: &str| a[k].as_str().unwrap_or_default().to_string();
         match op {
             "log" => println!("[{plugin}] {}", text("text")),
+            // ';' separates the fields of the answer in the server list
+            "motd" => {
+                self.cfg.motd = text("text").chars().filter(|c| *c != ';' && !c.is_control()).take(128).collect();
+                self.update_status();
+            }
             "broadcast" => self.broadcast(&protocol::system_message(&text("text")), |_, _| true),
             "message" => {
                 if let Some(sid) = target {
@@ -169,7 +178,13 @@ impl Server {
                             }
                         }
                     }
-                    self.open_menu(sid, plugin, &text("id"), &text("title"), items);
+                    let mut free = vec![false; size];
+                    for slot in a["free"].as_array().into_iter().flatten().filter_map(|v| v.as_u64()) {
+                        if let Some(f) = free.get_mut(slot as usize) {
+                            *f = true;
+                        }
+                    }
+                    self.open_menu(sid, plugin, &text("id"), &text("title"), items, free);
                 }
             }
             "menu_set" => {

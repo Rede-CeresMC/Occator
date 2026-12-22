@@ -78,6 +78,7 @@ Player::new("Steve").send_message("§eHi from the console!");</code></pre>
   <tr><th>Method</th><th>What it does</th></tr>
   <tr><td><code>play_sound("random.levelup", 1.0, 1.0)</code></td><td>volume and pitch</td></tr>
   <tr><td><code>particle("minecraft:totem_particle", pos)</code></td><td></td></tr>
+  <tr><td><code>show_blocks(&amp;[([x, y, z], Some("gold_block"))])</code></td><td>blocks only this player sees; <code>None</code> shows the real one again. The world does not change, and the client forgets them when it reloads the area</td></tr>
   <tr><td><code>send_title_timed(title, subtitle, 5, 40, 10)</code></td><td>title with fade in, stay and fade out, in ticks</td></tr>
   <tr><td><code>send_tip(text), send_popup(text)</code></td><td>lines above the hotbar</td></tr>
   <tr><td><code>send_toast(title, text)</code></td><td>notice at the top of the screen</td></tr>

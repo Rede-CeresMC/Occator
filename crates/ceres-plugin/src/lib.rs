@@ -35,6 +35,7 @@ mod event;
 mod general;
 mod item;
 mod outside;
+mod packet;
 mod player;
 mod storage;
 mod world;
@@ -42,11 +43,13 @@ mod world;
 pub use command::{Command, Param};
 pub use entity::{Entity, EntityBuilder};
 pub use event::{
-    AttackEvent, DamageEvent, DeathEvent, ExplodeEvent, HealEvent, InventoryMove, LoginEvent, Place, ProjectileHitEvent, RespawnEvent, SignEvent, TeleportEvent,
+    AttackEvent, BreakEvent, DamageEvent, DeathEvent, ExplodeEvent, HealEvent, InventoryMove, LoginEvent, Place, ProjectileHitEvent, RespawnEvent, SignEvent,
+    TeleportEvent,
 };
 pub use general::{call_plugin, chance, emit, now, random, random_f64, shuffle};
 pub use item::{Item, ItemLock};
 pub use outside::{HttpRequest, HttpResponse, SqlResult, http_get, sql};
+pub use packet::{PacketEvent, PacketReader, PacketWriter, listen_packets};
 pub use player::{GameMode, PlayerInfo, Slot};
 pub use storage::Storage;
 pub use world::{Explosion, Generator, World};
@@ -151,6 +154,7 @@ impl Player {
             "id": menu.id,
             "title": menu.title,
             "size": menu.size.slots(),
+            "free": menu.free,
             "items": menu.items.iter().map(|(slot, item)| item.to_json(*slot)).collect::<Vec<_>>(),
         }));
     }
@@ -199,19 +203,22 @@ impl MenuSize {
 }
 
 /// A chest-looking menu, without any chest in the world. Nobody can take its items: each click
-/// becomes [`Plugin::on_menu_click`].
+/// becomes [`Plugin::on_menu_click`]. Slots made free with [`Menu::free`] are the exception: there the
+/// player puts and takes items as in a chest, and [`Plugin::on_menu_items`] tells what they hold.
 #[derive(Debug, Clone)]
 pub struct Menu {
     pub id: String,
     pub title: String,
     pub size: MenuSize,
     pub items: Vec<(u32, Item)>,
+    /// slots that are the player's to use
+    pub free: Vec<u32>,
 }
 
 impl Menu {
     /// `id` is how the plugin recognises the menu in clicks.
     pub fn new(id: &str, title: &str, size: MenuSize) -> Self {
-        Menu { id: id.into(), title: title.into(), size, items: Vec::new() }
+        Menu { id: id.into(), title: title.into(), size, items: Vec::new(), free: Vec::new() }
     }
 
     pub fn set(&mut self, slot: u32, item: Item) -> &mut Self {
@@ -222,10 +229,17 @@ impl Menu {
         self
     }
 
-    /// Fills every empty slot (glass panes as a border, for example).
+    /// Leaves these slots to the player: a vault, a place to sell, a trade...
+    pub fn free(&mut self, slots: impl IntoIterator<Item = u32>) -> &mut Self {
+        let size = self.size.slots();
+        self.free.extend(slots.into_iter().filter(|s| *s < size));
+        self
+    }
+
+    /// Fills every empty slot that is not free (glass panes as a border, for example).
     pub fn fill(&mut self, item: Item) -> &mut Self {
         for slot in 0..self.size.slots() {
-            if !self.items.iter().any(|(s, _)| *s == slot) {
+            if !self.free.contains(&slot) && !self.items.iter().any(|(s, _)| *s == slot) {
                 self.items.push((slot, item.clone()));
             }
         }
@@ -355,6 +369,10 @@ pub trait Plugin {
     /// A player clicked a slot of a menu this plugin opened.
     fn on_menu_click(&mut self, player: &Player, menu: &str, slot: u32) {}
     /// A menu of this plugin was closed (by the player or by the server).
+    /// The free slots of a menu ([`Menu::free`]) changed, or the menu is closing (`closed`): then
+    /// what is in `items` is the plugin's to keep or give back. Also when the player leaves or the
+    /// server stops with the menu open. `items` has every slot of the menu; the others are None.
+    fn on_menu_items(&mut self, player: &Player, menu: &str, items: &[Option<Item>], closed: bool) {}
     fn on_menu_close(&mut self, player: &Player, menu: &str) {}
     /// A player sends a chat message. Return false to cancel it.
     fn on_chat(&mut self, player: &Player, message: &str) -> bool {
@@ -363,6 +381,13 @@ pub trait Plugin {
     /// A player breaks a block. Return false to cancel it (the block stays).
     fn on_block_break(&mut self, player: &Player, block: &Block) -> bool {
         true
+    }
+    /// The same, with what the block will drop (changeable). Uses [`Plugin::on_block_break`] when not
+    /// written.
+    fn on_break_event(&mut self, event: &mut BreakEvent) {
+        if !self.on_block_break(&event.player, &event.block) {
+            event.cancel();
+        }
     }
     /// A player places a block. Return false to cancel it.
     fn on_block_place(&mut self, player: &Player, block: &Block) -> bool {
@@ -497,6 +522,14 @@ pub trait Plugin {
     /// A player is about to get health back; only after `listen(&["heal"])`.
     fn on_heal(&mut self, event: &mut HealEvent) {}
     /// A player answered (or closed) a form this plugin sent.
+    /// A player changed skin in the game. Return false to keep the one they had.
+    fn on_skin_change(&mut self, player: &Player) -> bool {
+        true
+    }
+    /// A packet asked for with [`listen_packets`]. Return false and the server ignores it.
+    fn on_packet(&mut self, event: &PacketEvent) -> bool {
+        true
+    }
     fn on_form(&mut self, player: &Player, form: &str, response: FormResponse) {}
     /// A task from [`schedule`] / [`schedule_repeating`] is due.
     fn on_task(&mut self, task: u32) {}
@@ -551,6 +584,11 @@ pub fn online_players() -> Vec<Player> {
 /// None while the proxy has not sent it (or the server is not behind the proxy).
 pub fn proxy_value(channel: &str) -> Option<String> {
     call(json!({"op": "proxy_value", "key": channel}))["value"].as_str().map(String::from)
+}
+
+/// The text under the server's name in the server list, until the server restarts.
+pub fn set_motd(text: &str) {
+    call(json!({"op": "motd", "text": text}));
 }
 
 /// Asks for the frequent events of these names, which are not sent otherwise.
@@ -643,6 +681,15 @@ pub fn dispatch(plugin: &mut dyn Plugin, event: &[u8]) {
         "http" => plugin.on_http(e["request"].as_u64().unwrap_or(0) as u32, &HttpResponse::read(&e)),
         "sql" => plugin.on_sql(e["request"].as_u64().unwrap_or(0) as u32, &SqlResult::read(&e)),
         "menu_click" => plugin.on_menu_click(&player(), e["menu"].as_str().unwrap_or_default(), e["slot"].as_u64().unwrap_or(0) as u32),
+        "menu_items" => {
+            let items: Vec<Option<Item>> = e["items"].as_array().into_iter().flatten().map(Item::read).collect();
+            plugin.on_menu_items(&player(), e["menu"].as_str().unwrap_or_default(), &items, e["closed"] == true)
+        }
+        "block_break" => {
+            let mut ev = BreakEvent::read(&e, block_of(&e));
+            plugin.on_break_event(&mut ev);
+            ev.finish();
+        }
         "menu_close" => plugin.on_menu_close(&player(), e["menu"].as_str().unwrap_or_default()),
         "damage" => {
             let mut ev = DamageEvent::read(&e);
@@ -736,12 +783,22 @@ pub fn dispatch(plugin: &mut dyn Plugin, event: &[u8]) {
                 call(json!({"op": "cancel"}));
             }
         }
+        "skin" => {
+            if !plugin.on_skin_change(&player()) {
+                call(json!({"op": "cancel"}));
+            }
+        }
+        "packet" => {
+            let data = packet::from_hex(e["data"].as_str().unwrap_or_default());
+            if !plugin.on_packet(&PacketEvent { player: player(), id: e["id"].as_u64().unwrap_or(0) as u32, data }) {
+                call(json!({"op": "cancel"}));
+            }
+        }
         "task" => plugin.on_task(e["task"].as_u64().unwrap_or(0) as u32),
-        "chat" | "block_break" | "block_place" | "block_interact" | "item_use" | "item_drop" => {
+        "chat" | "block_place" | "block_interact" | "item_use" | "item_drop" => {
             let block = || block_of(&e);
             let allowed = match e["event"].as_str().unwrap_or_default() {
                 "chat" => plugin.on_chat(&player(), e["message"].as_str().unwrap_or_default()),
-                "block_break" => plugin.on_block_break(&player(), &block()),
                 "block_place" => plugin.on_block_place(&player(), &block()),
                 "block_interact" => plugin.on_block_interact(&player(), &block()),
                 "item_use" => plugin.on_item_use(&player(), e["item"].as_str().unwrap_or_default()),

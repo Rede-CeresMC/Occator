@@ -3,6 +3,15 @@
 use super::*;
 use crate::server::effects::{effect_id, effect_name};
 
+/// blocks one `player.show_blocks` may carry
+const MAX_SHOWN: usize = 32_768;
+
+fn unhex(text: &str) -> Option<Vec<u8>> {
+    let digit = |c: u8| (c as char).to_digit(16).map(|d| d as u8);
+    let pairs = text.as_bytes().chunks(2);
+    pairs.map(|p| Some(digit(p[0])? << 4 | digit(*p.get(1)?)?)).collect()
+}
+
 fn num(v: &Value) -> Option<f32> {
     v.as_f64().filter(|f| f.is_finite() && f.abs() < 3.0e7).map(|f| f as f32)
 }
@@ -125,6 +134,26 @@ impl Server {
                 let p = self.players.get_mut(&sid).unwrap();
                 let pos = at(p);
                 p.out.push(protocol::spawn_particle(text("particle"), pos, None, None));
+            }
+            // {"blocks": [[x, y, z, "stone"], [x, y, z, null (the real one again)], ...]}
+            "player.show_blocks" => {
+                let world = self.players[&sid].world;
+                let mut out = Vec::new();
+                for b in a["blocks"].as_array().into_iter().flatten().take(MAX_SHOWN) {
+                    let c = |i: usize| b[i].as_i64().map(|v| v as i32).ok_or("bad position");
+                    let pos = [c(0)?, c(1)?, c(2)?];
+                    let id = if b[3].is_null() { self.worlds.worlds[world].get_block(pos, &self.gd) } else { self.block_from(&b[3])? };
+                    out.push(protocol::update_block(pos, id));
+                }
+                self.players.get_mut(&sid).unwrap().out.extend(out);
+            }
+            // {"id": 0x09, "data": the body in hexadecimal}
+            "player.packet" => {
+                let id = a["id"].as_u64().filter(|id| *id < 0x400).ok_or("bad packet id")? as u32;
+                let mut w = ceres_codec::binary::W::new();
+                w.uvarint(id);
+                w.bytes(&unhex(text("data")).ok_or("data is not hexadecimal")?);
+                self.players.get_mut(&sid).unwrap().out.push(w.0);
             }
             "player.title" => {
                 let t = |k: &str, d: i64| a[k].as_i64().unwrap_or(d).clamp(0, 72_000) as i32;

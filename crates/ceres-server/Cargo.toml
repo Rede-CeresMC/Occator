@@ -20,7 +20,7 @@ serde_json.workspace = true
 flate2.workspace = true
 wasmi = "2.0.1"
 rand.workspace = true
-ctrlc = "3.5.2"
+ctrlc = { version = "3.5.2", features = ["termination"] }
 ureq = "3.5.2"
 rsa = { version = "0.10.0", features = ["pkcs1v15"] }
 p384 = { workspace = true, features = ["ecdsa", "ecdh", "pkcs8"] }
