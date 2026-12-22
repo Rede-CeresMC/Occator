@@ -111,6 +111,8 @@ impl RakNetServer {
                 self.sessions.insert(from, Session::new(id, from, mtu));
                 self.by_id.insert(id, from);
             }
+            // the game of someone already disconnected goes on sending for a while
+            0x80..=0xff => {}
             other => println!("[RakNet] unknown offline message 0x{other:02x} from {from} ({} bytes)", data.len()),
         }
         Ok(())

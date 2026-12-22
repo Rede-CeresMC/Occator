@@ -2,6 +2,7 @@
 # The BedWars example plugin played by bots, on its own server (port 19240, target/bedwars-run).
 # tools/run_bedwars.sh            a small arena the test builds itself
 # tools/run_bedwars.sh teams      four bots, two teams
+# tools/run_bedwars.sh many [rounds] all the solo maps of this folder at once, 8 bots in each
 # tools/run_bedwars.sh real [map] the arenas and maps of this folder (plugin_data/BedWars, worlds/)
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -21,11 +22,15 @@ done
 if [ "${1:-}" = real ]; then
     cp plugin_data/BedWars/arenas.json "$RUN/plugin_data/BedWars/"
     for w in "${2:-Bowser}"; do cp -r "worlds/$w" "$RUN/worlds/"; done
+elif [ "${1:-}" = many ]; then
+    cp plugin_data/BedWars/arenas.json "$RUN/plugin_data/BedWars/"
+    python3 -I -c "import json; [print(a['world']) for a in json.load(open('plugin_data/BedWars/arenas.json'))['arenas'] if a['mode'] == 'solo']" | while read -r w; do cp -r "worlds/$w" "$RUN/worlds/"; done
 else
     cp tools/bedwars_arena.json "$RUN/plugin_data/BedWars/arenas.json"
 fi
 echo '{"min_players": 2, "countdown": 20, "lobby_items": true, "rules": {}}' > "$RUN/plugin_data/BedWars/config.json"
 echo BotBw1 > "$RUN/ops.txt"
+for n in $(seq -w 0 63); do echo "Jog$n"; done >> "$RUN/ops.txt"
 cat > "$RUN/server.properties" <<EOF
 motd=BedWars Test
 server-port=$PORT
@@ -34,6 +39,7 @@ load-worlds=world
 allow-unverified-ops=on
 xbox-auth=off
 view-distance=4
+max-players=200
 EOF
 (cd "$RUN" && exec ./ceres-bw > server.out 2>&1) &
 SERVER=$!
@@ -42,6 +48,8 @@ for _ in $(seq 1 100); do grep -q "Done" "$RUN/server.out" 2>/dev/null && break;
 status=0
 TEST=tools/bedwars_test.py
 if [ "${1:-}" = teams ]; then TEST=tools/bedwars_teams_test.py; fi
+if [ "${1:-}" = many ]; then TEST=tools/bedwars_many_test.py; fi
+export SERVER_PID=$SERVER
 CERES_PORT=$PORT python -I "$TEST" "$@" || status=1
 if grep -E "bad packet|panicked|unknown item|\[BedWars\].*:" "$RUN/server.out"; then status=1; fi
 exit $status
