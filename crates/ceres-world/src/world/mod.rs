@@ -94,6 +94,12 @@ pub struct World {
     java: Option<java_gen::JavaGen>,
     /// fluids in chunks just generated that must start flowing (springs); the server drains it
     pub fluid_ticks: Vec<[i32; 3]>,
+    /// server tick, set by the server, for `changes`
+    pub now: u64,
+    /// last blocks changed
+    changes: std::collections::VecDeque<(u64, [i32; 3])>,
+    /// tick of the newest change that no longer fit in `changes`
+    changes_forgotten: u64,
 }
 
 impl World {
@@ -141,6 +147,9 @@ impl World {
             generator,
             java: None,
             fluid_ticks: Vec::new(),
+            now: 0,
+            changes: Default::default(),
+            changes_forgotten: 0,
         })
     }
 
@@ -459,8 +468,26 @@ impl World {
         if changed {
             self.cache.remove(&key);
             self.cache_2193.remove(&key);
+            self.note_change(pos);
         }
         changed
+    }
+
+    fn note_change(&mut self, pos: [i32; 3]) {
+        if self.changes.len() >= 256 {
+            if let Some((t, _)) = self.changes.pop_front() {
+                self.changes_forgotten = t.max(1);
+            }
+        }
+        self.changes.push_back((self.now, pos));
+    }
+
+    /// Whether a block at most `r` blocks from `pos` changed in the last `ticks` (when too many
+    /// changed to remember them all, the answer is yes).
+    pub fn changed_near(&self, pos: [i32; 3], r: i32, ticks: u64) -> bool {
+        let since = self.now.saturating_sub(ticks);
+        (self.changes_forgotten > 0 && self.changes_forgotten >= since)
+            || self.changes.iter().rev().take_while(|(t, _)| *t >= since).any(|(_, p)| (0..3).all(|i| (p[i] - pos[i]).abs() <= r))
     }
 
     pub fn get_block(&mut self, pos: [i32; 3], gd: &GameData) -> i32 {
@@ -480,6 +507,7 @@ impl World {
         if changed {
             self.cache.remove(&key);
             self.cache_2193.remove(&key);
+            self.note_change(pos);
         }
         changed
     }

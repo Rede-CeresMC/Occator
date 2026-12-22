@@ -1,0 +1,43 @@
+<!-- title: Anti-cheat -->
+<p class="lead">O servidor compara o que cada cliente diz com o que o jogo permite, tick a tick. Não precisa instalar nada, e os plugins decidem a punição.</p>
+
+<h2 id="modes">Como ligar</h2>
+<p><code>anticheat=</code> no <code>server.properties</code>, ou <code>/ac &lt;modo&gt;</code> até o próximo reinício:</p>
+<table>
+  <tr><th>Modo</th><th>O que acontece</th></tr>
+  <tr><td><code>off</code></td><td>nada é observado</td></tr>
+  <tr><td><code>alert</code> (padrão)</td><td>avisa o console, a equipe e os plugins; não mexe no jogo</td></tr>
+  <tr><td><code>on</code></td><td>também desfaz: o jogador volta ao último lugar bom, e golpes impossíveis não contam</td></tr>
+</table>
+<p>Comece com <code>alert</code>, veja o que aparece com os seus plugins e mapas e depois use <code>on</code>. Um mundo pode ficar de fora com a regra <code>"anticheat": false</code>. Os avisos vão para operadores e para quem tem a permissão <code>occator.anticheat.alerts</code>. <code>/ac</code> lista quem tem pontos, e <code>/ac &lt;jogador&gt;</code> mostra um jogador.</p>
+
+<h2 id="checks">O que é verificado</h2>
+<table>
+  <tr><th>Verificação</th><th>Significado</th></tr>
+  <tr><td><code>fly</code></td><td>subir ou pairar sem nada embaixo</td></tr>
+  <tr><td><code>speed</code></td><td>mais rápido do que andar, correr e pular permitem, já contando os efeitos do jogador e o chão (gelo…)</td></tr>
+  <tr><td><code>no_slow</code></td><td>correr na velocidade total enquanto come</td></tr>
+  <tr><td><code>velocity</code></td><td>não sair do lugar ao levar o empurrão de um golpe</td></tr>
+  <tr><td><code>phase</code></td><td>andar por dentro de blocos sólidos</td></tr>
+  <tr><td><code>timer</code></td><td>o jogo do cliente roda mais rápido que o tempo real</td></tr>
+  <tr><td><code>reach</code></td><td>bater a mais de 3 blocos</td></tr>
+  <tr><td><code>aura</code></td><td>bater em quem está atrás, ou em vários jogadores no mesmo instante</td></tr>
+  <tr><td><code>autoclicker</code></td><td>mais de 30 golpes em um segundo</td></tr>
+  <tr><td><code>bad_angle</code></td><td>um ângulo de visão que nenhum cliente manda</td></tr>
+</table>
+<p><strong>Lag não é trapaça.</strong> O servidor anexa uma pequena confirmação ao que manda e, com isso, sabe o que já estava na tela do jogador: um empurrão só conta depois que chegou, e a distância de um golpe é medida até onde o alvo estava <em>para quem bateu</em>. Uma conexão que para e depois manda tudo de uma vez também é esperada.</p>
+<p>Quem está no criativo, em espectador, com voo permitido, montado ou planando não é verificado no movimento, e um teleporte ou <code>launch</code> de plugin é sempre aceito.</p>
+
+<h2 id="plugins">Em um plugin</h2>
+<div class="sig">fn on_cheat(&amp;mut self, player: &amp;Player, check: &amp;str, detail: &amp;str, score: f32) -&gt; bool</div>
+<p>Chamado a cada vez. <code>score</code> soma 1 por vez e perde 1 por minuto. Devolva <code>false</code> quando o seu plugin sabe o motivo: não conta, ninguém é avisado e nada é desfeito.</p>
+<pre><code class="language-rust">fn on_cheat(&amp;mut self, player: &amp;Player, check: &amp;str, detail: &amp;str, score: f32) -&gt; bool {
+    if check == "speed" &amp;&amp; self.on_boost_pad(player) {
+        return false; // fomos nós
+    }
+    if score &gt;= 15.0 {
+        player.kick("§cVantagem indevida");
+    }
+    true
+}</code></pre>
+<div class="tip"><p>Aja com uma pontuação alta, nunca por um único evento.</p></div>

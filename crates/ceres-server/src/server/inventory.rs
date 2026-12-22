@@ -148,6 +148,41 @@ fn is_station(loc: Loc) -> bool {
     )
 }
 
+/// Where a slot is, for plugins.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Place {
+    Main,
+    Armor,
+    Offhand,
+    Cursor,
+    Container,
+    CraftGrid,
+    Station,
+    Created,
+    Ground,
+}
+
+impl Place {
+    /// part of what the player carries
+    pub(crate) fn own(self) -> bool {
+        matches!(self, Place::Main | Place::Armor | Place::Offhand | Place::Cursor)
+    }
+
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Place::Main => "main",
+            Place::Armor => "armor",
+            Place::Offhand => "offhand",
+            Place::Cursor => "cursor",
+            Place::Container => "container",
+            Place::CraftGrid => "craft",
+            Place::Station => "station",
+            Place::Created => "created",
+            Place::Ground => "ground",
+        }
+    }
+}
+
 fn locate(s: &SlotRef, open: Option<&OpenContainer>) -> Option<Loc> {
     if let Some(c) = open {
         // furnaces split their three slots over three UI ids (input, fuel, result)
@@ -505,6 +540,36 @@ impl Inventory {
 
     pub(crate) fn held_item(&self) -> &ItemDesc {
         &self.main[(self.held_slot as usize).min(8)]
+    }
+
+    /// What is in a slot named by the client: where it is, its index there and the item.
+    pub(crate) fn look(&self, s: &SlotRef) -> Option<(Place, usize, &ItemDesc)> {
+        if s.container == container::CREATED_OUTPUT {
+            return None;
+        }
+        let loc = locate(s, self.container.as_ref())?;
+        let (place, slot) = match loc {
+            Loc::Main(i) => (Place::Main, i),
+            Loc::Armor(i) => (Place::Armor, i),
+            Loc::Offhand => (Place::Offhand, 0),
+            Loc::Cursor => (Place::Cursor, 0),
+            Loc::Container(i) => (Place::Container, i),
+            Loc::Craft(i) => (Place::CraftGrid, i),
+            _ => (Place::Station, 0),
+        };
+        Some((place, slot, self.slot_ref(loc)))
+    }
+
+    /// What one use of a recipe gives with what is in the grid now.
+    pub(crate) fn recipe_result(&self, net_id: i32, gd: &GameData) -> Option<ItemDesc> {
+        let r = gd.recipes.get(&net_id)?;
+        if r.smithing.is_some() {
+            return super::smithing::result(r, &self.smith_template, &self.anvil_input, &self.anvil_material, gd);
+        }
+        match &r.multi {
+            Some(u) => multi_result(u, &self.craft_grid, gd).map(|(out, _)| out),
+            None => Some(r.output.clone()),
+        }
     }
 
     fn slot_ref(&self, loc: Loc) -> &ItemDesc {
@@ -1544,7 +1609,8 @@ impl Server {
         }
         // a plugin may refuse throwing these items (item_drop): the whole request is refused
         let drops = self.players.get(&sid).map(|p| p.inventory.drop_ids(&req)).unwrap_or_default();
-        if !drops.is_empty() && !drops.iter().all(|&id| self.item_drop_allowed(sid, id)) {
+        let refused = !drops.is_empty() && !drops.iter().all(|&id| self.item_drop_allowed(sid, id));
+        if refused || !self.inventory_allowed(sid, &req) {
             if let Some(p) = self.players.get_mut(&sid) {
                 p.out.push(protocol::item_stack_response(req.id, false, &[]));
             }
@@ -1607,6 +1673,13 @@ impl Server {
     pub(crate) fn on_mob_equipment(&mut self, sid: SessionId, r: &mut R) -> Res<()> {
         let (_item, _inv_slot, hotbar_slot, win) = protocol::read_mob_equipment(r)?;
         if win != window::INVENTORY || hotbar_slot >= 9 {
+            return Ok(());
+        }
+        let held = self.players.get(&sid).map(|p| p.inventory.held_slot);
+        if held.is_some_and(|h| h != hotbar_slot) && !self.held_allowed(sid, hotbar_slot) {
+            if let Some(p) = self.players.get_mut(&sid) {
+                p.out.push(protocol::player_hotbar(p.inventory.held_slot as u32, window::INVENTORY, true));
+            }
             return Ok(());
         }
         let Some(p) = self.players.get_mut(&sid) else { return Ok(()) };

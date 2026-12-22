@@ -79,6 +79,7 @@ impl Server {
         let id = self.worlds.worlds[world].get_block(pos, &self.gd);
         let be = self.worlds.worlds[world].get_block_entity(pos, &self.gd);
         if let Some(p) = self.players.get_mut(&sid) {
+            p.ext.guard.calm(20);
             p.out.push(protocol::update_block(pos, id));
             if let Some(tag) = be {
                 p.out.push(protocol::block_actor_data(pos, &tag));
@@ -647,11 +648,29 @@ impl Server {
         if sign.get("IsWaxed").and_then(|t| t.as_i64()).unwrap_or(0) != 0 {
             return Ok(());
         }
-        for side_key in ["FrontText", "BackText"] {
+        for (side_key, side) in [("FrontText", "front"), ("BackText", "back")] {
             if let Some(text) = incoming.get(side_key).and_then(|t| t.get("Text")).and_then(|t| t.as_str()) {
-                let clean: String = text.chars().filter(|c| *c == '\n' || !c.is_control()).take(256).collect();
+                let clean = |t: &str| -> String { t.chars().filter(|c| *c == '\n' || !c.is_control()).take(256).collect() };
+                let mut clean_text = clean(text);
+                let old = sign.get(side_key).and_then(|t| t.get("Text")).and_then(|t| t.as_str()).unwrap_or("");
+                if old != clean_text {
+                    let mut ev = self.block_event_json("sign", sid, world, pos, bid);
+                    ev["side"] = side.into();
+                    ev["text"] = clean_text.clone().into();
+                    let Some(set) = self.plugins_ask(ev) else {
+                        // shows what is really written
+                        let pk = protocol::block_actor_data(pos, &sign);
+                        if let Some(p) = self.players.get_mut(&sid) {
+                            p.out.push(pk);
+                        }
+                        return Ok(());
+                    };
+                    if let Some(t) = set.get("text").and_then(|t| t.as_str()) {
+                        clean_text = clean(t);
+                    }
+                }
                 let mut side_compound = sign.get(side_key).cloned().unwrap_or_else(Tag::empty_compound);
-                side_compound.set("Text", Tag::String(clean));
+                side_compound.set("Text", Tag::String(clean_text));
                 sign.set(side_key, side_compound);
             }
         }

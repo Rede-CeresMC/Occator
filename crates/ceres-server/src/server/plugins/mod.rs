@@ -20,6 +20,7 @@ use std::path::{Path, PathBuf};
 mod api;
 mod events;
 mod host;
+mod watch;
 
 pub(crate) const DIR: &str = "plugins";
 

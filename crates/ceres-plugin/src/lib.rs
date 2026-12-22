@@ -37,7 +37,9 @@ mod storage;
 mod world;
 
 pub use entity::{Entity, EntityBuilder};
-pub use event::{AttackEvent, DamageEvent, DeathEvent, ExplodeEvent, ProjectileHitEvent, RespawnEvent};
+pub use event::{
+    AttackEvent, DamageEvent, DeathEvent, ExplodeEvent, InventoryMove, LoginEvent, Place, ProjectileHitEvent, RespawnEvent, SignEvent,
+};
 pub use item::{Item, ItemLock};
 pub use player::{GameMode, PlayerInfo, Slot};
 pub use storage::Storage;
@@ -395,6 +397,12 @@ pub trait Plugin {
     fn on_explode(&mut self, event: &mut ExplodeEvent) {}
     /// A player's projectile hit something. Cancelling removes it with no effect.
     fn on_projectile_hit(&mut self, event: &mut ProjectileHitEvent) {}
+    /// The anti-cheat saw something no client does (`fly`, `speed`, `reach`, `timer`...). `score`
+    /// grows with every time and is forgiven slowly: a good reason to act is a high score, not one
+    /// event. Return false when your plugin knows why (a jump pad of yours...): it does not count.
+    fn on_cheat(&mut self, player: &Player, check: &str, detail: &str, score: f32) -> bool {
+        true
+    }
     /// A player clicked an entity of this plugin (`attack`: hit it).
     fn on_entity_click(&mut self, player: &Player, entity: Entity, attack: bool) {}
     /// A player is about to pick an item up; only after `listen(&["pickup"])`. Return false to
@@ -407,6 +415,37 @@ pub trait Plugin {
     fn on_consume(&mut self, player: &Player, item: &Item) -> bool {
         true
     }
+    /// Someone is logging in, before anything is loaded: the place for bans, queues, allow lists.
+    fn on_login(&mut self, event: &mut LoginEvent) {}
+    /// A player walked into another block; only after `listen(&["move"])`. Feet positions. Return
+    /// false to keep them where they were.
+    fn on_move(&mut self, player: &Player, from: [f64; 3], to: [f64; 3]) -> bool {
+        true
+    }
+    /// A player started or stopped something: "sneak", "sprint", "swim", "glide", "crawl", "fly" or
+    /// "jump"; only after `listen(&["toggle"])`. Only "fly" can be refused (return false): with
+    /// `may_fly` set, that is how a double jump is made.
+    fn on_toggle(&mut self, player: &Player, action: &str, on: bool) -> bool {
+        true
+    }
+    /// A player chose another slot of the hotbar; only after `listen(&["held_item"])`. Return false
+    /// to go back to the slot they had.
+    fn on_held_item(&mut self, player: &Player, slot: u32, item: Option<&Item>) -> bool {
+        true
+    }
+    /// A player swung their arm (hit the air, a block or someone); only after `listen(&["swing"])`.
+    fn on_swing(&mut self, player: &Player) {}
+    /// A player moves an item in the inventory or in an open container; only after
+    /// `listen(&["inventory"])`. Return false to refuse it.
+    fn on_inventory_move(&mut self, event: &InventoryMove) -> bool {
+        true
+    }
+    /// A player is about to craft (table, 2x2 grid, stonecutter, smithing table). Return false to refuse.
+    fn on_craft(&mut self, player: &Player, item: &Item) -> bool {
+        true
+    }
+    /// A player finished writing a sign: the text can be changed, or the whole change cancelled.
+    fn on_sign(&mut self, event: &mut SignEvent) {}
     /// A player answered (or closed) a form this plugin sent.
     fn on_form(&mut self, player: &Player, form: &str, response: FormResponse) {}
     /// A task from [`schedule`] / [`schedule_repeating`] is due.
@@ -513,6 +552,12 @@ mod host {
     }
 }
 
+fn block_of(e: &Value) -> Block {
+    let n = |k: &str| e[k].as_i64().unwrap_or(0) as i32;
+    let t = |k: &str| e[k].as_str().unwrap_or_default().to_string();
+    Block { name: t("block"), world: t("world"), x: n("x"), y: n("y"), z: n("z") }
+}
+
 /// Used by [`plugin!`]: routes one event from the server to the plugin.
 #[doc(hidden)]
 pub fn dispatch(plugin: &mut dyn Plugin, event: &[u8]) {
@@ -550,6 +595,12 @@ pub fn dispatch(plugin: &mut dyn Plugin, event: &[u8]) {
             plugin.on_respawn(&mut ev);
             ev.finish();
         }
+        "cheat" => {
+            let (check, detail) = (e["check"].as_str().unwrap_or_default(), e["detail"].as_str().unwrap_or_default());
+            if !plugin.on_cheat(&player(), check, detail, e["score"].as_f64().unwrap_or(0.0) as f32) {
+                call(json!({"op": "cancel"}));
+            }
+        }
         "entity_click" => plugin.on_entity_click(&player(), Entity::from_id(e["entity"].as_i64().unwrap_or(0)), e["attack"] == true),
         "pickup" => {
             if Item::read(&e["item"]).is_some_and(|item| !plugin.on_pickup(&player(), &item)) {
@@ -558,6 +609,31 @@ pub fn dispatch(plugin: &mut dyn Plugin, event: &[u8]) {
         }
         "consume" => {
             if Item::read(&e["item"]).is_some_and(|item| !plugin.on_consume(&player(), &item)) {
+                call(json!({"op": "cancel"}));
+            }
+        }
+        "login" => {
+            let mut ev = LoginEvent::read(&e);
+            plugin.on_login(&mut ev);
+            ev.finish();
+        }
+        "sign" => {
+            let mut ev = SignEvent::read(&e, block_of(&e));
+            plugin.on_sign(&mut ev);
+            ev.finish();
+        }
+        "swing" => plugin.on_swing(&player()),
+        "move" | "toggle" | "held_item" | "inventory" | "craft" => {
+            let place = |v: &Value| -> [f64; 3] { std::array::from_fn(|i| v[i].as_f64().unwrap_or(0.0)) };
+            let item = || Item::read(&e["item"]);
+            let allowed = match e["event"].as_str().unwrap_or_default() {
+                "move" => plugin.on_move(&player(), place(&e["from"]), place(&e["to"])),
+                "toggle" => plugin.on_toggle(&player(), e["action"].as_str().unwrap_or_default(), e["on"] == true),
+                "held_item" => plugin.on_held_item(&player(), e["slot"].as_u64().unwrap_or(0) as u32, item().as_ref()),
+                "inventory" => plugin.on_inventory_move(&InventoryMove::read(&e)),
+                _ => item().is_none_or(|i| plugin.on_craft(&player(), &i)),
+            };
+            if !allowed {
                 call(json!({"op": "cancel"}));
             }
         }
@@ -574,13 +650,7 @@ pub fn dispatch(plugin: &mut dyn Plugin, event: &[u8]) {
         }
         "task" => plugin.on_task(e["task"].as_u64().unwrap_or(0) as u32),
         "chat" | "block_break" | "block_place" | "block_interact" | "item_use" | "item_drop" => {
-            let block = || Block {
-                name: e["block"].as_str().unwrap_or_default().to_string(),
-                world: e["world"].as_str().unwrap_or_default().to_string(),
-                x: e["x"].as_i64().unwrap_or(0) as i32,
-                y: e["y"].as_i64().unwrap_or(0) as i32,
-                z: e["z"].as_i64().unwrap_or(0) as i32,
-            };
+            let block = || block_of(&e);
             let allowed = match e["event"].as_str().unwrap_or_default() {
                 "chat" => plugin.on_chat(&player(), e["message"].as_str().unwrap_or_default()),
                 "block_break" => plugin.on_block_break(&player(), &block()),

@@ -486,6 +486,10 @@ impl Server {
         if vic.ext.hidden.contains(&att.entity_id) || att.ext.hidden.contains(&vic.entity_id) {
             return refuse("one of them does not see the other");
         }
+        if !self.guard_attack(attacker_sid, victim_sid) {
+            return refuse("not possible (anti-cheat)");
+        }
+        let (Some(att), Some(vic)) = (self.players.get(&attacker_sid), self.players.get(&victim_sid)) else { return };
         let d2: f32 = (0..3).map(|i| (att.pos[i] - vic.pos[i]).powi(2)).sum();
         if d2 > rules.reach * rules.reach {
             return refuse(&format!("out of reach ({:.1} blocks)", d2.sqrt()));

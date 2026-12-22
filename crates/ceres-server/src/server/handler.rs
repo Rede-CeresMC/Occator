@@ -146,6 +146,20 @@ impl Server {
                     self.kick(sid, &reason);
                     return Ok(());
                 }
+                let ev = serde_json::json!({
+                    "event": "login", "player": name, "xuid": xuid, "verified": verified, "address": ip.to_string(), "op": is_op,
+                });
+                let answer = self.plugins_ask(ev);
+                let refused = match &answer {
+                    None => Some("§cVocê não pode entrar agora."),
+                    Some(set) => set.get("reason").and_then(|r| r.as_str()),
+                };
+                if let Some(reason) = refused {
+                    let reason = reason.to_string();
+                    println!("[Game] a plugin refused {name}: {reason}");
+                    self.kick(sid, &reason);
+                    return Ok(());
+                }
                 let online = self.players.values().filter(|q| q.state == State::Spawned).count();
                 if online >= self.cfg.max_players && !is_op {
                     self.kick(sid, "§cO servidor está cheio!");
@@ -289,6 +303,10 @@ impl Server {
                 }
             }
             (State::Spawned, sleep::PLAYER_ACTION) => self.on_player_action(sid, &mut r)?,
+            (State::Spawned, anticheat::LATENCY) => {
+                let value = r.f64_le()?.to_bits();
+                p.ext.guard.on_answer(value);
+            }
             (State::Spawned, 0x44) => {
                 // MapInfoRequest: map id (the pixels the client lists are not needed)
                 let id = r.varlong()?;
@@ -322,7 +340,8 @@ impl Server {
                         InvTransaction::UseItem(u) => self.on_use_item(sid, u),
                         InvTransaction::Release => self.on_release_item(sid),
                         InvTransaction::Drop { slot, count, expected } => {
-                            if !self.item_drop_allowed(sid, expected.id) {
+                            let locked = self.players.get(&sid).is_some_and(|p| p.ext.lock_inventory);
+                            if locked || !self.item_drop_allowed(sid, expected.id) {
                                 self.sync_full_inventory(sid);
                                 return Ok(());
                             }

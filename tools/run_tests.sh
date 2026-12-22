@@ -121,6 +121,7 @@ if [ "$PART_N" -eq 1 ]; then RESTART_TESTS+=(blocks_test.py containers_test.py);
 if [ "$PART_N" -eq "$PARTS" ]; then RESTART_TESTS+=(mobs_test.py); fi
 TESTS=(
     "smoke_client.py"
+    "events_test.py"
     "inventory_test.py"
     "commands_test.py"
     "enderchest_test.py"

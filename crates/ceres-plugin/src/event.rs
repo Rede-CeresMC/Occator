@@ -1,7 +1,7 @@
 //! Events a plugin can change. Fields marked "changeable" are sent back to the server when they
 //! differ from what came in.
 
-use crate::{Entity, Player, Value, call, json};
+use crate::{Entity, Item, Player, Value, call, json};
 
 fn text(v: &Value) -> String {
     v.as_str().unwrap_or_default().to_string()
@@ -41,7 +41,143 @@ macro_rules! cancellable {
         }
     )*};
 }
-cancellable!(DamageEvent, AttackEvent, DeathEvent, ExplodeEvent, ProjectileHitEvent);
+cancellable!(DamageEvent, AttackEvent, DeathEvent, ExplodeEvent, ProjectileHitEvent, SignEvent);
+
+/// Someone is logging in: not in the game yet, so nothing can be sent to them.
+#[derive(Debug, Clone)]
+pub struct LoginEvent {
+    pub name: String,
+    /// Xbox account number (empty when the account was not verified)
+    pub xuid: String,
+    pub verified: bool,
+    pub address: String,
+    pub op: bool,
+    refused: Option<String>,
+}
+
+impl LoginEvent {
+    pub(crate) fn read(e: &Value) -> Self {
+        LoginEvent {
+            name: text(&e["player"]),
+            xuid: text(&e["xuid"]),
+            verified: e["verified"] == true,
+            address: text(&e["address"]),
+            op: e["op"] == true,
+            refused: None,
+        }
+    }
+
+    /// Does not let them in; `reason` is what they see.
+    pub fn refuse(&mut self, reason: &str) {
+        self.refused = Some(reason.to_string());
+    }
+
+    pub(crate) fn finish(self) {
+        if let Some(r) = self.refused {
+            answer(false, vec![("reason", json!(r))]);
+        }
+    }
+}
+
+/// A sign is about to change.
+#[derive(Debug, Clone)]
+pub struct SignEvent {
+    pub player: Player,
+    pub block: crate::Block,
+    /// the back side is being written, not the front
+    pub back: bool,
+    /// lines separated by `\n` (changeable)
+    pub text: String,
+    before: String,
+    cancelled: bool,
+}
+
+impl SignEvent {
+    pub(crate) fn read(e: &Value, block: crate::Block) -> Self {
+        let t = text(&e["text"]);
+        SignEvent {
+            player: Player::new(text(&e["player"])),
+            block,
+            back: e["side"] == "back",
+            before: t.clone(),
+            text: t,
+            cancelled: false,
+        }
+    }
+
+    pub(crate) fn finish(self) {
+        let changes = if self.text != self.before { vec![("text", json!(self.text))] } else { vec![] };
+        answer(self.cancelled, changes);
+    }
+}
+
+/// Where a slot is, in [`InventoryMove`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Place {
+    /// 0-8 hotbar, 9-35 the rest
+    Main,
+    /// 0 helmet to 3 boots
+    Armor,
+    Offhand,
+    /// held by the mouse
+    Cursor,
+    /// the chest, barrel, furnace... that is open
+    Container,
+    CraftGrid,
+    /// slots of an anvil, enchanting table, grindstone...
+    Station,
+    /// just crafted, or taken from the creative menu
+    Created,
+    /// thrown on the ground
+    Ground,
+}
+
+impl Place {
+    fn read(v: &Value) -> Place {
+        match v.as_str().unwrap_or_default() {
+            "main" => Place::Main,
+            "armor" => Place::Armor,
+            "offhand" => Place::Offhand,
+            "cursor" => Place::Cursor,
+            "container" => Place::Container,
+            "craft" => Place::CraftGrid,
+            "station" => Place::Station,
+            "created" => Place::Created,
+            _ => Place::Ground,
+        }
+    }
+}
+
+/// A player moves an item inside the inventory or an open container.
+#[derive(Debug, Clone)]
+pub struct InventoryMove {
+    pub player: Player,
+    /// what moves (None: it was just made in the same click)
+    pub item: Option<Item>,
+    pub count: u32,
+    pub from: (Place, u32),
+    pub to: (Place, u32),
+    /// what is already there (it comes back to `from` when it is another item)
+    pub replaced: Option<Item>,
+    /// the open block and where it is
+    pub container: Option<(String, [i32; 3])>,
+}
+
+impl InventoryMove {
+    pub(crate) fn read(e: &Value) -> Self {
+        let slot = |k: &str| e[k].as_u64().unwrap_or(0) as u32;
+        let at = &e["container_pos"];
+        InventoryMove {
+            player: Player::new(text(&e["player"])),
+            item: Item::read(&e["item"]),
+            count: slot("count"),
+            from: (Place::read(&e["from"]), slot("from_slot")),
+            to: (Place::read(&e["to"]), slot("to_slot")),
+            replaced: Item::read(&e["to_item"]),
+            container: e["container"].as_str().map(|b| (b.to_string(), std::array::from_fn(|i| at[i].as_i64().unwrap_or(0) as i32))),
+        }
+    }
+}
 
 #[derive(Debug, Clone)]
 pub struct DamageEvent {

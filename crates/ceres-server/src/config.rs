@@ -15,6 +15,7 @@ white-list=off
 pvp=on
 keep-inventory=off
 survival=off
+anticheat=alert
 force-resource-packs=on
 spawn-animals=on
 spawn-monsters=on
@@ -36,6 +37,8 @@ pub struct Config {
     pub chunks_per_tick: usize,
     pub white_list: bool,
     pub pvp: bool,
+    /// off, alert (tell the staff) or on (also undo)
+    pub anticheat: String,
     /// Worlds opened at start, besides the default one (None: every folder in worlds/).
     pub load_worlds: Option<Vec<String>>,
     /// Vanilla survival: mobs that appear by themselves, spawners, hunger, plants growing. Off, the
@@ -123,6 +126,7 @@ impl Config {
             chunks_per_tick: 8,
             white_list: flag(&get("white-list", "off")),
             pvp: flag(&get("pvp", "on")),
+            anticheat: get("anticheat", "alert"),
             load_worlds: match get("load-worlds", "all").trim() {
                 "all" => None,
                 list => Some(list.split(',').map(|w| w.trim().to_lowercase()).filter(|w| !w.is_empty()).collect()),

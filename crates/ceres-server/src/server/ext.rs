@@ -29,6 +29,8 @@ pub(crate) struct PlayerExt {
     pub no_fall_until: u64,
     /// the player's inventory cannot be rearranged (menus, spectator items)
     pub lock_inventory: bool,
+    /// what the anti-cheat remembers
+    pub guard: anticheat::Guard,
 }
 
 impl Default for PlayerExt {
@@ -48,6 +50,7 @@ impl Default for PlayerExt {
             last_puppet_click: 0,
             no_fall_until: 0,
             lock_inventory: false,
+            guard: anticheat::Guard::default(),
         }
     }
 }

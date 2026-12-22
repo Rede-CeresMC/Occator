@@ -1,0 +1,43 @@
+<!-- title: Anti-cheat -->
+<p class="lead">The server compares what each client says with what the game allows, tick by tick. It needs nothing installed, and plugins decide the punishment.</p>
+
+<h2 id="modes">Turning it on</h2>
+<p><code>anticheat=</code> in <code>server.properties</code>, or <code>/ac &lt;mode&gt;</code> until the next restart:</p>
+<table>
+  <tr><th>Mode</th><th>What happens</th></tr>
+  <tr><td><code>off</code></td><td>nothing is watched</td></tr>
+  <tr><td><code>alert</code> (default)</td><td>the console, the staff and the plugins are told; the game is not touched</td></tr>
+  <tr><td><code>on</code></td><td>also undoes it: the player goes back to the last good place, and hits that are not possible do not count</td></tr>
+</table>
+<p>Start with <code>alert</code>, look at what appears with your plugins and your maps, then use <code>on</code>. A world can be left out with the rule <code>"anticheat": false</code>. Alerts go to operators and to whoever has the permission <code>occator.anticheat.alerts</code>. <code>/ac</code> lists who has points, and <code>/ac &lt;player&gt;</code> shows one player.</p>
+
+<h2 id="checks">What is checked</h2>
+<table>
+  <tr><th>Check</th><th>Meaning</th></tr>
+  <tr><td><code>fly</code></td><td>rising or hovering with nothing below</td></tr>
+  <tr><td><code>speed</code></td><td>faster than walking, sprinting and jumping allow, with the player's effects and the ground (ice…) taken into account</td></tr>
+  <tr><td><code>no_slow</code></td><td>running at full speed while eating</td></tr>
+  <tr><td><code>velocity</code></td><td>not moving when pushed by a hit</td></tr>
+  <tr><td><code>phase</code></td><td>walking inside solid blocks</td></tr>
+  <tr><td><code>timer</code></td><td>the client's game runs faster than real time</td></tr>
+  <tr><td><code>reach</code></td><td>hitting from more than 3 blocks</td></tr>
+  <tr><td><code>aura</code></td><td>hitting what is behind the player, or several players at the same instant</td></tr>
+  <tr><td><code>autoclicker</code></td><td>more than 30 hits in a second</td></tr>
+  <tr><td><code>bad_angle</code></td><td>a view angle no client sends</td></tr>
+</table>
+<p><strong>Lag is not cheating.</strong> The server attaches a small confirmation to what it sends, so it knows what was already on the player's screen: a push only counts after it arrived, and the distance of a hit is measured to where the target was <em>for the attacker</em>. A connection that stops and then sends everything at once is also expected.</p>
+<p>Players in creative, spectating, allowed to fly, riding or gliding are not checked for movement, and a teleport or <code>launch</code> by a plugin is always accepted.</p>
+
+<h2 id="plugins">In a plugin</h2>
+<div class="sig">fn on_cheat(&amp;mut self, player: &amp;Player, check: &amp;str, detail: &amp;str, score: f32) -&gt; bool</div>
+<p>Called each time. <code>score</code> adds 1 every time and loses 1 per minute. Return <code>false</code> when your plugin knows the reason: it is not counted, nobody is told and nothing is undone.</p>
+<pre><code class="language-rust">fn on_cheat(&amp;mut self, player: &amp;Player, check: &amp;str, detail: &amp;str, score: f32) -&gt; bool {
+    if check == "speed" &amp;&amp; self.on_boost_pad(player) {
+        return false; // our own doing
+    }
+    if score &gt;= 15.0 {
+        player.kick("§cUnfair advantage");
+    }
+    true
+}</code></pre>
+<div class="tip"><p>Act on a high score, never on a single event.</p></div>

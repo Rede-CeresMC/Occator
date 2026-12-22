@@ -13,7 +13,7 @@ struct Teste {
 
 impl Plugin for Teste {
     fn on_enable(&mut self) {
-        listen(&["pickup"]);
+        listen(&["pickup", "move", "toggle", "held_item", "swing", "inventory"]);
         register_command("formteste", "Teste de formulário");
         register_command("formcampos", "Teste de formulário com campos");
         register_command("placar", "Teste de scoreboard e bossbar");
@@ -120,6 +120,67 @@ impl Plugin for Teste {
         item.id != "minecraft:bedrock"
     }
 
+    fn on_login(&mut self, event: &mut LoginEvent) {
+        if event.name == "BotBanido" {
+            event.refuse("§cBanido pelo plugin");
+        }
+    }
+
+    // /modo olha: every one of these is told in the chat; /modo tranca: refused as well
+    fn on_move(&mut self, player: &Player, from: [f64; 3], to: [f64; 3]) -> bool {
+        if self.watching() {
+            player.send_message(&format!("move {:.0} {:.0}", from[0].floor(), to[0].floor()));
+        }
+        self.mode != "tranca"
+    }
+
+    fn on_toggle(&mut self, player: &Player, action: &str, on: bool) -> bool {
+        if self.watching() {
+            player.send_message(&format!("toggle {action} {on}"));
+        }
+        self.mode != "tranca"
+    }
+
+    fn on_held_item(&mut self, player: &Player, slot: u32, item: Option<&Item>) -> bool {
+        if self.watching() {
+            player.send_message(&format!("held {slot} {}", item.map_or("nada", |i| &i.id)));
+        }
+        self.mode != "tranca"
+    }
+
+    fn on_swing(&mut self, player: &Player) {
+        if self.watching() {
+            player.send_message("swing");
+        }
+    }
+
+    fn on_inventory_move(&mut self, event: &InventoryMove) -> bool {
+        if self.watching() {
+            let id = event.item.as_ref().map_or("nada", |i| &i.id);
+            event.player.send_message(&format!("inventory {id} x{} {:?} {:?}", event.count, event.from, event.to));
+        }
+        self.mode != "tranca"
+    }
+
+    fn on_craft(&mut self, player: &Player, item: &Item) -> bool {
+        if self.watching() {
+            player.send_message(&format!("craft {} x{}", item.id, item.count));
+        }
+        self.mode != "tranca"
+    }
+
+    fn on_sign(&mut self, event: &mut SignEvent) {
+        if self.mode == "tranca" {
+            event.cancel();
+        } else {
+            event.text = event.text.replace("feio", "****");
+        }
+    }
+
+    fn on_cheat(&mut self, _player: &Player, check: &str, _detail: &str, _score: f32) -> bool {
+        self.mode != format!("perdoa {check}")
+    }
+
     fn on_chat(&mut self, _player: &Player, message: &str) -> bool {
         !message.contains("proibido")
     }
@@ -130,6 +191,12 @@ impl Plugin for Teste {
 
     fn on_block_place(&mut self, _player: &Player, block: &Block) -> bool {
         block.name != "minecraft:diamond_block"
+    }
+}
+
+impl Teste {
+    fn watching(&self) -> bool {
+        self.mode == "olha" || self.mode == "tranca"
     }
 }
 

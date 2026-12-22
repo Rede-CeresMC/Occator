@@ -23,7 +23,9 @@ Meta: fazer um servidor inteiro (BedWars, FFA, duels, rankup...) só com plugins
 - [ ] conferir o visual num cliente de verdade
 
 ## D. Anti-cheat do servidor
-- [ ] movimento (velocidade, voo, timer) · [ ] combate (alcance, cps, aura) · [ ] blocos · [ ] evento para plugins
+- [x] movimento (velocidade, voo, timer, atravessar) · [x] combate (alcance, cps, aura, empurrão ignorado) · [x] evento `on_cheat`
+- [x] bots honestos com lag e trapaceiros nas três versões: `tools/run_anticheat.sh`; padrão `anticheat=alert` (só avisa)
+- [ ] ver com jogadores de verdade antes de usar `on`
 
 ## E. BedWars (`plugins-exemplo/BedWars`)
 - [x] filas, gaiolas, escolha de time · [x] geradores · [x] lojas · [x] camas, respawn, abate final · [x] melhorias e armadilhas

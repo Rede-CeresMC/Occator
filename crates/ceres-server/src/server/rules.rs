@@ -43,6 +43,8 @@ pub(crate) struct WorldRules {
     pub criticals: bool,
     /// everything a player deals is multiplied by this
     pub damage_factor: f32,
+    /// the anti-cheat watches this world (when it is on at all)
+    pub anticheat: bool,
 }
 
 impl WorldRules {
@@ -71,6 +73,7 @@ impl WorldRules {
             reach: 6.0,
             criticals: true,
             damage_factor: 1.0,
+            anticheat: true,
         }
     }
 
@@ -111,6 +114,7 @@ impl WorldRules {
                 "reach" => set!(reach, f.map(|f| f.clamp(0.0, 32.0))),
                 "criticals" => set!(criticals, b),
                 "damage_factor" => set!(damage_factor, f.map(|f| f.max(0.0))),
+                "anticheat" => set!(anticheat, b),
                 _ => unknown.push(k.clone()),
             }
         }
@@ -127,7 +131,7 @@ impl WorldRules {
             "void_y": self.void_y, "void_damage": self.void_damage,
             "kb_horizontal": self.kb_horizontal, "kb_vertical": self.kb_vertical, "kb_enchant": self.kb_enchant,
             "hit_delay": self.hit_delay, "reach": self.reach, "criticals": self.criticals,
-            "damage_factor": self.damage_factor,
+            "damage_factor": self.damage_factor, "anticheat": self.anticheat,
         })
     }
 }

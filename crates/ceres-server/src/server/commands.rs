@@ -88,6 +88,7 @@ impl Server {
             cmd("list", "Mostra quem está online", vec![vec![]]),
             cmd("worlds", "Lista os mundos carregados", vec![vec![]]),
             cmd("tps", "Mostra o TPS e estatísticas do servidor", vec![vec![]]),
+            cmd("ac", "Anti-cheat: modo (off, alert, on) e pontos dos jogadores", vec![vec![Param::opt("modo", T::String)]]),
             cmd("say", "Manda uma mensagem para todos", vec![vec![Param::new("mensagem", T::Message)]]),
             cmd(
                 "gamemode",
@@ -434,6 +435,7 @@ impl Server {
         self.close_container(sid, true);
         let time = self.worlds.worlds[world].time as i32;
         let p = self.players.get_mut(&sid).unwrap();
+        p.ext.guard.moved_by_server(40);
         for e in gone {
             p.out.push(protocol::remove_actor(e));
         }
@@ -477,6 +479,7 @@ impl Server {
         let node = match name.as_str() {
             "?" => "help",
             "status" => "tps",
+            "anticheat" => "ac",
             "save" => "save-all",
             "perms" => "perm",
             n => n,
@@ -532,6 +535,7 @@ impl Server {
                     .collect();
                 self.reply(sender, &format!("§6Mundos:§r {}", list.join(", ")));
             }
+            "ac" => self.cmd_anticheat(sender, &args),
             "tps" | "status" => {
                 let line = self.status_line();
                 self.reply(sender, &line);

@@ -29,6 +29,7 @@ mod permissions;
 mod redstone;
 mod connections;
 mod commands;
+mod anticheat;
 mod containers;
 mod defense;
 mod doublechest;
@@ -221,6 +222,9 @@ pub struct Server {
     /// rules of the worlds that have their own (the others use `default_rules`)
     world_rules: HashMap<usize, rules::WorldRules>,
     default_rules: rules::WorldRules,
+    anticheat: anticheat::Mode,
+    /// what the anti-cheat thinks of each block id
+    block_kinds: anticheat::Kinds,
     /// chat messages when someone joins or leaves ("{player}" = the name; None = silent)
     join_message: Option<String>,
     quit_message: Option<String>,
@@ -310,6 +314,8 @@ impl Server {
         Server {
             world_rules: HashMap::new(),
             default_rules: rules::WorldRules::from_config(&cfg),
+            anticheat: anticheat::Mode::parse(&cfg.anticheat).unwrap_or(anticheat::Mode::Alert),
+            block_kinds: HashMap::new(),
             join_message: Some("§e{player} entrou no jogo".into()),
             quit_message: Some("§e{player} saiu do jogo".into()),
             auth_keys,

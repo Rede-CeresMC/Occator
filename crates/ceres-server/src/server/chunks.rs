@@ -41,7 +41,9 @@ impl Server {
         let mut time_syncs: Vec<(usize, i32)> = Vec::new();
         let mut weather_cleared: Vec<usize> = Vec::new();
 
+        let tick = self.ticks;
         for (wi, w) in self.worlds.worlds.iter_mut().enumerate() {
+            w.now = tick;
             if w.do_daylight_cycle {
                 w.time = w.time.wrapping_add(1);
                 if self.ticks % 200 == 0 {
@@ -122,6 +124,7 @@ impl Server {
                 self.liquid_queue.entry((i, p)).or_insert(self.ticks + 1);
             }
         }
+        let (tick, guarding) = (self.ticks, self.anticheat != anticheat::Mode::Off);
         let sids: Vec<SessionId> = self.players.keys().copied().collect();
         for sid in sids {
             let Some(p) = self.players.get_mut(&sid) else { continue };
@@ -130,6 +133,9 @@ impl Server {
             }
             // anything queued before the chunks must reach the client first (publisher update)
             if !p.out.is_empty() {
+                if guarding && p.state == State::Spawned {
+                    p.ext.guard.before_send(p.entity_id, tick, &mut p.out);
+                }
                 // packets are built for 1.26.60: rewrite the ones whose layout changed in the player's version
                 protocol::compat::rewrite_all(p.protocol, &mut p.out);
                 let batch = protocol::encode_batch(&p.out, p.compression);
@@ -191,6 +197,7 @@ impl Server {
 
     pub(crate) fn flush_players(&mut self) {
         let mut closing = Vec::new();
+        let (tick, guarding) = (self.ticks, self.anticheat != anticheat::Mode::Off);
         for (sid, p) in self.players.iter_mut() {
             crate::prof::time(crate::prof::Stage::Sidebar, || p.flush_sidebar());
             if !p.out.is_empty() {
@@ -198,6 +205,9 @@ impl Server {
                     let ids: Vec<String> =
                         p.out.iter().map(|pk| format!("0x{:02x}", R::new(pk).uvarint().unwrap_or(0))).collect();
                     println!("[Debug] {sid} -> {}", ids.join(" "));
+                }
+                if guarding && p.state == State::Spawned {
+                    p.ext.guard.before_send(p.entity_id, tick, &mut p.out);
                 }
                 // packets are built for 1.26.60: rewrite the ones whose layout changed in the player's version
                 protocol::compat::rewrite_all(p.protocol, &mut p.out);

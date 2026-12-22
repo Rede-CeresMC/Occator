@@ -63,6 +63,10 @@ impl Server {
         let (world, eid) = (p.world, p.entity_id);
         let pk = protocol::animate_swing(eid);
         self.broadcast(&pk, |other, q| other != sid && q.world == world);
+        if self.any_listener("swing") {
+            let name = self.players.get(&sid).map(|p| p.name.clone()).unwrap_or_default();
+            self.plugin_event_all(serde_json::json!({"event": "swing", "player": name}));
+        }
     }
 
     pub(crate) fn add_player_bundle(&self, p: &Player) -> Option<Vec<Vec<u8>>> {
@@ -246,6 +250,7 @@ impl Server {
         }
         let Some(p) = self.players.get_mut(&sid) else { return Ok(()) };
         if p.dead {
+            p.ext.guard.moved_by_server(40);
             return Ok(());
         }
         if let Some(t) = p.teleport_to {
@@ -254,7 +259,15 @@ impl Server {
                 return Ok(()); // still moving from before the teleport
             }
             p.teleport_to = None;
+            p.ext.guard.arrived(t);
         }
+        if !self.guard_input(sid, pos, pitch) {
+            return Ok(());
+        }
+        if !self.move_allowed(sid, pos) {
+            return Ok(());
+        }
+        let Some(p) = self.players.get_mut(&sid) else { return Ok(()) };
         let moved = p.pos != pos || p.rot != [pitch, yaw, head_yaw];
         if p.actor_state.sprinting && (p.gamemode == 0 || p.gamemode == 2) {
             let d = ((pos[0] - p.pos[0]).powi(2) + (pos[2] - p.pos[2]).powi(2)).sqrt();
@@ -307,7 +320,21 @@ impl Server {
         if tail.has_flag(input_flag::START_JUMPING) {
             let sprinting = self.players.get(&sid).is_some_and(|p| p.actor_state.sprinting);
             self.exhaust(sid, if sprinting { food::exhaustion::SPRINT_JUMP } else { food::exhaustion::JUMP });
+            self.toggle_allowed(sid, "jump", true);
         }
+        let may_fly = self.players.get(&sid).is_some_and(|p| p.can_fly());
+        let wants_to_fly = tail.has_flag(input_flag::START_FLYING) && may_fly;
+        if wants_to_fly && !self.toggle_allowed(sid, "fly", true) {
+            // back to walking, on the player's screen too
+            if let Some(p) = self.players.get_mut(&sid) {
+                p.flying = false;
+            }
+            if let Some(pk) = self.players.get(&sid).map(|p| protocol::update_abilities(&self.abilities_of(p))) {
+                self.players.get_mut(&sid).unwrap().out.push(pk);
+            }
+            return;
+        }
+        let was_flying = self.players.get(&sid).is_some_and(|p| p.flying);
         let Some(p) = self.players.get_mut(&sid) else { return };
         let old = p.actor_state;
         if tail.has_flag(input_flag::START_SNEAKING) {
@@ -335,14 +362,29 @@ impl Server {
         } else if tail.has_flag(input_flag::STOP_CRAWLING) {
             p.actor_state.crawling = false;
         }
-        if tail.has_flag(input_flag::START_FLYING) && p.can_fly() {
+        if wants_to_fly {
             p.flying = true;
             p.fall_start_y = None;
         } else if tail.has_flag(input_flag::STOP_FLYING) {
             p.flying = false;
         }
-        if p.actor_state != old {
+        let (new, stopped_flying) = (p.actor_state, was_flying && !p.flying);
+        if new != old {
             self.sync_actor_state(sid);
+        }
+        if stopped_flying {
+            self.toggle_allowed(sid, "fly", false);
+        }
+        for (action, a, b) in [
+            ("sneak", old.sneaking, new.sneaking),
+            ("sprint", old.sprinting, new.sprinting),
+            ("swim", old.swimming, new.swimming),
+            ("glide", old.gliding, new.gliding),
+            ("crawl", old.crawling, new.crawling),
+        ] {
+            if a != b {
+                self.toggle_allowed(sid, action, b);
+            }
         }
     }
 
