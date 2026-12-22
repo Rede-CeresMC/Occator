@@ -54,8 +54,9 @@ Meta: fazer um servidor inteiro (BedWars, FFA, duels, rankup...) só com plugins
 - [x] sufocar só dentro de cubo cheio (antes portas, cercas, escadas e vidro tiravam vida)
 - [x] quem caiu volta com o mesmo nome assim que a conexão velha fica 3 s quieta (antes ~15 s), com tudo o que tinha: `tools/rejoin_test.py`
 - [x] entrar e sair sem parar (683 visitas em 400 s): memória estável em 108 MB: `tools/run_load.sh churn [segundos]`
+- [x] pacotes estragados não derrubam o servidor (277 mil em quatro rodadas, nenhuma queda): `tools/run_fuzz.sh [segundos] [semente]`
 
-## Situação em 22/12, 17h30
+## Situação em 22/12, 18h05
 - Feito: base síncrona dos plugins (pedido respondido na hora, eventos que o plugin altera), regras por mundo,
   causa e autor de cada dano, explosão configurável com evento, mundos que descarregam/copiam/resetam.
 - `ceres-plugin` tem os tipos: `Item`, `Player`, `World`, `Storage`, eventos alteráveis (dano, morte, renascer, explosão...).

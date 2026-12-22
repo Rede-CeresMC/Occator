@@ -9,6 +9,8 @@
 import base64, json, random, socket, struct, time, zlib
 
 MAGIC = bytes.fromhex("00ffff00fefefefefdfdfdfd12345678")
+# CERES_RECORD=<file>: every packet sent is also written there (what fuzz_test.py changes)
+RECORD = __import__("os").environ.get("CERES_RECORD")
 PROTOCOL = int(__import__("os").environ.get("CERES_PROTOCOL", 2225))
 
 NAMES = {0x02: "PlayStatus", 0x05: "Disconnect", 0x06: "ResourcePacksInfo", 0x07: "ResourcePackStack",
@@ -187,6 +189,9 @@ class Client:
 
     # ---------------------------------------------------------------- game
     def send(self, *packets):
+        if RECORD:
+            with open(RECORD, "a") as f:
+                f.writelines(p.hex() + "\n" for p in packets)
         raw = b"".join(uvarint(len(p)) + p for p in packets)
         if self.compression:
             c = zlib.compressobj(6, zlib.DEFLATED, -15)
