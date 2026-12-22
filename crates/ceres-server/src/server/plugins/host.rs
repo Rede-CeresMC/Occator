@@ -5,7 +5,7 @@ use super::*;
 use wasmi::{Caller, Config, Engine, Linker, Memory, Module, Store, StoreLimits, StoreLimitsBuilder, TypedFunc};
 
 /// instructions a plugin may run per event before it is stopped
-const FUEL_PER_EVENT: u64 = 400_000_000;
+const FUEL_PER_EVENT: u64 = 4_000_000_000;
 const MEMORY_LIMIT: usize = 128 * 1024 * 1024;
 const MAX_REQUEST: usize = 8 * 1024 * 1024;
 

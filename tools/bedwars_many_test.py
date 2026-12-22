@@ -1,4 +1,4 @@
-"""Many matches at once, round after round (tools/run_bedwars.sh many [rounds]): every solo map full of
+"""Many matches at once, round after round (tools/run_bedwars.sh many|full [rounds]): every solo map full of
 bots that walk, build, hit, fall and leave. Nobody may be left behind, the maps must close and the
 memory must settle."""
 import sys, os, struct, time, random, json, threading
@@ -7,8 +7,18 @@ from bedrock_client import Client, read_uvarint, uvarint, svarint, string, place
 
 ROUNDS = int(sys.argv[2]) if len(sys.argv) > 2 else 4
 PID = int(os.environ["SERVER_PID"])
-arenas = {a["name"]: a for a in json.load(open("plugin_data/BedWars/arenas.json"))["arenas"] if a["mode"] == "solo"}
+FULL = os.environ.get("BW_FULL") == "1"  # every map, in its biggest mode, instead of the solo ones
+SIZE = {"solo": 1, "dupla": 2, "squad": 4}
+seats = lambda a: len(a["teams"]) * SIZE[a["mode"]]
+arenas = {}
+for a in json.load(open("plugin_data/BedWars/arenas.json"))["arenas"]:
+    known = next((k for k, v in arenas.items() if v["world"] == a["world"]), None)
+    if a["mode"] == "solo" and not FULL or FULL and (known is None or seats(a) > seats(arenas[known])):
+        if known: del arenas[known]
+        arenas[a["name"]] = a
 maps = sorted(arenas)
+SEATS = [m for m in maps for _ in range(seats(arenas[m]))]
+FIRST = [SEATS.index(m) for m in maps]
 ok = True
 def check(cond, what):
     global ok
@@ -32,7 +42,7 @@ def api(op, **f):
 go, stop, playing = threading.Event(), threading.Event(), threading.Event()
 over, errors = threading.Event(), []
 def bot(n):
-    name, arena = f"Jog{n:02}", arenas[maps[n // 8]]
+    name, arena = f"Jog{n:03}", arenas[SEATS[n]]
     r = random.Random(n)
     c = Client(name); c.join()
     def runtime(): return next(read_uvarint(d, read_uvarint(d, 0)[1])[0] for p, d in c.received if p == 0x0b)
@@ -41,7 +51,7 @@ def bot(n):
         c.pump(0.1); c.received.clear()
         if not go.is_set() or done == round_now[0]: continue
         done = round_now[0]
-        command(c, f"/bw jogar solo {arena['name']}")
+        command(c, f"/bw jogar {arena['mode']} {arena['name']}")
         while not playing.is_set() and not over.is_set(): c.pump(0.1); c.received.clear()
         while playing.is_set():
             here = None
@@ -61,7 +71,7 @@ def bot(n):
             c.pump(0.08)
     c.close()
 round_now = [0]
-threads = [threading.Thread(target=bot, args=(n,), daemon=True) for n in range(8 * len(maps))]
+threads = [threading.Thread(target=bot, args=(n,), daemon=True) for n in range(len(SEATS))]
 for t in threads: t.start(); time.sleep(0.03)
 api_bot.pump(5)
 base = memory(); print(f"  {len(threads)} bots, {base:.0f} MB")
@@ -73,13 +83,13 @@ for k in range(ROUNDS):
     waiting = [len(api("world.get", world=arenas[m]["world"]).get("players", [])) for m in maps]
     check(open_maps == len(maps) and sum(waiting) == len(threads), f"round {k + 1}: everyone in {open_maps} maps {waiting}")
     playing.set(); api_bot.pump(24)
-    modes = [api("player.get", player=f"Jog{8 * i:02}").get("gamemode") for i in range(len(maps))]
+    modes = [api("player.get", player=f"Jog{FIRST[i]:03}").get("gamemode") for i in range(len(maps))]
     t0, c0 = time.time(), cpu(); api_bot.pump(8); load = (cpu() - c0) / (time.time() - t0)
     peak = memory()
     check(modes.count(0) >= len(maps) - 2, f"they are playing (modes {modes}), {load * 100:.0f}% of a core, {peak:.0f} MB")
     # the last event of the match, in all of them
     for i in range(len(maps)):
-        api("player.command", player=f"Jog{8 * i:02}", line="bwadmin tempo 100000")
+        api("player.command", player=f"Jog{FIRST[i]:03}", line="bwadmin tempo 100000")
     api_bot.pump(3); playing.clear(); api_bot.pump(16)
     left = [arenas[m]["world"] for m in maps if not api("world.get", world=arenas[m]["world"]).get("error")]
     lobby = len(api("world.get", world="world").get("players", []))

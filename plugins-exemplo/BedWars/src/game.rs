@@ -7,7 +7,7 @@ use std::collections::{HashMap, HashSet};
 
 /// Server ticks between two calls of [`Game::tick`].
 pub const STEP: u64 = 2;
-const SECOND: u64 = 20;
+pub const SECOND: u64 = 20;
 
 const RESPAWN_SECONDS: u32 = 5;
 /// to come back after the connection fell
@@ -150,7 +150,7 @@ pub struct Game {
     tnt_placed: Vec<([i32; 3], String)>,
     tnts: Vec<Tnt>,
     eggs: Vec<Egg>,
-    now: u64,
+    pub now: u64,
     /// ticks since the match started
     clock: u64,
     beds_gone_at: Option<u64>,

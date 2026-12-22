@@ -8,7 +8,7 @@ mod shop;
 
 use arena::{Arena, Mode};
 use ceres_plugin::*;
-use game::{Game, Phase, STEP, control, fresh};
+use game::{Game, Phase, SECOND, STEP, control, fresh};
 use std::collections::BTreeMap;
 
 #[derive(Default)]
@@ -98,7 +98,12 @@ impl BedWars {
                 let arena = &free[self.turn % free.len()];
                 let min = self.config.min_players.unwrap_or(arena.max_players() / 2);
                 match Game::open(arena, min, self.config.countdown, &self.config.rules) {
-                    Ok(g) => self.games.push(g),
+                    Ok(mut g) => {
+                        // the work of each second of the matches falls on different ticks
+                        let taken = |slot: &u64| self.games.iter().filter(|g| (g.now - self.ticks) % SECOND == slot * STEP).count();
+                        g.now = self.ticks + (0..SECOND / STEP).min_by_key(taken).unwrap_or(0) * STEP;
+                        self.games.push(g);
+                    }
                     Err(e) => {
                         log(&format!("{}: {e}", arena.name));
                         player.send_message("§cEsse mapa não abriu. Avise a equipe.");

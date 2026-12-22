@@ -59,6 +59,8 @@ Meta: fazer um servidor inteiro (BedWars, FFA, duels, rankup...) só com plugins
 - [x] entrar e sair sem parar (683 visitas em 400 s): memória estável em 108 MB: `tools/run_load.sh churn [segundos]`
 - [x] pacotes estragados não derrubam o servidor (277 mil em quatro rodadas, nenhuma queda): `tools/run_fuzz.sh [segundos] [semente]`
 - [x] 7 partidas de BedWars cheias ao mesmo tempo (56 bots), 3 rodadas: 9% de um núcleo, 137 MB sem crescer: `tools/run_bedwars.sh many [rodadas]`
+- [x] os 10 mapas lotados no maior modo (144 bots): 25% de um núcleo, 177 MB: `tools/run_bedwars.sh full`. Achou e corrigiu: partidas
+  começando no mesmo tick estouravam o limite de instruções e o plugin era desligado
 - [x] lixo mandado para a porta não enche mais o log (até 40 linhas por segundo da rede)
 - [x] reconectar pela mesma porta não deixa jogador fantasma; endereço falsificado não derruba ninguém (cookie do RakNet, pedido só quando preciso); limite de conexões pela metade e de quem não confirma o que recebe
 
