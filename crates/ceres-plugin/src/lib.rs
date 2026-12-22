@@ -29,18 +29,24 @@
 
 pub use serde_json::{Value, json};
 
+mod command;
 mod entity;
 mod event;
+mod general;
 mod item;
+mod outside;
 mod player;
 mod storage;
 mod world;
 
+pub use command::{Command, Param};
 pub use entity::{Entity, EntityBuilder};
 pub use event::{
     AttackEvent, DamageEvent, DeathEvent, ExplodeEvent, InventoryMove, LoginEvent, Place, ProjectileHitEvent, RespawnEvent, SignEvent,
 };
+pub use general::{call_plugin, chance, emit, now, random, random_f64, shuffle};
 pub use item::{Item, ItemLock};
+pub use outside::{HttpRequest, HttpResponse, SqlResult, http_get, sql};
 pub use player::{GameMode, PlayerInfo, Slot};
 pub use storage::Storage;
 pub use world::{Explosion, Generator, World};
@@ -331,6 +337,21 @@ pub trait Plugin {
     fn on_quit(&mut self, player: &Player) {}
     /// A player ran one of the commands this plugin registered.
     fn on_command(&mut self, player: &Player, command: &str, args: &[String]) {}
+    /// The console ran one of the commands this plugin registered.
+    fn on_console_command(&mut self, command: &str, args: &[String]) {
+        log("this command is only for players");
+    }
+    /// Another plugin asks something with [`call_plugin`]. The answer goes straight to it; an error
+    /// too.
+    fn on_request(&mut self, from: &str, name: &str, data: &Value) -> Result<Value, String> {
+        Err(format!("unknown request {name}"))
+    }
+    /// Another plugin told everyone something with [`emit`].
+    fn on_plugin_event(&mut self, from: &str, name: &str, data: &Value) {}
+    /// The answer to a web request ([`HttpRequest`], [`http_get`]).
+    fn on_http(&mut self, request: u32, response: &HttpResponse) {}
+    /// The answer to a query ([`sql`]).
+    fn on_sql(&mut self, request: u32, result: &SqlResult) {}
     /// A player clicked a slot of a menu this plugin opened.
     fn on_menu_click(&mut self, player: &Player, menu: &str, slot: u32) {}
     /// A menu of this plugin was closed (by the player or by the server).
@@ -467,7 +488,8 @@ pub fn cancel_task(task: u32) {
     call(json!({"op": "cancel_task", "task": task}));
 }
 
-/// A command players can use (shown in the command list with autocompletion).
+/// A command players can use (shown in the command list with autocompletion). For typed
+/// parameters, aliases or a permission, see [`Command`].
 pub fn register_command(name: &str, description: &str) {
     call(json!({"op": "register_command", "name": name, "description": description}));
 }
@@ -571,8 +593,26 @@ pub fn dispatch(plugin: &mut dyn Plugin, event: &[u8]) {
         "command" => {
             let args: Vec<String> =
                 e["args"].as_array().map(|a| a.iter().filter_map(|s| s.as_str().map(String::from)).collect()).unwrap_or_default();
-            plugin.on_command(&player(), e["command"].as_str().unwrap_or_default(), &args)
+            let command = e["command"].as_str().unwrap_or_default();
+            if e["player"].is_string() {
+                plugin.on_command(&player(), command, &args)
+            } else {
+                plugin.on_console_command(command, &args)
+            }
         }
+        "request" => {
+            let text = |k: &str| e[k].as_str().unwrap_or_default();
+            let fields = match plugin.on_request(text("from"), text("name"), &e["data"]) {
+                Ok(v) => json!({"answer": v}),
+                Err(why) => json!({"error": why}),
+            };
+            call(json!({"op": "event.set", "fields": fields}));
+        }
+        "plugin_event" => {
+            plugin.on_plugin_event(e["from"].as_str().unwrap_or_default(), e["name"].as_str().unwrap_or_default(), &e["data"])
+        }
+        "http" => plugin.on_http(e["request"].as_u64().unwrap_or(0) as u32, &HttpResponse::read(&e)),
+        "sql" => plugin.on_sql(e["request"].as_u64().unwrap_or(0) as u32, &SqlResult::read(&e)),
         "menu_click" => plugin.on_menu_click(&player(), e["menu"].as_str().unwrap_or_default(), e["slot"].as_u64().unwrap_or(0) as u32),
         "menu_close" => plugin.on_menu_close(&player(), e["menu"].as_str().unwrap_or_default()),
         "damage" => {

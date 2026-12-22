@@ -27,7 +27,9 @@
 <h3 id="plugin-yml"><code>plugin.yml</code></h3>
 <pre><code class="language-yaml">name: MyPlugin
 version: 1.0.0
-description: What the plugin does</code></pre>
+description: What the plugin does
+depend: [Coins]          # optional: these start before it; without them it does not load
+softdepend: [Clans]      # optional: these start before it, when they exist</code></pre>
 <p>Only <code>key: value</code> lines are read; lines starting with <code>#</code> are ignored. Without <code>name</code>, the folder name is used; without <code>version</code>, it shows as <code>?</code>. Plugin names must be unique (case-insensitive): a second plugin with the same name is skipped.</p>
 
 <h3 id="cargo-toml"><code>Cargo.toml</code></h3>

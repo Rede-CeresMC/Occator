@@ -147,7 +147,7 @@ check(not opens(c, n) and not any(p == 0x2f for p, _ in c.received[n:]), "the wi
 n = len(c.received)
 command(c, "/reload", 0.5)
 c.pump(15.0, lambda: any("recarregados".encode() in t for t in texts(c, n)))
-check(any("Plugins recarregados: 2 de 2".encode() in t for t in texts(c, n)), "/reload loads the plugin again")
+check(any("Plugins recarregados: 3 de 4 ligados, §c1 com erro".encode() in t for t in texts(c, n)), "/reload loads the plugins again, and says that one could not be")
 check(any(p == 0x2f for p, _ in c.received[n:]), "the open menu was closed by the reload")
 n = len(c.received)
 command(c, "/menu", 1.0)

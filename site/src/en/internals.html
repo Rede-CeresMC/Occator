@@ -81,7 +81,13 @@
 <table>
   <tr><th><code>op</code></th><th>Fields</th><th>Answer</th></tr>
   <tr><td><code>players</code></td><td>—</td><td><code>{"players": ["Steve", …]}</code></td></tr>
-  <tr><td><code>register_command</code></td><td><code>name</code>, <code>description</code></td><td><code>{"ok": true}</code> (even if the name was rejected)</td></tr>
+  <tr><td><code>register_command</code></td><td><code>name</code>, <code>description</code>, optional <code>aliases</code>, <code>permission</code>, <code>replace</code>, <code>forms</code></td><td><code>{"ok": true}</code> or <code>{"error": …}</code></td></tr>
+  <tr><td><code>time</code> / <code>random</code></td><td>—</td><td><code>{"ms": …}</code> / <code>{"value": …}</code></td></tr>
+  <tr><td><code>plugin.call</code></td><td><code>plugin</code>, <code>name</code>, <code>data</code></td><td><code>{"answer": …}</code></td></tr>
+  <tr><td><code>plugin.emit</code></td><td><code>name</code>, <code>data</code></td><td><code>{"ok": true}</code></td></tr>
+  <tr><td><code>plugin.list</code></td><td>—</td><td><code>{"plugins": [{"name", "version", "enabled"}, …]}</code></td></tr>
+  <tr><td><code>http.send</code></td><td><code>method</code>, <code>url</code>, <code>headers</code>, <code>body</code></td><td><code>{"request": id}</code>; the answer comes in the <code>http</code> event</td></tr>
+  <tr><td><code>sql.query</code></td><td><code>sql</code>, <code>params</code></td><td><code>{"request": id}</code>; the answer comes in the <code>sql</code> event</td></tr>
   <tr><td><code>schedule</code></td><td><code>delay</code>, optional <code>period</code></td><td><code>{"task": id}</code> or <code>{"error": "too many tasks"}</code></td></tr>
   <tr><td><code>cancel_task</code></td><td><code>task</code></td><td><code>{"ok": true}</code></td></tr>
 </table>

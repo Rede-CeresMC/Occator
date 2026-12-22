@@ -162,7 +162,7 @@ impl Server {
             "walk_speed": p.ext.walk_speed, "fly_speed": p.ext.fly_speed, "xp_level": p.xp_level, "xp_points": p.xp_points,
             "fire_ticks": p.fire_ticks, "invisible": p.actor_state.invisible, "immobile": p.actor_state.immobile,
             "scale": p.actor_state.scale_factor(), "nametag": self.nametag_of(p), "score_tag": p.ext.score_tag,
-            "cps": p.cps(self.ticks), "ping": Value::Null, "protocol": p.protocol, "effects": effects,
+            "cps": p.cps(self.ticks), "ping": p.ext.guard.ping.map(|v| v.round() as u32), "protocol": p.protocol, "effects": effects,
             "attacker": p.ext.last_attacker.and_then(|(a, _)| self.players.get(&a)).map(|a| a.name.as_str()),
         });
         v["held_slot"] = json!(p.inventory.held_slot);

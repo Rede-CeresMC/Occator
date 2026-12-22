@@ -11,11 +11,14 @@ Meta: fazer um servidor inteiro (BedWars, FFA, duels, rankup...) só com plugins
 - [x] Jogador: posição, vida, fome, velocidade, voo, efeitos, XP, esconder/mostrar, nametag, som, partícula
 - [x] Item: nome, lore, encantamentos, dano, cor, inquebrável, dados próprios do plugin
 - [x] Inventário: ler/gravar slots, armadura, mão secundária, contar, remover
-- [ ] Eventos de clique e craft no inventário
+- [x] Eventos de clique e craft no inventário, movimento, agachar/pular/voar, slot, placa, login
 - [x] Mundo: blocos, preencher, criar (void/plano/normal), carregar, descarregar, copiar modelo, resetar, regras por mundo
 - [x] Entidades de plugin: NPC, texto flutuante, item/bloco exposto, cliques, bola de fogo, evento de coleta
 - [x] Combate por mundo: knockback, intervalo de golpes, alcance
 - [x] Explosão com lista de blocos
+- [x] Comandos com parâmetros conferidos, apelidos, permissão, pelo console e no lugar dos do servidor
+- [x] Conversa entre plugins (`call_plugin`, `emit`, `depend:`), relógio, sorteio e ping
+- [x] Web e MySQL sem travar o servidor (`plugin-http`, `plugin-mysql`), desligados por padrão
 
 ## C. Mods (`mods/`): blocos, itens e mobs novos por JSON
 - [x] itens (ferramenta, armadura, comida, ovo) · [x] blocos (drops, luz, rotação, planta) · [x] mobs · [x] receitas
@@ -33,11 +36,12 @@ Meta: fazer um servidor inteiro (BedWars, FFA, duels, rankup...) só com plugins
 - [x] partida completa por bots (solo e em equipes) nas três versões: `tools/run_bedwars.sh [teams | real <Mapa>]`
 - [ ] conferir o visual num cliente de verdade
 
-## Situação em 22/12, 13h30
+## Situação em 22/12, 15h20
 - Feito: base síncrona dos plugins (pedido respondido na hora, eventos que o plugin altera), regras por mundo,
   causa e autor de cada dano, explosão configurável com evento, mundos que descarregam/copiam/resetam.
 - `ceres-plugin` tem os tipos: `Item`, `Player`, `World`, `Storage`, eventos alteráveis (dano, morte, renascer, explosão...).
-- Próximo: anti-cheat, eventos de inventário e craft; atualizar a API em `site/src`.
+- Anti-cheat, eventos, comandos, plugins entre si, web e MySQL feitos, testados nas três versões e documentados em `site/src`.
+- Falta ver num cliente de verdade: visual dos menus, NPCs e mods, e falsos positivos do anti-cheat.
 - `tools/api_test.py` testa cada pedido da API com um bot (comando `/api <json>` do plugin de teste).
 - Testes: `CERES_BUILD=target/novo/release bash tools/run_tests_parallel.sh` (partes em paralelo).
 - **Decisão do dono em 22/12: o survival normal fica de lado** (haverá outro sistema depois). O servidor nasce como

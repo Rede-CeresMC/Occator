@@ -27,7 +27,9 @@
 <h3 id="plugin-yml"><code>plugin.yml</code></h3>
 <pre><code class="language-yaml">name: MeuPlugin
 version: 1.0.0
-description: O que o plugin faz</code></pre>
+description: O que o plugin faz
+depend: [Coins]          # opcional: ligam antes dele; sem eles, ele não carrega
+softdepend: [Clans]      # opcional: ligam antes dele, quando existem</code></pre>
 <p>Só linhas <code>chave: valor</code> são lidas; linhas que começam com <code>#</code> são ignoradas. Sem <code>name</code>, vale o nome da pasta; sem <code>version</code>, aparece <code>?</code>. Os nomes dos plugins precisam ser únicos (sem diferenciar maiúsculas): um segundo plugin com o mesmo nome é pulado.</p>
 
 <h3 id="cargo-toml"><code>Cargo.toml</code></h3>

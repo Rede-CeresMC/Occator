@@ -45,19 +45,13 @@ fn coord(s: &str, base: f32) -> Option<f32> {
 impl Server {
     /// Built-in commands plus the ones of enabled plugins.
     fn command_list(&self) -> (Vec<CommandSpec>, Vec<(String, Vec<String>)>) {
-        let (mut commands, enums) = self.builtin_commands();
-        for p in self.plugins.list.iter().filter(|p| p.enabled) {
-            for (name, desc) in &p.commands {
-                if !commands.iter().any(|c| c.name == *name) {
-                    commands.push(CommandSpec {
-                        name: name.clone(),
-                        description: desc.clone(),
-                        overloads: vec![vec![Param::opt("args", ParamType::Message)]],
-                    });
-                }
-            }
-        }
+        let (mut commands, mut enums) = self.builtin_commands();
+        self.add_plugin_commands(&mut commands, &mut enums);
         (commands, enums)
+    }
+
+    pub(crate) fn is_builtin_command(&self, name: &str) -> bool {
+        matches!(name, "?" | "status" | "anticheat" | "save" | "perms") || self.builtin_commands().0.iter().any(|c| c.name == name)
     }
 
     fn builtin_commands(&self) -> (Vec<CommandSpec>, Vec<(String, Vec<String>)>) {
@@ -273,7 +267,7 @@ impl Server {
         let (commands, enums) = self.command_list();
         let visible: Vec<CommandSpec> = commands
             .into_iter()
-            .filter(|c| self.plugins.command_owner(&c.name).is_some() || self.can_use_command(Sender::Player(sid), &c.name))
+            .filter(|c| self.may_run(Sender::Player(sid), &c.name))
             .collect();
         let pk = protocol::available_commands(&visible, &enums);
         if let Some(p) = self.players.get_mut(&sid) {
@@ -471,11 +465,10 @@ impl Server {
                 println!("[Command] {}: /{line}", p.name);
             }
         }
-        // built-in commands win over plugin commands with the same name
-        let plugin_cmd = self.plugins.command_owner(&name).filter(|_| {
-            let (builtin, _) = self.builtin_commands();
-            !builtin.iter().any(|c| c.name == name) && !matches!(name.as_str(), "?" | "status")
-        });
+        if let Some(command) = self.plugin_command(&name) {
+            let rest = line[name.len()..].trim_start();
+            return self.run_plugin_command(sender, &name, rest, command);
+        }
         let node = match name.as_str() {
             "?" => "help",
             "status" => "tps",
@@ -484,17 +477,8 @@ impl Server {
             "perms" => "perm",
             n => n,
         };
-        if plugin_cmd.is_none() && !self.can_use_command(sender, node) {
+        if !self.can_use_command(sender, node) {
             self.reply(sender, "§cVocê não tem permissão para usar este comando.");
-            return;
-        }
-        if let Some(idx) = plugin_cmd {
-            let Sender::Player(sid) = sender else {
-                return self.reply(sender, "§cComandos de plugin só podem ser usados por jogadores.");
-            };
-            let pname = self.players.get(&sid).map(|p| p.name.clone()).unwrap_or_default();
-            let args: Vec<String> = args.iter().map(|s| s.to_string()).collect();
-            self.plugin_event(idx, serde_json::json!({"event": "command", "player": pname, "command": name, "args": args}));
             return;
         }
         match name.as_str() {
@@ -503,7 +487,7 @@ impl Server {
                 let (commands, _) = self.command_list();
                 let list: Vec<String> = commands
                     .iter()
-                    .filter(|c| self.plugins.command_owner(&c.name).is_some() || self.can_use_command(sender, &c.name))
+                    .filter(|c| self.may_run(sender, &c.name))
                     .map(|c| format!("§e/{}§r - {}", c.name, c.description))
                     .collect();
                 self.reply(sender, &format!("§6Comandos:\n{}", list.join("\n")));

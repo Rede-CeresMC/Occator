@@ -58,6 +58,8 @@ pub struct PlayerInfo {
     pub xp_level: u32,
     /// clicks in the last second
     pub cps: u32,
+    /// milliseconds there and back; None in the first seconds
+    pub ping: Option<u32>,
     /// the last player who hurt this one
     pub attacker: Option<Player>,
     /// everything the server answered
@@ -109,6 +111,7 @@ impl Player {
             flying: b("flying"),
             xp_level: f("xp_level") as u32,
             cps: f("cps") as u32,
+            ping: v["ping"].as_u64().map(|p| p as u32),
             attacker: v["attacker"].as_str().map(Player::new),
             raw: v,
         })

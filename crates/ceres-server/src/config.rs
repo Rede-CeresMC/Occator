@@ -20,6 +20,8 @@ force-resource-packs=on
 spawn-animals=on
 spawn-monsters=on
 mob-griefing=on
+plugin-http=off
+plugin-mysql=
 ";
 
 pub struct Config {
@@ -73,6 +75,10 @@ pub struct Config {
     pub backup_interval_minutes: u64,
     /// how many backups to keep
     pub backup_keep: usize,
+    /// plugins may make web requests
+    pub plugin_http: bool,
+    /// database of the plugins, mysql://user:password@host/base (empty: none)
+    pub plugin_mysql: String,
 }
 
 fn flag(s: &str) -> bool {
@@ -149,6 +155,8 @@ impl Config {
             nethernet_public_ip: get("nethernet-public-ip", ""),
             backup_interval_minutes: get("backup-interval", "0").parse().unwrap_or(0),
             backup_keep: get("backup-keep", "10").parse().unwrap_or(10).max(1),
+            plugin_http: flag(&get("plugin-http", "off")),
+            plugin_mysql: get("plugin-mysql", ""),
             encryption: match get("encryption", "auto").to_ascii_lowercase().as_str() {
                 "auto" => flag(&get("xbox-auth", "on")),
                 v => flag(v),

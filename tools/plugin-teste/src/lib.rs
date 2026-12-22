@@ -22,6 +22,15 @@ impl Plugin for Teste {
         register_command("tipos", "Teste dos tipos da API");
         register_command("api", "Pedido direto à API (JSON)");
         register_command("tarefa", "Teste de tarefa repetida");
+        let clan = Command::new("clan", "Teste de parâmetros")
+            .alias("c")
+            .form(&[Param::word("criar"), Param::text("nome"), Param::int("cor").optional()])
+            .form(&[Param::word("convidar"), Param::player("jogador")])
+            .form(&[Param::word("base"), Param::position("lugar"), Param::message("aviso").optional()]);
+        clan.register().unwrap();
+        Command::new("cofre", "Só com permissão").permission("teste.cofre").register().unwrap();
+        Command::new("worlds", "No lugar do comando do servidor").replace_builtin().register().unwrap();
+        register_command("say", "Não vale: o do servidor ganha");
     }
 
     fn on_command(&mut self, player: &Player, command: &str, args: &[String]) {
@@ -42,6 +51,7 @@ impl Plugin for Teste {
                     player.set_scoreboard("§6Ceres", &["Linha um", &format!("Mudou {n}"), "Linha um"]);
                 }
             }
+            "clan" | "cofre" | "worlds" | "say" => player.send_message(&format!("{command} {}", args.join("|"))),
             "modo" => self.mode = args.join(" "),
             "tipos" => {
                 let result = typed_api(player);
@@ -57,6 +67,25 @@ impl Plugin for Teste {
             }
             _ => {}
         }
+    }
+
+    fn on_console_command(&mut self, command: &str, args: &[String]) {
+        broadcast(&format!("console {command} {}", args.join("|")));
+    }
+
+    fn on_request(&mut self, from: &str, name: &str, data: &Value) -> Result<Value, String> {
+        match name {
+            "soma" => Ok(json!({"de": from, "soma": data["a"].as_i64().unwrap_or(0) + data["b"].as_i64().unwrap_or(0)})),
+            _ => Err("não sei".into()),
+        }
+    }
+
+    fn on_http(&mut self, request: u32, response: &HttpResponse) {
+        broadcast(&format!("http {request} {} {} {:?}", response.status, response.body, response.error));
+    }
+
+    fn on_sql(&mut self, request: u32, r: &SqlResult) {
+        broadcast(&format!("sql {request} {} {} {:?} {:?}", Value::Array(r.rows.clone()), r.affected, r.insert_id, r.error));
     }
 
     fn on_task(&mut self, task: u32) {

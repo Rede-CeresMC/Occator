@@ -58,7 +58,7 @@ Player::new("Steve").send_message("§eHi from the console!");</code></pre>
 <p>Empties the whole inventory (main, armour and offhand).</p>
 
 <h2 id="state">Reading and changing the player</h2>
-<p><code>player.info()</code> takes a picture of everything at that moment (<code>None</code> when offline): <code>world</code>, <code>pos</code>, <code>yaw</code>, <code>pitch</code>, <code>velocity</code>, <code>on_ground</code>, <code>health</code>, <code>max_health</code>, <code>hunger</code>, <code>dead</code>, <code>gamemode</code>, <code>sneaking</code>, <code>sprinting</code>, <code>flying</code>, <code>xp_level</code>, <code>cps</code>, <code>attacker</code>… and <code>raw</code> with all of it as JSON.</p>
+<p><code>player.info()</code> takes a picture of everything at that moment (<code>None</code> when offline): <code>world</code>, <code>pos</code>, <code>yaw</code>, <code>pitch</code>, <code>velocity</code>, <code>on_ground</code>, <code>health</code>, <code>max_health</code>, <code>hunger</code>, <code>dead</code>, <code>gamemode</code>, <code>sneaking</code>, <code>sprinting</code>, <code>flying</code>, <code>xp_level</code>, <code>cps</code>, <code>ping</code>, <code>attacker</code>… and <code>raw</code> with all of it as JSON.</p>
 <table>
   <tr><th>Method</th><th>What it does</th></tr>
   <tr><td><code>set(json!({"walk_speed": 0.14, "may_fly": true}))</code></td><td>any of: health, max_health, absorption, hunger, saturation, xp_level, xp_points, walk_speed, fly_speed, may_fly, flying, noclip, gamemode, fire_ticks, invisible, immobile, hide_nametag, scale, nametag, score_tag, held_slot, lock_inventory</td></tr>

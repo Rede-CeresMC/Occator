@@ -69,11 +69,21 @@
 <p>Um jogador usou um comando que este plugin <a href="functions.html#register_command">registrou</a>.</p>
 <ul>
   <li><code>command</code> vem sempre em minúsculas, sem a <code>/</code>.</li>
-  <li><code>args</code> são as palavras depois do comando, separadas por espaço. Aspas não têm significado especial: <code>/say "a b"</code> dá <code>["\"a", "b\""]</code>. Para texto livre, junte com <code>args.join(" ")</code>.</li>
-  <li>Comandos de plugin podem ser usados por <strong>todos os jogadores</strong>, não só operadores. Se precisar de permissão, confira você mesmo.</li>
-  <li>O console não roda comandos de plugin; ele recebe “comandos de plugin só podem ser usados por jogadores”.</li>
-  <li>Um comando do servidor sempre vence um comando de plugin com o mesmo nome.</li>
+  <li><code>args</code> são as palavras depois do comando, separadas por espaço. Num comando com <a href="functions.html#command">parâmetros</a> elas já vêm conferidas, uma por parâmetro, e as aspas mantêm palavras juntas.</li>
+  <li>Comandos de plugin podem ser usados por <strong>todos os jogadores</strong>, a não ser que o comando peça uma <a href="functions.html#command">permissão</a>.</li>
+  <li>Um comando do servidor vence um comando de plugin com o mesmo nome, a não ser que ele tenha sido registrado com <code>replace_builtin()</code>.</li>
 </ul>
+
+<h3 id="on_console_command"><code>on_console_command(command, args)</code></h3>
+<p>O mesmo, digitado no console ou rodado com <a href="functions.html#run_console_command"><code>run_console_command</code></a>. Por padrão, avisa que o comando é só para jogadores.</p>
+
+<h2 id="other-plugins">Outros plugins, web e banco de dados</h2>
+<h3 id="on_request"><code>on_request(from, name, data) -&gt; Result&lt;Value, String&gt;</code></h3>
+<p>Outro plugin pergunta algo com <a href="functions.html#plugins"><code>call_plugin</code></a>. O que você retorna vai direto para ele.</p>
+<h3 id="on_plugin_event"><code>on_plugin_event(from, name, data)</code></h3>
+<p>Outro plugin avisou todo mundo de algo com <a href="functions.html#plugins"><code>emit</code></a>.</p>
+<h3 id="on_http"><code>on_http(request, response)</code> e <code>on_sql(request, result)</code></h3>
+<p>As respostas de pedidos web e de consultas: veja <a href="online.html">web e banco de dados</a>.</p>
 
 <h2 id="ui">Menus, formulários e tarefas</h2>
 

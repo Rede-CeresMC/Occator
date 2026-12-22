@@ -1,0 +1,4 @@
+name: Amigo
+version: 1.0.0
+description: Conversa com o plugin Teste (tools/links_test.py)
+depend: [Teste]

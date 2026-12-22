@@ -133,8 +133,8 @@ impl Server {
             }
             // anything queued before the chunks must reach the client first (publisher update)
             if !p.out.is_empty() {
-                if guarding && p.state == State::Spawned {
-                    p.ext.guard.before_send(p.entity_id, tick, &mut p.out);
+                if p.state == State::Spawned {
+                    p.ext.guard.before_send(p.entity_id, tick, guarding, &mut p.out);
                 }
                 // packets are built for 1.26.60: rewrite the ones whose layout changed in the player's version
                 protocol::compat::rewrite_all(p.protocol, &mut p.out);
@@ -200,14 +200,14 @@ impl Server {
         let (tick, guarding) = (self.ticks, self.anticheat != anticheat::Mode::Off);
         for (sid, p) in self.players.iter_mut() {
             crate::prof::time(crate::prof::Stage::Sidebar, || p.flush_sidebar());
+            if p.state == State::Spawned {
+                p.ext.guard.before_send(p.entity_id, tick, guarding, &mut p.out);
+            }
             if !p.out.is_empty() {
                 if ceres_net::debug_enabled() && p.state != State::Spawned {
                     let ids: Vec<String> =
                         p.out.iter().map(|pk| format!("0x{:02x}", R::new(pk).uvarint().unwrap_or(0))).collect();
                     println!("[Debug] {sid} -> {}", ids.join(" "));
-                }
-                if guarding && p.state == State::Spawned {
-                    p.ext.guard.before_send(p.entity_id, tick, &mut p.out);
                 }
                 // packets are built for 1.26.60: rewrite the ones whose layout changed in the player's version
                 protocol::compat::rewrite_all(p.protocol, &mut p.out);

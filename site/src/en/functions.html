@@ -4,6 +4,10 @@
 <table>
   <tr><th>Function</th><th>What it does</th><th>Answer</th></tr>
   <tr><td><a href="#register_command"><code>register_command</code></a></td><td>adds a command for players</td><td><span class="badge now">immediate</span></td></tr>
+  <tr><td><a href="#command"><code>Command</code></a></td><td>a command with parameters, aliases and permission</td><td><span class="badge now">immediate</span></td></tr>
+  <tr><td><a href="#plugins"><code>call_plugin</code>, <code>emit</code></a></td><td>talks to other plugins</td><td><span class="badge now">immediate</span></td></tr>
+  <tr><td><a href="#chance"><code>now</code>, <code>random</code>, <code>random_f64</code>, <code>chance</code>, <code>shuffle</code></a></td><td>clock and chance</td><td><span class="badge now">immediate</span></td></tr>
+  <tr><td><a href="online.html"><code>http_get</code>, <code>HttpRequest</code>, <code>sql</code></a></td><td>web and database</td><td>later, in an event</td></tr>
   <tr><td><a href="#log"><code>log</code></a></td><td>writes to the console</td><td><span class="badge now">immediate</span></td></tr>
   <tr><td><a href="#broadcast"><code>broadcast</code></a></td><td>message to every player</td><td><span class="badge now">immediate</span></td></tr>
   <tr><td><a href="#run_console_command"><code>run_console_command</code></a></td><td>runs a command as the console</td><td><span class="badge now">immediate</span></td></tr>
@@ -18,17 +22,83 @@
 <div class="sig">fn register_command(name: &amp;str, description: &amp;str)</div>
 <p>Adds a command that every player can use. It appears in the in-game command list with autocompletion and arrives in <a href="events.html#on_command"><code>on_command</code></a>.</p>
 <ul>
-  <li>The name is trimmed and lowercased. It must be 1–32 characters of <code>a-z</code>, <code>0-9</code>, <code>_</code> or <code>-</code>; anything else is silently ignored.</li>
+  <li>The name is trimmed and lowercased. It must be 1–32 characters of <code>a-z</code>, <code>0-9</code>, <code>_</code> or <code>-</code>; anything else is refused, with a line in the console.</li>
   <li>Registering the same name again only updates the description.</li>
-  <li>Built-in commands always win: a plugin command named <code>give</code> never runs.</li>
+  <li>Built-in commands win: a plugin command named <code>give</code> never runs, unless it asks to <a href="#command">replace</a> it.</li>
   <li>If two plugins register the same name, the first one in load order (alphabetical) gets it.</li>
-  <li>Call it in <a href="events.html#on_enable"><code>on_enable</code></a>. The command list players see is refreshed when plugins are enabled or disabled, so a command registered later works but may not show in autocompletion until then.</li>
+  <li>Call it in <a href="events.html#on_enable"><code>on_enable</code></a>. A command registered later also shows up in the players' list, in the next tick.</li>
   <li>When the plugin is disabled, its commands disappear.</li>
 </ul>
 <pre><code class="language-rust">fn on_enable(&amp;mut self) {
     register_command("spawn", "Teleports you to spawn");
     register_command("coins", "Shows your coins");
 }</code></pre>
+
+<h2 id="command"><code>Command</code></h2>
+<p>A command with parameters. The game shows them while the player types, and the server checks them: your plugin only gets what fits, and the player gets the reason or the usage otherwise.</p>
+<pre><code class="language-rust">Command::new("clan", "Your clan")
+    .alias("c")
+    .permission("clan.use")
+    .form(&amp;[Param::word("create"), Param::text("name"), Param::int("color").optional()])
+    .form(&amp;[Param::word("invite"), Param::player("player")])
+    .form(&amp;[Param::word("sethome"), Param::position("place")])
+    .register()
+    .unwrap();
+
+fn on_command(&amp;mut self, player: &amp;Player, _command: &amp;str, args: &amp;[String]) {
+    match args[0].as_str() {
+        "create" =&gt; { /* args[1]: name; args.get(2): color */ }
+        "invite" =&gt; { /* Player::new(&amp;args[1]) is online */ }
+        _ =&gt; { /* args[1], args[2], args[3]: x y z */ }
+    }
+}</code></pre>
+<table>
+  <tr><th>Parameter</th><th>Accepts</th><th>Arrives as</th></tr>
+  <tr><td><code>Param::word("create")</code></td><td>that word (a subcommand)</td><td>the word</td></tr>
+  <tr><td><code>Param::choice("mode", &amp;["solo", "team"])</code></td><td>one of them</td><td>as you wrote it</td></tr>
+  <tr><td><code>Param::int</code> / <code>Param::float</code></td><td>a number</td><td>text that <code>parse()</code> accepts</td></tr>
+  <tr><td><code>Param::player</code></td><td>someone online, or <code>@s</code></td><td>the exact name</td></tr>
+  <tr><td><code>Param::position</code></td><td><code>x y z</code>, with <code>~</code></td><td>three arguments, absolute</td></tr>
+  <tr><td><code>Param::text</code></td><td>a word, or several between quotes</td><td>without the quotes</td></tr>
+  <tr><td><code>Param::message</code></td><td>the rest of the line (last one only)</td><td>one argument</td></tr>
+</table>
+<ul>
+  <li><code>.optional()</code>: may be left out; the ones after it must be optional too.</li>
+  <li><code>.permission(node)</code>: only who has it sees and uses the command (<code>/perm</code>). Operators have all.</li>
+  <li><code>.alias(name)</code>: another name. <code>on_command</code> always gets the main one.</li>
+  <li><code>.replace_builtin()</code>: takes the place of a server command, such as <code>/list</code> or <code>/help</code>.</li>
+  <li><code>.register()</code> returns an error when a name or the order of the parameters is wrong.</li>
+</ul>
+
+<h2 id="plugins">Other plugins</h2>
+<div class="sig">fn call_plugin(plugin: &amp;str, name: &amp;str, data: Value) -&gt; Result&lt;Value, String&gt;
+fn emit(name: &amp;str, data: Value)</div>
+<p><code>call_plugin</code> asks one plugin something: its <a href="events.html#on_request"><code>on_request</code></a> runs right away and the answer comes back. <code>emit</code> tells all the others something (<a href="events.html#on_plugin_event"><code>on_plugin_event</code></a>), without an answer.</p>
+<pre><code class="language-rust">// plugin Coins
+fn on_request(&amp;mut self, _from: &amp;str, name: &amp;str, data: &amp;Value) -&gt; Result&lt;Value, String&gt; {
+    match name {
+        "take" =&gt; self.take(data["player"].as_str().unwrap_or(""), data["amount"].as_u64().unwrap_or(0)).map(|left| json!(left)),
+        _ =&gt; Err(format!("unknown request {name}")),
+    }
+}
+
+// plugin Shop, with "depend: [Coins]" in plugin.yml
+match call_plugin("Coins", "take", json!({"player": player.name, "amount": 50})) {
+    Ok(left) =&gt; player.send_message(&amp;format!("Coins left: {left}")),
+    Err(why) =&gt; player.send_message(&amp;format!("§c{why}")),
+}</code></pre>
+<ul>
+  <li><a href="getting-started.html#plugin-yml"><code>depend</code></a> makes the other plugin start first.</li>
+  <li>A plugin waiting for an answer cannot be asked: if A asks B, B cannot ask A meanwhile. Send what it needs in <code>data</code>.</li>
+</ul>
+
+<h2 id="chance">Clock and chance</h2>
+<ul>
+  <li><code>now()</code>: milliseconds since 1970 (UTC). To measure time in the game, count ticks with <a href="tasks.html">tasks</a>.</li>
+  <li><code>random(n)</code>: a whole number from 0 to n − 1. <code>random_f64()</code>: from 0.0 up to 1.0.</li>
+  <li><code>chance(30.0)</code>: true 30 times in a hundred.</li>
+  <li><code>shuffle(&amp;mut list)</code>: random order.</li>
+</ul>
 
 <h2 id="log"><code>log</code></h2>
 <div class="sig">fn log(text: &amp;str)</div>
@@ -46,7 +116,7 @@ run_console_command(&amp;format!("world lobby {}", player.name));      // change
 run_console_command(&amp;format!("effect {} speed 30 1", player.name));
 run_console_command("time day");</code></pre>
 <div class="warn"><strong>Careful with player input</strong><p>Never paste raw text from chat or forms into a console command: the console can do anything. Validate names and numbers first.</p></div>
-<p>Plugin commands cannot be run this way (the console cannot use plugin commands). Actions caused by these commands do not fire cancellable events — see <a href="events.html#cancellable">cancellable events</a>.</p>
+<p>Commands of plugins arrive in <a href="events.html#on_console_command"><code>on_console_command</code></a>. To run one as a player, with their permissions, use <code>player.run_command(line)</code>. Actions caused by these commands do not fire cancellable events — see <a href="events.html#cancellable">cancellable events</a>.</p>
 
 <h2 id="proxy_value"><code>proxy_value</code></h2>
 <div class="sig">fn proxy_value(channel: &amp;str) -&gt; Option&lt;String&gt;</div>

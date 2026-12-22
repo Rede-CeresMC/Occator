@@ -19,6 +19,10 @@
   <tr><td>Placar</td><td>15 linhas, 64 caracteres cada e no título</td><td>cortado</td></tr>
   <tr><td>Título da bossbar</td><td>128 caracteres</td><td>cortado</td></tr>
   <tr><td>Coordenadas de teleporte</td><td>finitas, |v| &lt; 30.000.000</td><td>ignorado</td></tr>
+  <tr><td>Perguntas dentro de perguntas (<code>call_plugin</code>)</td><td>8</td><td>retorna erro</td></tr>
+  <tr><td>Resposta da web</td><td>4 MB, 15 segundos</td><td>a resposta é um erro</td></tr>
+  <tr><td>Linhas de uma consulta</td><td>10.000</td><td>a resposta é um erro; use <code>LIMIT</code></td></tr>
+  <tr><td>Pedidos web e consultas esperando</td><td>1.000 por plugin</td><td>o próximo retorna erro</td></tr>
   <tr><td>Arquivo de um plugin</td><td>4 MB</td><td><code>write</code> devolve erro</td></tr>
   <tr><td><code>World::fill</code></td><td>2.000.000 blocos</td><td>devolve erro; divida entre ticks</td></tr>
 </table>
@@ -29,10 +33,9 @@
 
 <h2 id="no-filesystem">O que os plugins não podem fazer</h2>
 <ul>
-  <li><strong>Sem rede, relógio ou threads, e só os próprios arquivos.</strong> O módulo só tem os imports <code>ceres</code>. Chamadas da biblioteca padrão que dependem do sistema operacional (<code>std::fs</code>, <code>std::net</code>, <code>std::time::SystemTime::now</code>, <code>std::thread::spawn</code>) falham ou dão panic no <code>wasm32-unknown-unknown</code>. Conte o tempo em ticks com tarefas.</li>
-  <li><strong>Sem aleatoriedade do sistema.</strong> Crates que leem entropia do sistema (como <code>getrandom</code>) não funcionam. Use um gerador pseudoaleatório simples com semente e misture algo que muda, como contagem de ticks.</li>
+  <li><strong>Sem sistema operacional.</strong> O módulo só tem as funções <code>ceres</code>. Chamadas da biblioteca padrão que precisam do sistema (<code>std::fs</code>, <code>std::net</code>, <code>std::time::SystemTime::now</code>, <code>std::thread::spawn</code>) falham ou dão pânico em <code>wasm32-unknown-unknown</code>, e crates que leem aleatoriedade do sistema também. Use a API: <a href="worlds.html#storage"><code>Storage</code></a> para os arquivos do plugin, <a href="functions.html#chance"><code>now</code> e <code>random</code></a>, <a href="online.html">web e banco de dados</a> quando o dono permite.</li>
   <li><strong>O estado não passa de um reload para outro.</strong> Um reload ou reinício começa o plugin de <code>Default::default()</code>. O que precisa durar vai no <a href="worlds.html#storage"><code>Storage</code></a>.</li>
-  <li><strong>Sem acesso a outros plugins</strong>, nem à memória do servidor.</li>
+  <li><strong>Sem acesso à memória</strong> do servidor nem de outros plugins: eles conversam com <a href="functions.html#plugins"><code>call_plugin</code></a>.</li>
 </ul>
 
 <h2 id="safety">Garantias para quem administra o servidor</h2>
@@ -40,6 +43,6 @@
   <li>Um plugin quebrado não derruba o servidor nem corrompe mundos; no pior caso, é desligado.</li>
   <li>Todo valor vindo de um plugin é validado (ids de item, coordenadas, tamanhos, slots, formato dos formulários).</li>
   <li>Os itens de um menu nunca saem dele, então um menu com bug não duplica itens.</li>
-  <li>Os comandos do servidor não podem ser substituídos.</li>
+  <li>Web e banco de dados ficam desligados até você ligar, e a senha do banco nunca chega a um plugin.</li>
 </ul>
 <div class="warn"><strong>O único ponto de atenção</strong><p><code>run_console_command</code> roda qualquer coisa que o console pode. Instale plugins em que você confia, como faria em qualquer servidor.</p></div>

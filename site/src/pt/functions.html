@@ -4,6 +4,10 @@
 <table>
   <tr><th>Função</th><th>O que faz</th><th>Resposta</th></tr>
   <tr><td><a href="#register_command"><code>register_command</code></a></td><td>cria um comando para os jogadores</td><td><span class="badge now">na hora</span></td></tr>
+  <tr><td><a href="#command"><code>Command</code></a></td><td>comando com parâmetros, apelidos e permissão</td><td><span class="badge now">na hora</span></td></tr>
+  <tr><td><a href="#plugins"><code>call_plugin</code>, <code>emit</code></a></td><td>conversa com outros plugins</td><td><span class="badge now">na hora</span></td></tr>
+  <tr><td><a href="#chance"><code>now</code>, <code>random</code>, <code>random_f64</code>, <code>chance</code>, <code>shuffle</code></a></td><td>relógio e sorteio</td><td><span class="badge now">na hora</span></td></tr>
+  <tr><td><a href="online.html"><code>http_get</code>, <code>HttpRequest</code>, <code>sql</code></a></td><td>web e banco de dados</td><td>depois, num evento</td></tr>
   <tr><td><a href="#log"><code>log</code></a></td><td>escreve no console</td><td><span class="badge now">na hora</span></td></tr>
   <tr><td><a href="#broadcast"><code>broadcast</code></a></td><td>mensagem para todos</td><td><span class="badge now">na hora</span></td></tr>
   <tr><td><a href="#run_console_command"><code>run_console_command</code></a></td><td>roda um comando como o console</td><td><span class="badge now">na hora</span></td></tr>
@@ -18,17 +22,83 @@
 <div class="sig">fn register_command(name: &amp;str, description: &amp;str)</div>
 <p>Cria um comando que todo jogador pode usar. Ele aparece na lista de comandos do jogo, com autocompletar, e chega no <a href="events.html#on_command"><code>on_command</code></a>.</p>
 <ul>
-  <li>O nome perde os espaços das pontas e vira minúsculo. Precisa ter de 1 a 32 caracteres entre <code>a-z</code>, <code>0-9</code>, <code>_</code> e <code>-</code>; qualquer outra coisa é ignorada em silêncio.</li>
+  <li>O nome perde os espaços das pontas e vira minúsculo. Precisa ter de 1 a 32 caracteres entre <code>a-z</code>, <code>0-9</code>, <code>_</code> e <code>-</code>; qualquer outra coisa é recusada, com um aviso no console.</li>
   <li>Registrar o mesmo nome de novo só atualiza a descrição.</li>
-  <li>Os comandos do servidor sempre vencem: um comando de plugin chamado <code>give</code> nunca roda.</li>
+  <li>Os comandos do servidor vencem: um comando de plugin chamado <code>give</code> nunca roda, a não ser que ele peça para <a href="#command">substituir</a>.</li>
   <li>Se dois plugins registram o mesmo nome, fica com o primeiro na ordem de carregamento (alfabética).</li>
-  <li>Chame no <a href="events.html#on_enable"><code>on_enable</code></a>. A lista de comandos que os jogadores veem é atualizada quando plugins ligam ou desligam, então um comando registrado depois funciona, mas pode não aparecer no autocompletar até lá.</li>
+  <li>Chame no <a href="events.html#on_enable"><code>on_enable</code></a>. Um comando registrado depois também aparece na lista dos jogadores, no tick seguinte.</li>
   <li>Quando o plugin é desligado, os comandos dele somem.</li>
 </ul>
 <pre><code class="language-rust">fn on_enable(&amp;mut self) {
     register_command("spawn", "Teleporta você para o spawn");
     register_command("moedas", "Mostra suas moedas");
 }</code></pre>
+
+<h2 id="command"><code>Command</code></h2>
+<p>Um comando com parâmetros. O jogo mostra cada um enquanto o jogador digita, e o servidor confere: o seu plugin só recebe o que encaixa; senão, o jogador recebe o motivo ou o modo de usar.</p>
+<pre><code class="language-rust">Command::new("clan", "Seu clã")
+    .alias("c")
+    .permission("clan.use")
+    .form(&amp;[Param::word("create"), Param::text("name"), Param::int("color").optional()])
+    .form(&amp;[Param::word("invite"), Param::player("player")])
+    .form(&amp;[Param::word("sethome"), Param::position("place")])
+    .register()
+    .unwrap();
+
+fn on_command(&amp;mut self, player: &amp;Player, _command: &amp;str, args: &amp;[String]) {
+    match args[0].as_str() {
+        "create" =&gt; { /* args[1]: name; args.get(2): color */ }
+        "invite" =&gt; { /* Player::new(&amp;args[1]) is online */ }
+        _ =&gt; { /* args[1], args[2], args[3]: x y z */ }
+    }
+}</code></pre>
+<table>
+  <tr><th>Parâmetro</th><th>Aceita</th><th>Chega como</th></tr>
+  <tr><td><code>Param::word("create")</code></td><td>essa palavra (um subcomando)</td><td>a palavra</td></tr>
+  <tr><td><code>Param::choice("mode", &amp;["solo", "team"])</code></td><td>uma delas</td><td>do jeito que você escreveu</td></tr>
+  <tr><td><code>Param::int</code> / <code>Param::float</code></td><td>um número</td><td>texto que o <code>parse()</code> aceita</td></tr>
+  <tr><td><code>Param::player</code></td><td>alguém online, ou <code>@s</code></td><td>o nome exato</td></tr>
+  <tr><td><code>Param::position</code></td><td><code>x y z</code>, com <code>~</code></td><td>três argumentos, já absolutos</td></tr>
+  <tr><td><code>Param::text</code></td><td>uma palavra, ou várias entre aspas</td><td>sem as aspas</td></tr>
+  <tr><td><code>Param::message</code></td><td>o resto da linha (só como último)</td><td>um argumento</td></tr>
+</table>
+<ul>
+  <li><code>.optional()</code>: pode faltar; os que vêm depois também precisam ser opcionais.</li>
+  <li><code>.permission(nó)</code>: só quem tem vê e usa o comando (<code>/perm</code>). Operadores têm todas.</li>
+  <li><code>.alias(nome)</code>: outro nome. O <code>on_command</code> sempre recebe o principal.</li>
+  <li><code>.replace_builtin()</code>: fica no lugar de um comando do servidor, como <code>/list</code> ou <code>/help</code>.</li>
+  <li><code>.register()</code> retorna erro quando um nome ou a ordem dos parâmetros está errada.</li>
+</ul>
+
+<h2 id="plugins">Outros plugins</h2>
+<div class="sig">fn call_plugin(plugin: &amp;str, name: &amp;str, data: Value) -&gt; Result&lt;Value, String&gt;
+fn emit(name: &amp;str, data: Value)</div>
+<p><code>call_plugin</code> pergunta algo a um plugin: o <a href="events.html#on_request"><code>on_request</code></a> dele roda na hora e a resposta volta. <code>emit</code> avisa todos os outros de algo (<a href="events.html#on_plugin_event"><code>on_plugin_event</code></a>), sem resposta.</p>
+<pre><code class="language-rust">// plugin Coins
+fn on_request(&amp;mut self, _from: &amp;str, name: &amp;str, data: &amp;Value) -&gt; Result&lt;Value, String&gt; {
+    match name {
+        "take" =&gt; self.take(data["player"].as_str().unwrap_or(""), data["amount"].as_u64().unwrap_or(0)).map(|left| json!(left)),
+        _ =&gt; Err(format!("unknown request {name}")),
+    }
+}
+
+// plugin Shop, with "depend: [Coins]" in plugin.yml
+match call_plugin("Coins", "take", json!({"player": player.name, "amount": 50})) {
+    Ok(left) =&gt; player.send_message(&amp;format!("Moedas restantes: {left}")),
+    Err(why) =&gt; player.send_message(&amp;format!("§c{why}")),
+}</code></pre>
+<ul>
+  <li><a href="getting-started.html#plugin-yml"><code>depend</code></a> faz o outro plugin ligar primeiro.</li>
+  <li>Um plugin que está esperando resposta não pode ser perguntado: se A pergunta a B, B não pode perguntar a A no meio. Mande o que ele precisa em <code>data</code>.</li>
+</ul>
+
+<h2 id="chance">Relógio e sorteio</h2>
+<ul>
+  <li><code>now()</code>: milissegundos desde 1970 (UTC). Para medir tempo no jogo, conte ticks com <a href="tasks.html">tarefas</a>.</li>
+  <li><code>random(n)</code>: número inteiro de 0 a n − 1. <code>random_f64()</code>: de 0.0 até 1.0.</li>
+  <li><code>chance(30.0)</code>: verdadeiro 30 vezes em cem.</li>
+  <li><code>shuffle(&amp;mut lista)</code>: ordem aleatória.</li>
+</ul>
 
 <h2 id="log"><code>log</code></h2>
 <div class="sig">fn log(text: &amp;str)</div>
@@ -46,7 +116,7 @@ run_console_command(&amp;format!("world lobby {}", player.name));      // troca 
 run_console_command(&amp;format!("effect {} speed 30 1", player.name));
 run_console_command("time day");</code></pre>
 <div class="warn"><strong>Cuidado com o que vem do jogador</strong><p>Nunca cole texto do chat ou de formulários direto num comando de console: o console pode tudo. Valide nomes e números antes.</p></div>
-<p>Comandos de plugin não rodam assim (o console não usa comandos de plugin). Ações causadas por esses comandos não chamam eventos canceláveis — veja <a href="events.html#cancellable">eventos canceláveis</a>.</p>
+<p>Comandos de plugins chegam no <a href="events.html#on_console_command"><code>on_console_command</code></a>. Para rodar um como jogador, com as permissões dele, use <code>player.run_command(linha)</code>. Ações causadas por esses comandos não chamam eventos canceláveis — veja <a href="events.html#cancellable">eventos canceláveis</a>.</p>
 
 <h2 id="proxy_value"><code>proxy_value</code></h2>
 <div class="sig">fn proxy_value(channel: &amp;str) -&gt; Option&lt;String&gt;</div>

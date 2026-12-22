@@ -52,6 +52,13 @@ CARGO_TARGET_DIR=target/plugin-build cargo build -q --release --target wasm32-un
 mkdir -p "$RUN/plugins/Teste"
 cp tools/plugin-teste/plugin.yml "$RUN/plugins/Teste/"
 cp target/plugin-build/wasm32-unknown-unknown/release/plugin_teste.wasm "$RUN/plugins/Teste/plugin.wasm"
+CARGO_TARGET_DIR=target/plugin-build cargo build -q --release --target wasm32-unknown-unknown --manifest-path tools/plugin-amigo/Cargo.toml
+mkdir -p "$RUN/plugins/Amigo" "$RUN/plugins/Orfao"
+cp tools/plugin-amigo/plugin.yml "$RUN/plugins/Amigo/"
+cp target/plugin-build/wasm32-unknown-unknown/release/plugin_amigo.wasm "$RUN/plugins/Amigo/plugin.wasm"
+# the same one, needing a plugin that does not exist: it must not load
+printf 'name: Orfao\nversion: 1.0.0\ndepend: Fantasma\n' > "$RUN/plugins/Orfao/plugin.yml"
+cp "$RUN/plugins/Amigo/plugin.wasm" "$RUN/plugins/Orfao/plugin.wasm"
 if [ -d worlds ]; then tar --exclude=LOCK -cf - worlds | tar -C "$RUN" -xf -; fi
 # the mobs of the real server would get in the way of the mob tests
 rm -f "$RUN"/worlds/*/mobs.json
@@ -99,6 +106,8 @@ view-distance=4
 survival=on
 spawn-animals=off
 spawn-monsters=off
+plugin-http=on
+plugin-mysql=mysql://root@127.0.0.1:$((PORT + 5000))/teste
 EOF
 
 (cd "$RUN" && exec "$EXE" > server.out 2>&1) &
@@ -122,6 +131,7 @@ if [ "$PART_N" -eq "$PARTS" ]; then RESTART_TESTS+=(mobs_test.py); fi
 TESTS=(
     "smoke_client.py"
     "events_test.py"
+    "links_test.py"
     "inventory_test.py"
     "commands_test.py"
     "enderchest_test.py"

@@ -51,6 +51,8 @@ pub(crate) const ALERT_PERMISSION: &str = "occator.anticheat.alerts";
 
 /// NetworkStackLatency
 pub(crate) const LATENCY: u32 = 0x73;
+/// ticks between confirmations when nothing else asks for one
+const PING_EVERY: u64 = 100;
 const SET_ACTOR_MOTION: u8 = 0x28;
 
 /// vanilla survival reach, and what a hit may be over it before it is counted / refused
@@ -125,7 +127,9 @@ pub(crate) struct Guard {
     /// confirmations: last number sent, last one answered with the tick it was sent in, the ones waiting
     ack: u32,
     acked: Option<u64>,
-    waiting: VecDeque<(u32, u64)>,
+    waiting: VecDeque<(u32, u64, Instant)>,
+    /// milliseconds there and back, smoothed
+    pub ping: Option<f32>,
     last_ack_tick: u64,
     /// milliseconds of game the client is ahead of the clock (negative: behind)
     ahead: f32,
@@ -154,6 +158,7 @@ impl Default for Guard {
             ack: 0,
             acked: None,
             waiting: VecDeque::new(),
+            ping: None,
             last_ack_tick: 0,
             ahead: 0.0,
             last_input: None,
@@ -195,10 +200,10 @@ impl Guard {
     }
 
     /// Called with everything about to be sent: notes the pushes and attaches a confirmation.
-    pub(crate) fn before_send(&mut self, eid: i64, tick: u64, out: &mut Vec<Vec<u8>>) {
+    pub(crate) fn before_send(&mut self, eid: i64, tick: u64, guarding: bool, out: &mut Vec<Vec<u8>>) {
         let next = self.ack + 1 + ((self.ack + 1) % 10 == 0) as u32;
         let mut pushed = false;
-        for pk in out.iter().filter(|pk| pk.first() == Some(&SET_ACTOR_MOTION)) {
+        for pk in out.iter().filter(|pk| guarding && pk.first() == Some(&SET_ACTOR_MOTION)) {
             let mut r = R::new(&pk[1..]);
             let Ok(id) = r.uvarlong() else { continue };
             if id as i64 != eid {
@@ -208,9 +213,10 @@ impl Guard {
             self.movement.pushed([x, y, z], next);
             pushed = true;
         }
-        // fighting: often, to know what is on the screen; otherwise only with a push
-        let fighting = tick.saturating_sub(self.last_hit) < 200 && self.last_hit > 0;
-        if !pushed && !(fighting && tick.saturating_sub(self.last_ack_tick) >= 2) {
+        // fighting: often, to know what is on the screen; otherwise with a push, and now and then for the ping
+        let fighting = guarding && tick.saturating_sub(self.last_hit) < 200 && self.last_hit > 0;
+        let silent = tick.saturating_sub(self.last_ack_tick);
+        if !pushed && !(fighting && silent >= 2) && silent < PING_EVERY {
             return;
         }
         self.ack = next;
@@ -218,7 +224,7 @@ impl Guard {
         if self.waiting.len() >= 200 {
             self.waiting.pop_front();
         }
-        self.waiting.push_back((next, tick));
+        self.waiting.push_back((next, tick, Instant::now()));
         let mut pk = vec![LATENCY as u8];
         pk.extend_from_slice(&(next as u64).to_le_bytes());
         pk.push(1);
@@ -238,11 +244,15 @@ impl Guard {
         if id == 0 || id > self.ack as u64 {
             return;
         }
-        while let Some(&(n, tick)) = self.waiting.front() {
+        while let Some(&(n, tick, sent)) = self.waiting.front() {
             if n as u64 > id {
                 break;
             }
             self.acked = Some(tick);
+            if n as u64 == id {
+                let ms = sent.elapsed().as_secs_f32() * 1000.0;
+                self.ping = Some(self.ping.map_or(ms, |old| old + (ms - old) * 0.25));
+            }
             self.waiting.pop_front();
         }
         self.movement.confirmed(id as u32);
@@ -592,7 +602,7 @@ mod tests {
         for factor in [1u64, 1000, 1_000_000] {
             let mut g = Guard { last_hit: 1, ..Guard::default() };
             for tick in 1..100 {
-                g.before_send(1, tick * 2, &mut vec![]);
+                g.before_send(1, tick * 2, true, &mut vec![]);
             }
             let id = g.waiting[50];
             g.on_answer(id.0 as u64 * factor);

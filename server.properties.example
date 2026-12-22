@@ -33,3 +33,7 @@ nethernet-public-ip=
 backup-interval=0
 # how many backups to keep (older ones are deleted)
 backup-keep=10
+# what plugins may reach outside the server: web requests, and a MySQL/MariaDB database
+# (plugin-mysql=mysql://user:password@127.0.0.1:3306/base)
+plugin-http=off
+plugin-mysql=

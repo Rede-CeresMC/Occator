@@ -42,6 +42,32 @@ impl Server {
         self.drain_plugin_queue();
     }
 
+    /// Event for every plugin but the one that caused it.
+    pub(super) fn plugin_event_others(&mut self, from: &str, event: Value) {
+        for idx in 0..self.plugins.list.len() {
+            if self.plugins.list[idx].enabled && self.plugins.list[idx].name != from {
+                self.plugins.queue.push_back((idx, event.clone()));
+            }
+        }
+        self.drain_plugin_queue();
+    }
+
+    /// Asks one plugin something and waits for its answer.
+    pub(super) fn ask_plugin(&mut self, idx: usize, event: &Value) -> Result<Value, String> {
+        let name = self.plugins.list[idx].name.clone();
+        if self.plugins.list[idx].rt.is_none() {
+            return Err(format!("{name} is busy: it is waiting for an answer itself"));
+        }
+        if self.plugins.depth >= MAX_DEPTH {
+            return Err("too many questions inside questions".into());
+        }
+        let outcome = self.deliver_now(idx, event).ok_or_else(|| format!("{name} failed"))?;
+        match outcome.set.get("error").and_then(Value::as_str) {
+            Some(e) => Err(e.to_string()),
+            None => Ok(outcome.set.get("answer").cloned().unwrap_or(Value::Null)),
+        }
+    }
+
     fn drain_plugin_queue(&mut self) {
         if self.plugins.depth > 0 {
             return; // caused by a plugin request: delivered by the outer loop

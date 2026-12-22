@@ -10,6 +10,8 @@
 //! out on the spot: what a plugin reads right after a change is already the new value.
 //! - `host.rs`: the WebAssembly instance and that function;
 //! - `events.rs`: queueing, delivering and cancelling events;
+//! - `command.rs`: the plugins' commands and their arguments;
+//! - `outside.rs`: web requests and MySQL, in other threads;
 //! - `api/`: the requests, by subject (player, inventory, world, entities...).
 
 use super::*;
@@ -18,8 +20,10 @@ use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
 mod api;
+mod command;
 mod events;
 mod host;
+mod outside;
 mod watch;
 
 pub(crate) const DIR: &str = "plugins";
@@ -29,6 +33,10 @@ pub(crate) struct PluginSource {
     pub name: String,
     pub version: String,
     pub wasm: Vec<u8>,
+    /// plugins it needs, enabled before it (`depend:`)
+    pub depend: Vec<String>,
+    /// plugins enabled before it when they exist (`softdepend:`)
+    pub after: Vec<String>,
 }
 
 /// A form a plugin sent, waiting for the answer.
@@ -52,8 +60,9 @@ pub(crate) struct LoadedPlugin {
     pub name: String,
     pub version: String,
     pub enabled: bool,
-    /// commands it registered: (name, description)
-    pub commands: Vec<(String, String)>,
+    pub commands: Vec<command::PluginCommand>,
+    /// plugins it cannot do without
+    depend: Vec<String>,
     /// frequent events it asked for with `listen` (see events::OPT_IN)
     pub listen: HashSet<String>,
     pub tasks: Vec<Task>,
@@ -75,16 +84,15 @@ pub(crate) struct Plugins {
     pub depth: usize,
     /// a /reload compiling in the background
     pub building: Option<std::sync::mpsc::Receiver<(Vec<PluginSource>, Vec<String>)>>,
+    /// web requests and database
+    pub outside: outside::Outside,
+    /// a command was registered: the players' lists are sent again at the end of the tick
+    pub commands_changed: bool,
 }
 
 impl Plugins {
     pub fn index_of(&self, name: &str) -> Option<usize> {
         self.list.iter().position(|p| p.name.eq_ignore_ascii_case(name))
-    }
-
-    /// The enabled plugin that registered this command.
-    pub fn command_owner(&self, command: &str) -> Option<usize> {
-        self.list.iter().position(|p| p.enabled && p.commands.iter().any(|(c, _)| c.eq_ignore_ascii_case(command)))
     }
 }
 
@@ -96,6 +104,7 @@ impl LoadedPlugin {
             version: src.version,
             enabled: false,
             commands: Vec::new(),
+            depend: src.depend,
             listen: HashSet::new(),
             tasks: Vec::new(),
             next_task: 1,
@@ -124,6 +133,8 @@ fn read_plugin_yml(path: &Path) -> HashMap<String, String> {
                 return None;
             }
             let (k, v) = l.split_once(':')?;
+            // " # comment" at the end
+            let v = if v.trim_start().starts_with(['"', '\'']) { v } else { v.split(" #").next().unwrap_or(v) };
             Some((k.trim().to_ascii_lowercase(), v.trim().trim_matches('"').trim_matches('\'').to_string()))
         })
         .collect()
@@ -166,7 +177,7 @@ pub(crate) fn build_all() -> (Vec<PluginSource>, Vec<String>) {
             if path.extension().is_some_and(|e| e == "wasm") {
                 let name = path.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
                 match std::fs::read(&path) {
-                    Ok(wasm) => out.push(PluginSource { name, version: "?".into(), wasm }),
+                    Ok(wasm) => out.push(PluginSource { name, version: "?".into(), wasm, depend: vec![], after: vec![] }),
                     Err(e) => errors.push(format!("{file_name}: {e}")),
                 }
             }
@@ -195,9 +206,37 @@ pub(crate) fn build_all() -> (Vec<PluginSource>, Vec<String>) {
         } else {
             continue;
         };
-        out.push(PluginSource { name, version, wasm });
+        let names = |key: &str| -> Vec<String> {
+            let list = yml.get(key).map(String::as_str).unwrap_or_default().trim_matches(['[', ']']);
+            list.split(',').map(|n| n.trim().trim_matches(['"', '\'']).to_string()).filter(|n| !n.is_empty()).collect()
+        };
+        out.push(PluginSource { name, version, wasm, depend: names("depend"), after: names("softdepend") });
     }
     (out, errors)
+}
+
+/// The order to enable plugins in: each after the ones it depends on, otherwise as they came.
+/// The ones that cannot be (a dependency is missing, or they depend on each other) become errors.
+fn in_order(mut sources: Vec<PluginSource>, errors: &mut Vec<String>) -> Vec<PluginSource> {
+    fn has(list: &[PluginSource], name: &str) -> bool {
+        list.iter().any(|s| s.name.eq_ignore_ascii_case(name))
+    }
+    let mut done: Vec<PluginSource> = Vec::new();
+    while !sources.is_empty() {
+        let ready = |s: &PluginSource, soft: bool| {
+            s.depend.iter().all(|d| has(&done, d)) && (!soft || s.after.iter().all(|d| !has(&sources, d)))
+        };
+        let next = sources.iter().position(|s| ready(s, true)).or_else(|| sources.iter().position(|s| ready(s, false)));
+        let Some(i) = next else {
+            for s in &sources {
+                let missing: Vec<&str> = s.depend.iter().filter(|d| !has(&done, d)).map(String::as_str).collect();
+                errors.push(format!("{}: not loaded, it needs {}", s.name, missing.join(", ")));
+            }
+            break;
+        };
+        done.push(sources.remove(i));
+    }
+    done
 }
 
 /// `cargo build` of one plugin; returns its .wasm.
@@ -223,7 +262,8 @@ fn compile(manifest: &Path) -> Result<Vec<u8>, String> {
 
 impl Server {
     /// Loads compiled plugins and enables them.
-    pub(crate) fn load_plugins(&mut self, sources: Vec<PluginSource>, errors: Vec<String>) {
+    pub(crate) fn load_plugins(&mut self, sources: Vec<PluginSource>, mut errors: Vec<String>) {
+        let sources = in_order(sources, &mut errors);
         for e in errors {
             eprintln!("[Plugins] {e}");
         }
@@ -242,6 +282,7 @@ impl Server {
                 Err(e) => eprintln!("[Plugins] {name}: {e}"),
             }
         }
+        self.plugins.commands_changed = false;
         self.broadcast_available_commands();
     }
 
@@ -250,6 +291,13 @@ impl Server {
         if p.enabled {
             return;
         }
+        let (name, depend) = (p.name.clone(), p.depend.clone());
+        // one that failed to start does not take the others with it by surprise
+        if let Some(d) = depend.iter().find(|d| !self.plugins.index_of(d).is_some_and(|i| self.plugins.list[i].enabled)) {
+            eprintln!("[Plugins] {name} not enabled: it needs {d}");
+            return;
+        }
+        let p = &mut self.plugins.list[idx];
         p.enabled = true;
         println!("[Plugins] {} v{} enabled", p.name, p.version);
         self.plugin_event(idx, json!({"event": "enable"}));
@@ -440,14 +488,15 @@ impl Server {
         let Some(rx) = &self.plugins.building else { return };
         let Ok((sources, errors)) = rx.try_recv() else { return };
         self.plugins.building = None;
-        for idx in 0..self.plugins.list.len() {
+        // the ones others depend on go last
+        for idx in (0..self.plugins.list.len()).rev() {
             self.disable_plugin(idx);
         }
         self.plugins.list.clear();
-        let count = sources.len();
-        let failed = errors.len();
+        let count = sources.len() + errors.len();
         self.load_plugins(sources, errors);
         let loaded = self.plugins.list.iter().filter(|p| p.enabled).count();
+        let failed = count - loaded.min(count);
         let msg = format!("§aPlugins recarregados: {loaded} de {count} ligados{}.", if failed > 0 {
             format!(", §c{failed} com erro (veja o console)")
         } else {
@@ -462,6 +511,10 @@ impl Server {
 
     /// Delivers the tasks that are due.
     pub(crate) fn tick_plugin_tasks(&mut self) {
+        self.poll_outside();
+        if std::mem::take(&mut self.plugins.commands_changed) {
+            self.broadcast_available_commands();
+        }
         let now = self.ticks;
         for idx in 0..self.plugins.list.len() {
             let p = &mut self.plugins.list[idx];
@@ -490,8 +543,9 @@ impl Server {
 
     /// The plugins get their last event before the server stops.
     pub(crate) fn disable_all_plugins(&mut self) {
-        for idx in 0..self.plugins.list.len() {
+        for idx in (0..self.plugins.list.len()).rev() {
             self.disable_plugin(idx);
         }
+        self.finish_outside();
     }
 }

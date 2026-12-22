@@ -4,6 +4,7 @@
 use super::*;
 
 mod entity;
+mod general;
 mod inventory;
 mod item;
 mod player;
@@ -27,6 +28,8 @@ impl Server {
             Some("world") => self.world_api(op, a),
             Some("block") => self.block_api(op, a),
             Some("entity") => self.entity_api(&plugin, op, a),
+            Some("http") | Some("sql") => self.outside_api(&plugin, op, a),
+            Some("plugin") => self.plugin_link_api(&plugin, op, a),
             Some("file") => storage::file_api(&plugin, op, a),
             _ => return self.player_request(&plugin, op, a),
         };
@@ -45,6 +48,8 @@ impl Server {
                     self.players.values().filter(|p| p.state == State::Spawned).map(|p| p.name.as_str()).collect();
                 json!({"players": names})
             }
+            "time" => general::time(),
+            "random" => general::random(),
             "proxy_value" => json!({"value": self.proxy_values.get(key)}),
             "player_proxy_value" => {
                 json!({"value": who.and_then(|s| self.players.get(&s)).and_then(|p| p.proxy_values.get(key))})
@@ -55,15 +60,16 @@ impl Server {
                 json!({"value": who.is_some_and(|s| self.player_has(s, node))})
             }
             "register_command" => {
-                let name = a["name"].as_str().unwrap_or_default().trim().to_ascii_lowercase();
-                let valid = !name.is_empty()
-                    && name.len() <= 32
-                    && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
-                if !valid {
-                    return Some(json!({"error": "bad command name"}));
-                }
-                p.commands.retain(|(c, _)| *c != name);
-                p.commands.push((name, a["description"].as_str().unwrap_or_default().to_string()));
+                let command = match command::PluginCommand::read(a) {
+                    Ok(c) => c,
+                    Err(e) => {
+                        eprintln!("[Plugins] {}: {e}", p.name);
+                        return Some(json!({"error": e}));
+                    }
+                };
+                p.commands.retain(|c| c.name != command.name);
+                p.commands.push(command);
+                self.plugins.commands_changed = true;
                 json!({"ok": true})
             }
             "listen" => {

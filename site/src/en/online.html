@@ -1,0 +1,58 @@
+<!-- title: Web and database -->
+<p class="lead">Web requests and MySQL, without the server ever waiting: you ask, the game goes on, and the answer comes in an event.</p>
+<p>Both are off until the owner allows them in <code>server.properties</code>:</p>
+<pre><code>plugin-http=on
+plugin-mysql=mysql://user:password@127.0.0.1:3306/base</code></pre>
+<p>Asking gives back a number at once; the answer brings the same number. Keep it, with what you need to go on, in a <code>HashMap</code>. When the answer comes the player may have left: requests to them are then ignored.</p>
+
+<h2 id="http">Web requests</h2>
+<pre><code class="language-rust">fn on_command(&amp;mut self, player: &amp;Player, _command: &amp;str, _args: &amp;[String]) {
+    let request = HttpRequest::new("POST", "https://example.com/api/vote")
+        .header("Authorization", &amp;self.key)
+        .json(&amp;json!({"player": player.name}))
+        .send();
+    match request {
+        Ok(id) =&gt; { self.waiting.insert(id, player.name.clone()); }
+        Err(why) =&gt; log(&amp;why),
+    }
+}
+
+fn on_http(&amp;mut self, request: u32, response: &amp;HttpResponse) {
+    let Some(name) = self.waiting.remove(&amp;request) else { return };
+    if response.ok() {
+        Player::new(name).send_message(response.json()["message"].as_str().unwrap_or("ok"));
+    }
+}</code></pre>
+<ul>
+  <li><code>http_get(url)</code> is the short way for a page.</li>
+  <li><code>response.status</code> is the code of the page (404 is an answer too). When there was no answer it is 0, and <code>error</code> says why.</li>
+  <li>Four requests run at the same time; the others wait. Answers may come in another order.</li>
+</ul>
+
+<h2 id="sql">MySQL / MariaDB</h2>
+<pre><code class="language-rust">fn on_enable(&amp;mut self) {
+    let _ = sql("CREATE TABLE IF NOT EXISTS coins (name VARCHAR(32) PRIMARY KEY, amount BIGINT NOT NULL)", &amp;[]);
+}
+
+fn on_join(&amp;mut self, player: &amp;Player) {
+    if let Ok(id) = sql("SELECT amount FROM coins WHERE name = ?", &amp;[json!(player.name)]) {
+        self.loading.insert(id, player.name.clone());
+    }
+}
+
+fn on_sql(&amp;mut self, request: u32, result: &amp;SqlResult) {
+    if let Some(why) = &amp;result.error {
+        return log(why);
+    }
+    if let Some(name) = self.loading.remove(&amp;request) {
+        let amount = result.rows.first().map_or(0, |row| row["amount"].as_i64().unwrap_or(0));
+        self.coins.insert(name, amount);
+    }
+}</code></pre>
+<ul>
+  <li>Queries of one plugin run one after the other, in the order you made them.</li>
+  <li><code>rows</code> has one object per row; <code>affected</code> and <code>insert_id</code> tell what an <code>INSERT</code>, <code>UPDATE</code> or <code>DELETE</code> did. Dates come as text (<code>2026-12-22 15:00:00</code>).</li>
+  <li>When the server stops, it waits up to 10 seconds for the queries that are left, including the ones made in <code>on_disable</code>.</li>
+  <li>A connection that dropped is opened again by itself.</li>
+</ul>
+<div class="warn"><strong>Always use <code>?</code></strong><p>Never put a name or a message inside the text of the query. With <code>?</code> and <code>params</code>, what a player writes is only data; inside the text, it becomes a command to your database.</p></div>

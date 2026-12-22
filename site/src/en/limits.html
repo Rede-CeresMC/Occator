@@ -19,6 +19,10 @@
   <tr><td>Scoreboard</td><td>15 lines, 64 chars each and title</td><td>cut</td></tr>
   <tr><td>Bossbar title</td><td>128 chars</td><td>cut</td></tr>
   <tr><td>Teleport coordinates</td><td>finite, |v| &lt; 30,000,000</td><td>ignored</td></tr>
+  <tr><td>Questions inside questions (<code>call_plugin</code>)</td><td>8</td><td>returns an error</td></tr>
+  <tr><td>Web answer</td><td>4 MB, 15 seconds</td><td>the answer is an error</td></tr>
+  <tr><td>Rows of a query</td><td>10,000</td><td>the answer is an error; use <code>LIMIT</code></td></tr>
+  <tr><td>Web requests and queries waiting</td><td>1,000 per plugin</td><td>the next one returns an error</td></tr>
   <tr><td>File of a plugin</td><td>4 MB</td><td><code>write</code> returns an error</td></tr>
   <tr><td><code>World::fill</code></td><td>2,000,000 blocks</td><td>returns an error; split it across ticks</td></tr>
 </table>
@@ -29,10 +33,9 @@
 
 <h2 id="no-filesystem">What plugins cannot do</h2>
 <ul>
-  <li><strong>No network, clock or threads, and only its own files.</strong> The module only has the <code>ceres</code> imports. Standard library calls that need the operating system (<code>std::fs</code>, <code>std::net</code>, <code>std::time::SystemTime::now</code>, <code>std::thread::spawn</code>) fail or panic on <code>wasm32-unknown-unknown</code>. Count time in ticks with tasks instead.</li>
-  <li><strong>No randomness from the OS.</strong> Crates that read OS entropy (such as <code>getrandom</code>) will not work. Use a small seeded PRNG and mix in something that changes, such as tick counts.</li>
+  <li><strong>No operating system.</strong> The module only has the <code>ceres</code> imports. Standard library calls that need the system (<code>std::fs</code>, <code>std::net</code>, <code>std::time::SystemTime::now</code>, <code>std::thread::spawn</code>) fail or panic on <code>wasm32-unknown-unknown</code>, and so do crates that read OS entropy. Use the API: <a href="worlds.html#storage"><code>Storage</code></a> for its own files, <a href="functions.html#chance"><code>now</code> and <code>random</code></a>, <a href="online.html">web and database</a> when the owner allows it.</li>
   <li><strong>No state across reloads.</strong> A reload or restart starts the plugin from <code>Default::default()</code>. What must last goes in <a href="worlds.html#storage"><code>Storage</code></a>.</li>
-  <li><strong>No access to other plugins</strong>, nor to the server's memory.</li>
+  <li><strong>No access to the memory</strong> of the server or of other plugins: they talk with <a href="functions.html#plugins"><code>call_plugin</code></a>.</li>
 </ul>
 
 <h2 id="safety">Safety guarantees for server owners</h2>
@@ -40,6 +43,6 @@
   <li>A broken plugin cannot crash the server or corrupt worlds; at worst it is disabled.</li>
   <li>Every value from a plugin is validated (item ids, coordinates, lengths, slots, form shapes).</li>
   <li>Menu items can never be taken out, so a buggy menu cannot duplicate items.</li>
-  <li>Built-in commands cannot be overridden.</li>
+  <li>Web and database are off until you turn them on, and the database password never reaches a plugin.</li>
 </ul>
 <div class="warn"><strong>The one sharp edge</strong><p><code>run_console_command</code> runs anything the console can. Install plugins you trust, the same way you would on any server.</p></div>

@@ -1,0 +1,58 @@
+<!-- title: Web e banco de dados -->
+<p class="lead">Pedidos web e MySQL, sem o servidor nunca esperar: você pede, o jogo continua, e a resposta vem num evento.</p>
+<p>Os dois ficam desligados até o dono permitir no <code>server.properties</code>:</p>
+<pre><code>plugin-http=on
+plugin-mysql=mysql://usuario:senha@127.0.0.1:3306/base</code></pre>
+<p>O pedido devolve um número na hora, e a resposta traz o mesmo número. Guarde-o num <code>HashMap</code>, junto do que você precisa para continuar. Quando a resposta chega, o jogador pode já ter saído: os pedidos para ele são ignorados.</p>
+
+<h2 id="http">Pedidos web</h2>
+<pre><code class="language-rust">fn on_command(&amp;mut self, player: &amp;Player, _command: &amp;str, _args: &amp;[String]) {
+    let request = HttpRequest::new("POST", "https://example.com/api/vote")
+        .header("Authorization", &amp;self.key)
+        .json(&amp;json!({"player": player.name}))
+        .send();
+    match request {
+        Ok(id) =&gt; { self.waiting.insert(id, player.name.clone()); }
+        Err(why) =&gt; log(&amp;why),
+    }
+}
+
+fn on_http(&amp;mut self, request: u32, response: &amp;HttpResponse) {
+    let Some(name) = self.waiting.remove(&amp;request) else { return };
+    if response.ok() {
+        Player::new(name).send_message(response.json()["message"].as_str().unwrap_or("ok"));
+    }
+}</code></pre>
+<ul>
+  <li><code>http_get(url)</code> é o jeito curto de pedir uma página.</li>
+  <li><code>response.status</code> é o código da página (404 também é resposta). Quando não houve resposta ele é 0, e <code>error</code> diz o motivo.</li>
+  <li>Quatro pedidos rodam ao mesmo tempo; os outros esperam. As respostas podem vir em outra ordem.</li>
+</ul>
+
+<h2 id="sql">MySQL / MariaDB</h2>
+<pre><code class="language-rust">fn on_enable(&amp;mut self) {
+    let _ = sql("CREATE TABLE IF NOT EXISTS coins (name VARCHAR(32) PRIMARY KEY, amount BIGINT NOT NULL)", &amp;[]);
+}
+
+fn on_join(&amp;mut self, player: &amp;Player) {
+    if let Ok(id) = sql("SELECT amount FROM coins WHERE name = ?", &amp;[json!(player.name)]) {
+        self.loading.insert(id, player.name.clone());
+    }
+}
+
+fn on_sql(&amp;mut self, request: u32, result: &amp;SqlResult) {
+    if let Some(why) = &amp;result.error {
+        return log(why);
+    }
+    if let Some(name) = self.loading.remove(&amp;request) {
+        let amount = result.rows.first().map_or(0, |row| row["amount"].as_i64().unwrap_or(0));
+        self.coins.insert(name, amount);
+    }
+}</code></pre>
+<ul>
+  <li>As consultas de um plugin rodam uma depois da outra, na ordem em que foram feitas.</li>
+  <li><code>rows</code> tem um objeto por linha; <code>affected</code> e <code>insert_id</code> dizem o que um <code>INSERT</code>, <code>UPDATE</code> ou <code>DELETE</code> fez. Datas vêm como texto (<code>2026-12-22 15:00:00</code>).</li>
+  <li>Ao desligar, o servidor espera até 10 segundos pelas consultas que faltam, inclusive as feitas no <code>on_disable</code>.</li>
+  <li>Uma conexão que caiu é aberta de novo sozinha.</li>
+</ul>
+<div class="warn"><strong>Use sempre <code>?</code></strong><p>Nunca coloque um nome ou mensagem dentro do texto da consulta. Com <code>?</code> e <code>params</code>, o que o jogador escreve é só dado; dentro do texto, vira um comando para o seu banco.</p></div>
