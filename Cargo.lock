@@ -332,6 +332,7 @@ dependencies = [
  "rand 0.10.4",
  "rtc",
  "serde_json",
+ "socket2",
  "tokio",
  "webrtc",
 ]

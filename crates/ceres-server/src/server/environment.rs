@@ -34,7 +34,7 @@ impl Server {
         let in_fire = matches!(feet_name.as_str(), "minecraft:fire" | "minecraft:soul_fire");
         let in_cauldron_water = self.is_water_cauldron(feet_block);
         let noclip = self.players.get(&sid).is_some_and(|p| p.noclip);
-        let suffocating = self.gd.is_solid(head_block) && !in_lava && !noclip;
+        let suffocating = self.gd.suffocates(head_block) && !in_lava && !noclip;
 
         let mut hurts: Vec<(f32, String, bool, &'static str)> = Vec::new(); // damage, message, bypasses armor
         let Some(p) = self.players.get_mut(&sid) else { return };

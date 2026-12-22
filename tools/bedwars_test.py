@@ -101,7 +101,11 @@ def click_menu(c, s):
 spots = {}
 def visit(c, eid):
     x, y, z = spots[eid]
-    tp(c, x + (1.5 if ta["spawn"][0] > x else -1.5), y, z)
+    side = 1.5 if ta["spawn"][0] > x else -1.5
+    free = [(dx, dz) for dx, dz in ((side, 0), (-side, 0), (0, 1.5), (0, -1.5))
+            if all(block((math.floor(x + dx), math.floor(y) + h, math.floor(z + dz))) == "minecraft:air" for h in (0, 1))]
+    dx, dz = (free or [(side, 0)])[0]
+    tp(c, x + dx, y, z + dz)
     touch(c, eid, attack=False)
 
 def npc(c, text, near):

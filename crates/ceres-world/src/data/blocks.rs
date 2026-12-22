@@ -170,6 +170,32 @@ impl GameData {
         )
     }
 
+    /// A full cube nobody can see through: a head inside it has no air. Only blocks known to be one,
+    /// since a mistake here hurts players standing in a doorway.
+    pub fn suffocates(&self, id: i32) -> bool {
+        const ENDS: [&str; 19] = [
+            "_wool", "_concrete", "_concrete_powder", "_terracotta", "_log", "_wood", "_hyphae", "_ore", "_bricks", "_planks", "_nylium",
+            "_tiles", "_double_slab", "sandstone", "deepslate", "blackstone", "basalt", "obsidian", "_block",
+        ];
+        const NOT_CUBES: [&str; 8] = [
+            "honey_block", "stonecutter_block", "moving_block", "light_block", "chorus_block", "chain_block", "frosted_block", "slime_block",
+        ];
+        let name = self.block_name(id);
+        let short = name.strip_prefix("minecraft:").unwrap_or("");
+        (ENDS.iter().any(|e| short.ends_with(e)) && !NOT_CUBES.contains(&short))
+            || matches!(
+                short,
+                "stone" | "cobblestone" | "mossy_cobblestone" | "smooth_stone" | "bedrock" | "dirt" | "coarse_dirt" | "dirt_with_roots"
+                    | "podzol" | "mycelium" | "sand" | "red_sand" | "suspicious_sand" | "gravel" | "suspicious_gravel" | "clay" | "mud"
+                    | "packed_mud" | "granite" | "polished_granite" | "diorite" | "polished_diorite" | "andesite" | "polished_andesite"
+                    | "tuff" | "polished_tuff" | "calcite" | "end_stone" | "netherrack" | "soul_sand" | "soul_soil" | "magma"
+                    | "crimson_stem" | "warped_stem" | "stripped_crimson_stem" | "stripped_warped_stem" | "gilded_blackstone"
+                    | "ancient_debris" | "bookshelf" | "crafting_table" | "furnace" | "lit_furnace" | "blast_furnace" | "smoker"
+                    | "pumpkin" | "carved_pumpkin" | "lit_pumpkin" | "tnt" | "noteblock" | "jukebox" | "snow" | "sponge" | "wet_sponge"
+                    | "prismarine" | "dark_prismarine" | "chiseled_stone" | "polished_deepslate" | "cobbled_deepslate"
+            )
+    }
+
     pub fn is_sign(&self, id: i32) -> bool {
         let s = self.block_name(id);
         s.ends_with("_sign") && !s.contains("hanging")
@@ -364,6 +390,22 @@ mod tests {
     fn test_data() -> GameData {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data");
         GameData::load(&root).expect("load vanilla data")
+    }
+
+    #[test]
+    fn only_full_cubes_suffocate() {
+        let gd = test_data();
+        let id = |n: &str| gd.default_block(&format!("minecraft:{n}")).unwrap_or_else(|| panic!("no block {n}"));
+        for n in ["stone", "grass_block", "red_wool", "oak_log", "oak_double_slab", "sand", "bedrock", "iron_block", "obsidian"] {
+            assert!(gd.suffocates(id(n)), "{n}");
+        }
+        for n in [
+            "air", "wooden_door", "iron_door", "trapdoor", "oak_fence", "fence_gate", "oak_stairs", "oak_slab", "cobblestone_wall", "glass",
+            "white_stained_glass", "glass_pane", "oak_leaves", "chest", "farmland", "grass_path", "barrier", "bed", "ladder", "web", "vine",
+            "snow_layer", "anvil", "hopper", "slime", "honey_block", "white_carpet", "water", "iron_bars", "frame", "tallgrass", "stonecutter_block",
+        ] {
+            assert!(!gd.suffocates(gd.default_block(&format!("minecraft:{n}")).unwrap_or(gd.air_id)), "{n}");
+        }
     }
 
     #[test]

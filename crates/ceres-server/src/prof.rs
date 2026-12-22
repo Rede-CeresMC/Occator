@@ -19,13 +19,13 @@ pub enum Stage {
 const NAMES: [&str; 7] = ["tick", "plugin wasm", "sidebar", "encode", "send", "net flush", "net events"];
 
 struct State {
-    total: [Duration; 7],
-    calls: [u64; 7],
+    total: [Duration; NAMES.len()],
+    calls: [u64; NAMES.len()],
     since: Instant,
 }
 
 thread_local! {
-    static STATE: RefCell<State> = RefCell::new(State { total: [Duration::ZERO; 7], calls: [0; 7], since: Instant::now() });
+    static STATE: RefCell<State> = RefCell::new(State { total: [Duration::ZERO; NAMES.len()], calls: [0; NAMES.len()], since: Instant::now() });
 }
 
 pub fn enabled() -> bool {
@@ -57,7 +57,7 @@ pub fn report() {
         if secs < 10.0 {
             return;
         }
-        let parts: Vec<String> = (0..8)
+        let parts: Vec<String> = (0..NAMES.len())
             .filter(|&i| s.calls[i] > 0)
             .map(|i| {
                 let ms = s.total[i].as_secs_f64() * 1000.0 / secs;
@@ -67,6 +67,6 @@ pub fn report() {
             .collect();
         crate::logfile::log(&format!("[Prof] {}", parts.join(" | ")));
         println!("[Prof] {}", parts.join(" | "));
-        *s = State { total: [Duration::ZERO; 7], calls: [0; 7], since: Instant::now() };
+        *s = State { total: [Duration::ZERO; NAMES.len()], calls: [0; NAMES.len()], since: Instant::now() };
     });
 }

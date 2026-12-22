@@ -14,9 +14,16 @@ pub struct RakNetServer {
     pub(crate) start: Instant,
 }
 
+const SOCKET_BUFFER: usize = 8 << 20;
+
 impl RakNetServer {
     pub fn bind(addr: SocketAddr, first_session_id: SessionId) -> std::io::Result<Self> {
         let sock = UdpSocket::bind(addr)?;
+        // what arrives while a tick is being worked on waits here; the system's default (about 200 KB)
+        // overflows when many players join together. The system may give less than asked.
+        let options = socket2::SockRef::from(&sock);
+        let _ = options.set_recv_buffer_size(SOCKET_BUFFER);
+        let _ = options.set_send_buffer_size(SOCKET_BUFFER);
         sock.set_read_timeout(Some(Duration::from_millis(2)))?;
         Ok(RakNetServer {
             sock,
