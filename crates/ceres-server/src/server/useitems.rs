@@ -9,6 +9,9 @@ use ceres_protocol::{ItemDesc, window};
 
 /// The entity a spawn egg makes.
 pub(crate) fn egg_entity(item: &str) -> Option<String> {
+    if let Some(m) = ceres_world::mods::item(item) {
+        return m.spawns.clone();
+    }
     let short = item.strip_prefix("minecraft:")?.strip_suffix("_spawn_egg")?;
     Some(match short {
         "villager" => "minecraft:villager_v2".into(),

@@ -53,7 +53,21 @@ fn main() {
         );
     }
 
-    let gd = GameData::load(&root.join("data")).unwrap_or_else(|e| fail("Failed to load vanilla data", e));
+    let mods = ceres_world::mods::install(ceres_world::mods::Mods::load(&root.join(ceres_world::mods::DIR)));
+    for e in &mods.errors {
+        eprintln!("[Mods] {e}");
+    }
+    if !mods.names.is_empty() {
+        println!(
+            "[Mods] {}: {} items, {} blocks, {} mobs",
+            mods.names.join(", "),
+            mods.items.len(),
+            mods.blocks.len(),
+            mods.entities.len()
+        );
+    }
+
+    let gd = GameData::load_with(&root.join("data"), mods).unwrap_or_else(|e| fail("Failed to load vanilla data", e));
     println!(
         "[Data] {} block states, {} block definitions, {} items, {} creative items",
         gd.block_ids.len(),

@@ -5,6 +5,9 @@ use super::*;
 
 /// Armor slot (0 head, 1 chest, 2 legs, 3 feet) and equip sound of an item.
 fn armor_slot(name: &str) -> Option<(usize, &'static str)> {
+    if let Some(m) = ceres_world::mods::item(name) {
+        return m.armor.as_ref().map(|a| (a.slot, "armor.equip_generic"));
+    }
     let n = name.strip_prefix("minecraft:").unwrap_or(name);
     let sound = |material: &str| match material {
         "leather" => "armor.equip_leather",

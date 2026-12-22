@@ -11,6 +11,7 @@ macro_rules! eprintln {
 }
 
 pub mod data;
+pub mod mods;
 pub mod world;
 
 pub use data::{BiomeInfo, BreakInfo, Tool, ToolInfo, BlockStateInfo, CreativeEntry, GameData, Ingredient, ItemInfo, Recipe, Smithing, extra_data};

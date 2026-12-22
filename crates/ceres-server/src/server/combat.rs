@@ -12,6 +12,9 @@ pub(crate) fn item_damage_of(name: &str) -> f32 {
 }
 
 fn item_attack_damage(name: &str) -> f32 {
+    if let Some(m) = ceres_world::mods::item(name) {
+        return m.damage.unwrap_or(1.0);
+    }
     match name.strip_prefix("minecraft:").unwrap_or(name) {
         "wooden_sword" | "golden_sword" => 5.0,
         "stone_sword" | "copper_sword" => 6.0,
@@ -104,6 +107,9 @@ fn armor_enchant_points(p: &Player, weights: &[(i16, u32)]) -> u32 {
 }
 
 fn armor_defense_points(name: &str) -> i32 {
+    if let Some(a) = ceres_world::mods::item(name).and_then(|m| m.armor.as_ref()) {
+        return a.points;
+    }
     match name.strip_prefix("minecraft:").unwrap_or(name) {
         "leather_helmet" | "leather_boots" | "golden_boots" | "chainmail_boots" => 1,
         "leather_leggings" | "golden_helmet" | "chainmail_helmet" | "iron_helmet" | "iron_boots" | "turtle_helmet" => 2,

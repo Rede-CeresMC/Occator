@@ -255,6 +255,9 @@ pub(crate) struct MobSys {
 
 /// Portuguese names for the death messages.
 fn display_name(id: &str) -> String {
+    if let Some(e) = ceres_world::mods::entity(id) {
+        return e.name.clone();
+    }
     let n = json::short(id);
     let pt = match n {
         "zombie" => "um zumbi",

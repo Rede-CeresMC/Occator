@@ -201,7 +201,7 @@ impl Server {
                     2 => {
                         // have all packs: the stack to apply
                         let entries = self.pack_entries();
-                        let pk = protocol::resource_pack_stack(&entries, self.cfg.force_resource_packs && !self.packs.is_empty());
+                        let pk = protocol::resource_pack_stack(&entries, self.cfg.force_resource_packs && !self.packs.is_empty(), !ceres_world::mods::get().names.is_empty());
                         self.players.get_mut(&sid).unwrap().out.push(pk);
                     }
                     3 => self.start_game(sid), // completed
@@ -209,7 +209,7 @@ impl Server {
                         self.kick(sid, "§cVocê precisa aceitar os pacotes de recursos para entrar.")
                     }
                     0 => {
-                        let pk = protocol::resource_pack_stack(&[], false);
+                        let pk = protocol::resource_pack_stack(&[], false, !ceres_world::mods::get().names.is_empty());
                         self.players.get_mut(&sid).unwrap().out.push(pk);
                     }
                     _ => {}
@@ -411,6 +411,7 @@ impl Server {
             software: &self.software,
             block_definitions: &self.gd.block_definitions,
             block_definition_count: self.gd.block_definition_count,
+            mods: !ceres_world::mods::get().names.is_empty(),
             pvp: self.cfg.pvp,
             dimension: dimension as i32,
         }));

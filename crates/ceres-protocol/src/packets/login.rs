@@ -129,7 +129,17 @@ pub fn read_resource_pack_chunk_request(r: &mut R) -> Res<(String, u32)> {
     Ok((r.string()?, r.u32_le()?))
 }
 
-pub fn resource_pack_stack(packs: &[PackEntry], must_accept: bool) -> Vec<u8> {
+/// The experiments of the world: custom items and blocks need the client to be told about them.
+pub(crate) fn write_experiments(w: &mut W, mods: bool) {
+    w.u32_le(mods as u32);
+    if mods {
+        w.string("data_driven_items");
+        w.bool(true);
+    }
+    w.bool(mods); // experiments previously used
+}
+
+pub fn resource_pack_stack(packs: &[PackEntry], must_accept: bool, mods: bool) -> Vec<u8> {
     packet(id::RESOURCE_PACK_STACK, |w| {
         w.bool(must_accept);
         w.uvarint(packs.len() as u32);
@@ -139,8 +149,7 @@ pub fn resource_pack_stack(packs: &[PackEntry], must_accept: bool) -> Vec<u8> {
             w.string(""); // sub pack
         }
         w.string(VERSION); // base game version
-        w.u32_le(0); // experiments
-        w.bool(false); // experiments previously used
+        write_experiments(w, mods);
         w.bool(false); // use vanilla editor packs
     })
 }

@@ -53,7 +53,7 @@ fn read_json(path: &Path) -> Res<serde_json::Value> {
     serde_json::from_slice(&std::fs::read(path).map_err(|e| format!("{name}: {e}"))?).map_err(|e| format!("{name}: {e}"))
 }
 
-pub(crate) fn load_break_info(dir: &Path) -> Res<HashMap<String, BreakInfo>> {
+pub(crate) fn load_break_info(dir: &Path, mods: &Mods) -> Res<HashMap<String, BreakInfo>> {
     let props = read_json(&dir.join("block_properties_table.json"))?;
     let tags = read_json(&dir.join("block_tags.json"))?;
     let members = |tag: &str| -> Vec<String> {
@@ -87,6 +87,19 @@ pub(crate) fn load_break_info(dir: &Path) -> Res<HashMap<String, BreakInfo>> {
             }
         }
     }
+    for b in &mods.blocks {
+        let tool = b.tool.as_ref().and_then(|t| TOOL_TAGS.iter().find(|(name, _)| name == t)).map_or(Tool::None, |t| t.1);
+        let min_tier = match b.level.as_deref() {
+            None => 0,
+            Some("wooden" | "golden") => 1,
+            Some("stone" | "copper") => 2,
+            Some("iron") => 3,
+            Some("diamond") => 4,
+            Some(_) => 5,
+        };
+        let opacity = if b.model == "cube" && !b.transparent { 1.0 } else { 0.0 };
+        out.insert(b.id.clone(), BreakInfo { hardness: b.hardness, tool, min_tier, opacity });
+    }
     Ok(out)
 }
 
@@ -113,6 +126,7 @@ impl GameData {
         } else {
             (1, 1.5) // shears and other untiered tools
         };
+        let speed = crate::mods::item(name).map_or(speed, |i| i.tool_speed());
         Some(ToolInfo { tool, tier, speed })
     }
 

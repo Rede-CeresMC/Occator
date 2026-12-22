@@ -1,0 +1,89 @@
+<!-- title: Mods: itens, blocos e mobs novos -->
+<p class="lead">Itens, blocos e mobs que não existem no jogo, descritos num arquivo JSON e com as suas texturas. O servidor registra tudo, monta o pacote de texturas e manda para quem entra.</p>
+
+<h2 id="folder">A pasta</h2>
+<pre><code>mods/
+  Rubi/
+    mod.json
+    textures/
+      ruby.png
+      ruby_ore.png
+    pack/            (opcional) sons, partículas, modelos...</code></pre>
+<p>O repositório traz um exemplo completo em <code>mods-exemplo/Rubi</code>: copie para <code>mods/</code> e reinicie. Erros no arquivo aparecem no console com o lugar exato (<code>[Mods] Rubi: items.ruby: ...</code>) e só o que está errado fica de fora.</p>
+<pre><code class="language-json">{
+  "name": "Rubi",
+  "namespace": "rubi",
+  "items": {
+    "ruby": {"name": "Ruby"},
+    "ruby_sword": {"name": "Ruby Sword", "damage": 9, "durability": 900,
+                   "tool": {"type": "sword", "level": "diamond"}}
+  },
+  "blocks": {
+    "ruby_ore": {"name": "Ruby Ore", "hardness": 3, "tool": "pickaxe", "level": "iron",
+                 "drops": [{"item": "ruby", "min": 1, "max": 3}]}
+  },
+  "entities": {
+    "goblin": {"name": "Goblin", "based_on": "zombie", "health": 30, "damage": 5,
+               "drops": [{"item": "ruby"}]}
+  },
+  "recipes": [
+    {"result": "ruby_sword", "shape": ["R", "R", "S"], "keys": {"R": "ruby", "S": "minecraft:stick"}},
+    {"result": "ruby", "smelt": "ruby_ore"}
+  ]
+}</code></pre>
+<p>O nome completo é <code>namespace:nome</code> (<code>rubi:ruby</code>), e vale em todo lugar: <code>/give</code>, <code>Item::new("rubi:ruby")</code>, <code>set_block</code>, <code>spawn_entity</code>, eventos. Dentro do arquivo, um nome sem <code>:</code> é do próprio mod. O que o item <em>faz</em> além dos números fica com um plugin, que recebe os eventos dele como os de qualquer outro.</p>
+
+<h2 id="items">Itens</h2>
+<table>
+  <tr><th>Campo</th><th>Significado</th></tr>
+  <tr><td><code>name</code></td><td>nome mostrado</td></tr>
+  <tr><td><code>texture</code></td><td>nome do PNG em <code>textures/</code> (padrão: o nome do item); <code>"minecraft:diamond"</code> usa um ícone do jogo</td></tr>
+  <tr><td><code>stack</code></td><td>1 a 64 (padrão 64; 1 em ferramenta, armadura e item com durabilidade)</td></tr>
+  <tr><td><code>damage</code></td><td>dano do golpe</td></tr>
+  <tr><td><code>durability</code></td><td>usos até quebrar</td></tr>
+  <tr><td><code>tool</code></td><td><code>{"type", "level", "speed"}</code>: pickaxe, axe, shovel, hoe, shears ou sword; wooden a netherite; velocidade opcional</td></tr>
+  <tr><td><code>armor</code></td><td><code>{"slot", "points", "texture"}</code>: head, chest, legs ou feet; a textura (64x32) é a do corpo</td></tr>
+  <tr><td><code>food</code></td><td><code>{"hunger", "saturation", "seconds", "always"}</code></td></tr>
+  <tr><td><code>fuel</code></td><td>segundos queimando na fornalha</td></tr>
+  <tr><td><code>spawns</code></td><td>mob criado ao usar no chão (ovo)</td></tr>
+  <tr><td><code>glint, hand, offhand</code></td><td>brilho; segurar como ferramenta; aceito na mão secundária</td></tr>
+  <tr><td><code>category</code></td><td>construction, nature, equipment ou items (aba do criativo)</td></tr>
+  <tr><td><code>tags</code></td><td>tags extras do item</td></tr>
+</table>
+
+<h2 id="blocks">Blocos</h2>
+<table>
+  <tr><th>Campo</th><th>Significado</th></tr>
+  <tr><td><code>texture</code></td><td>um nome, ou um por face: <code>{"up", "down", "north", "south", "east", "west", "side", "*"}</code></td></tr>
+  <tr><td><code>hardness</code></td><td>como no jogo (pedra 1.5; −1 = inquebrável)</td></tr>
+  <tr><td><code>tool, level</code></td><td>ferramenta certa e o nível mínimo para dropar</td></tr>
+  <tr><td><code>drops</code></td><td>lista de <code>{"item", "min", "max", "chance"}</code>; <code>[]</code> não dropa; sem o campo, dropa o próprio bloco</td></tr>
+  <tr><td><code>light, transparent, solid</code></td><td>luz de 0 a 15; textura com transparência; se o jogador bate nele</td></tr>
+  <tr><td><code>rotates</code></td><td>a face <code>north</code> vira para quem coloca</td></tr>
+  <tr><td><code>model</code></td><td><code>cube</code>, <code>cross</code> (planta) ou o nome de uma geometria sua (<code>geometry.nome</code>, em <code>pack/models/blocks</code>)</td></tr>
+  <tr><td><code>shape</code></td><td><code>[x1, y1, z1, x2, y2, z2]</code> em pixels: a caixa de colisão e seleção</td></tr>
+  <tr><td><code>explosion_proof, friction, sound</code></td><td>resiste a explosões; atrito (0.4 é o normal); som (stone, metal, wood...)</td></tr>
+</table>
+<p>Os blocos são gravados no mundo pelo nome. Se o mod sair da pasta, eles viram o bloco de aviso do jogo; não remova um mod de um mundo que você quer manter.</p>
+
+<h2 id="entities">Mobs</h2>
+<table>
+  <tr><th>Campo</th><th>Significado</th></tr>
+  <tr><td><code>based_on</code></td><td>mob do jogo de quem copia o comportamento (<code>zombie</code>, <code>cow</code>...)</td></tr>
+  <tr><td><code>behavior</code></td><td>em vez de <code>based_on</code>: um arquivo de entidade no formato de behavior pack</td></tr>
+  <tr><td><code>health, damage, speed, size, scale</code></td><td>vida, dano, velocidade, <code>[largura, altura]</code> e escala</td></tr>
+  <tr><td><code>burns</code></td><td><code>false</code> tira a queima no sol</td></tr>
+  <tr><td><code>drops</code></td><td>como nos blocos</td></tr>
+  <tr><td><code>model, texture</code></td><td><code>humanoid</code> (textura 64x64 de skin), <code>quadruped</code> (64x32, como a do porco) ou uma geometria sua</td></tr>
+</table>
+
+<h2 id="recipes">Receitas</h2>
+<ul>
+  <li><code>{"result", "count", "shape", "keys"}</code>: com forma.</li>
+  <li><code>{"result", "count", "items": [...]}</code>: sem forma.</li>
+  <li><code>{"result", "smelt": "item", "in": "furnace"}</code>: fornalha, blast_furnace, smoker ou campfire.</li>
+</ul>
+<p><code>"#planks"</code> no lugar de um item aceita qualquer um daquela tag.</p>
+
+<h2 id="pack">O pacote de texturas</h2>
+<p>É gerado a cada início; a versão muda só quando o conteúdo muda, então o jogador não baixa de novo à toa. Tudo o que estiver em <code>pack/</code> entra como está e vale mais do que o gerado: dá para escrever o seu próprio <code>entity/goblin.entity.json</code>, com animações e partículas. Como as texturas são necessárias, deixe <code>force-resource-packs=on</code>.</p>

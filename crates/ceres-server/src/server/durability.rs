@@ -10,6 +10,9 @@ const ENCHANT_UNBREAKING: i16 = 17;
 
 /// Maximum durability of a vanilla item, by name.
 pub(crate) fn max_durability(name: &str) -> Option<u32> {
+    if let Some(m) = ceres_world::mods::item(name) {
+        return m.durability;
+    }
     let n = name.strip_prefix("minecraft:").unwrap_or(name);
     let tiered = |prefix: &str| -> Option<u32> {
         Some(match prefix {

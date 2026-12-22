@@ -67,6 +67,9 @@ pub(crate) fn tier(name: &str) -> i32 {
 }
 
 pub(crate) fn armor_points(name: &str) -> i32 {
+    if let Some(a) = ceres_world::mods::item(name).and_then(|m| m.armor.as_ref()) {
+        return a.points;
+    }
     let n = name.strip_prefix("minecraft:").unwrap_or(name);
     let (mat, piece) = match n.rsplit_once('_') {
         Some(x) => x,
@@ -123,6 +126,9 @@ pub(crate) fn crop_drop(block: &str) -> Option<&'static str> {
 
 /// Blocks an explosion leaves alone (very blast resistant or not blocks at all).
 pub(crate) fn blast_proof(block: &str) -> bool {
+    if let Some(b) = ceres_world::mods::block(block) {
+        return b.explosion_proof || b.hardness < 0.0;
+    }
     matches!(
         block.strip_prefix("minecraft:").unwrap_or(block),
         "bedrock" | "obsidian" | "crying_obsidian" | "barrier" | "end_portal_frame" | "end_portal" | "portal" | "command_block"

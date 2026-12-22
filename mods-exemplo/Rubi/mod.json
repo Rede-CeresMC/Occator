@@ -1,0 +1,70 @@
+{
+  "name": "Rubi",
+  "namespace": "rubi",
+  "items": {
+    "ruby": {"name": "Rubi"},
+    "ruby_sword": {
+      "name": "Espada de Rubi",
+      "damage": 9,
+      "durability": 900,
+      "tool": {"type": "sword", "level": "diamond"}
+    },
+    "ruby_pickaxe": {
+      "name": "Picareta de Rubi",
+      "damage": 6,
+      "durability": 900,
+      "tool": {"type": "pickaxe", "level": "diamond", "speed": 10}
+    },
+    "ruby_helmet": {
+      "name": "Capacete de Rubi",
+      "durability": 400,
+      "armor": {"slot": "head", "points": 4, "texture": "ruby_armor"}
+    },
+    "ruby_apple": {
+      "name": "Maçã de Rubi",
+      "food": {"hunger": 6, "saturation": 9, "seconds": 0.8, "always": true},
+      "glint": true
+    },
+    "goblin_spawn_egg": {"name": "Gerar Goblin", "texture": "goblin_egg", "spawns": "goblin", "category": "nature"}
+  },
+  "blocks": {
+    "ruby_ore": {
+      "name": "Minério de Rubi",
+      "hardness": 3,
+      "tool": "pickaxe",
+      "level": "iron",
+      "drops": [{"item": "ruby", "min": 1, "max": 3}],
+      "category": "nature"
+    },
+    "ruby_block": {"name": "Bloco de Rubi", "hardness": 5, "tool": "pickaxe", "level": "iron", "light": 7, "explosion_proof": true, "sound": "metal"},
+    "ruby_machine": {
+      "name": "Máquina de Rubi",
+      "hardness": 3.5,
+      "tool": "pickaxe",
+      "texture": {"north": "machine_front", "*": "machine_side"},
+      "rotates": true
+    },
+    "ruby_flower": {"name": "Flor de Rubi", "model": "cross", "category": "nature", "shape": [3, 0, 3, 13, 14, 13]}
+  },
+  "entities": {
+    "goblin": {
+      "name": "Goblin",
+      "based_on": "zombie",
+      "health": 30,
+      "damage": 5,
+      "scale": 0.75,
+      "size": [0.6, 1.5],
+      "burns": false,
+      "drops": [{"item": "ruby", "min": 1, "max": 2}],
+      "model": "humanoid"
+    }
+  },
+  "recipes": [
+    {"result": "ruby_sword", "shape": ["R", "R", "S"], "keys": {"R": "ruby", "S": "minecraft:stick"}},
+    {"result": "ruby_pickaxe", "shape": ["RRR", " S ", " S "], "keys": {"R": "ruby", "S": "minecraft:stick"}},
+    {"result": "ruby_helmet", "shape": ["RRR", "R R"], "keys": {"R": "ruby"}},
+    {"result": "ruby_block", "shape": ["RRR", "RRR", "RRR"], "keys": {"R": "ruby"}},
+    {"result": "ruby", "count": 9, "items": ["ruby_block"]},
+    {"result": "ruby", "smelt": "ruby_ore"}
+  ]
+}

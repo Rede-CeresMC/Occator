@@ -61,7 +61,7 @@ fn write_entry(w: &mut W, e: &CreativeEntry) {
     w.bytes(&e.extra);
 }
 
-pub(crate) fn encode_creative(path: &Path, ids: &HashMap<String, i32>) -> Res<(Vec<u8>, Vec<CreativeEntry>)> {
+pub(crate) fn encode_creative(path: &Path, ids: &HashMap<String, i32>, extra: &[(i32, &str, i32)]) -> Res<(Vec<u8>, Vec<CreativeEntry>)> {
     let data: serde_json::Value =
         serde_json::from_slice(&std::fs::read(path).map_err(|e| format!("creative_items.json: {e}"))?)
             .map_err(|e| e.to_string())?;
@@ -96,6 +96,21 @@ pub(crate) fn encode_creative(path: &Path, ids: &HashMap<String, i32>) -> Res<(V
         entries.uvarint(list.len() as u32); // creative item net id (0-based)
         write_entry(&mut entries, &entry);
         entries.uvarint(it["group_index"].as_u64().unwrap_or(0) as u32);
+        list.push(entry);
+    }
+    for (category, name, block) in extra {
+        let Some(&id) = ids.get(*name) else { continue };
+        // the last group without a name of that tab holds its loose items
+        let of_tab = |g: &serde_json::Value| g["creative_category"].as_i64() == Some(*category as i64);
+        let group = groups
+            .iter()
+            .rposition(|g| of_tab(g) && g["name"].as_str().unwrap_or("").is_empty())
+            .or_else(|| groups.iter().rposition(of_tab))
+            .unwrap_or(0);
+        let entry = CreativeEntry { name: name.to_string(), id: id as i16, meta: 0, block_runtime_id: *block, extra: extra_data(None) };
+        entries.uvarint(list.len() as u32);
+        write_entry(&mut entries, &entry);
+        entries.uvarint(group as u32);
         list.push(entry);
     }
     body.uvarint(list.len() as u32);

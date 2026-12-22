@@ -67,7 +67,7 @@ impl PropDef {
     }
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct EntityDef {
     pub id: String,
     pub spawnable: bool,
@@ -216,6 +216,14 @@ impl Registry {
                 r.spawn_rules.push(SpawnRule { id: id.to_string(), population, conditions });
             }
         }
+        for e in &ceres_world::mods::get().entities {
+            match r.mod_entity(e) {
+                Ok(d) => {
+                    r.entities.insert(d.id.clone(), Rc::new(d));
+                }
+                Err(why) => eprintln!("[Mods] {}: {why}", e.id),
+            }
+        }
         if r.entities.is_empty() {
             eprintln!("[Mobs] no entity definitions found in {VANILLA_DIR}/entities: mobs are disabled");
         } else {
@@ -228,6 +236,74 @@ impl Registry {
             );
         }
         r
+    }
+
+    /// The definition of a mod's mob: a behaviour file, or a copy of another mob, plus the numbers
+    /// of its mod.json.
+    fn mod_entity(&mut self, e: &ceres_world::mods::ModEntity) -> Result<EntityDef, String> {
+        let mut d = match (&e.behavior, &e.based_on) {
+            (Some(v), _) => EntityDef::parse(v).ok_or("the behavior file is not an entity definition")?,
+            (None, Some(base)) => (**self.entity(base).ok_or(format!("no mob called {base} to copy"))?).clone(),
+            _ => return Err("no behavior".into()),
+        };
+        d.id = e.id.clone();
+        d.summonable = true;
+        if e.behavior.is_none() {
+            // there is no baby version of a new mob: where the original could be one, it is an adult
+            let babies: Vec<String> =
+                d.groups.iter().filter(|(_, g)| g.contains_key("minecraft:is_baby")).map(|(n, _)| n.clone()).collect();
+            for name in babies {
+                let adult = d.groups.get(&name.replace("baby", "adult")).filter(|g| !g.contains_key("minecraft:is_baby")).cloned();
+                d.groups.insert(name, adult.unwrap_or_default());
+            }
+        }
+        let mut set = |name: &str, v: Value| {
+            // some mobs keep the value in their groups only
+            if !d.components.contains_key(name) {
+                for g in d.groups.values_mut().filter(|g| g.contains_key(name)) {
+                    g.insert(name.to_string(), v.clone());
+                }
+            }
+            d.components.insert(name.to_string(), v);
+        };
+        if let Some(h) = e.health {
+            set("minecraft:health", serde_json::json!({"value": h, "max": h}));
+        }
+        if let Some(a) = e.damage {
+            set("minecraft:attack", serde_json::json!({"damage": a}));
+        }
+        if let Some(s) = e.speed {
+            set("minecraft:movement", serde_json::json!({"value": s}));
+        }
+        if let Some([w, h]) = e.size {
+            set("minecraft:collision_box", serde_json::json!({"width": w, "height": h}));
+        }
+        if let Some(s) = e.scale {
+            set("minecraft:scale", serde_json::json!({"value": s}));
+        }
+        if let Some(drops) = &e.drops {
+            let table = format!("loot_tables/mods/{}.json", e.id.replace(':', "/"));
+            let pools: Vec<Value> = drops
+                .iter()
+                .map(|d| {
+                    serde_json::json!({
+                        "rolls": 1,
+                        "conditions": [{"condition": "random_chance", "chance": d.chance}],
+                        "entries": [{"type": "item", "name": d.item, "weight": 1,
+                            "functions": [{"function": "set_count", "count": {"min": d.min, "max": d.max}}]}]
+                    })
+                })
+                .collect();
+            set("minecraft:loot", serde_json::json!({"table": table}));
+            self.loot.insert(table, serde_json::json!({"pools": pools}));
+        }
+        if e.burns == Some(false) {
+            d.components.remove("minecraft:burns_in_daylight");
+            d.groups.values_mut().for_each(|g| {
+                g.remove("minecraft:burns_in_daylight");
+            });
+        }
+        Ok(d)
     }
 
     pub(crate) fn entity(&self, name: &str) -> Option<&Rc<EntityDef>> {

@@ -18,20 +18,24 @@ Meta: fazer um servidor inteiro (BedWars, FFA, duels, rankup...) só com plugins
 - [x] Explosão com lista de blocos
 
 ## C. Mods (`mods/`): blocos, itens e mobs novos por JSON
-- [ ] itens · [ ] blocos · [ ] entidades
+- [x] itens (ferramenta, armadura, comida, ovo) · [x] blocos (drops, luz, rotação, planta) · [x] mobs · [x] receitas
+- [x] pacote de texturas gerado sozinho; testado nas três versões com `tools/run_mods.sh`
+- [ ] conferir o visual num cliente de verdade
 
 ## D. Anti-cheat do servidor
 - [ ] movimento (velocidade, voo, timer) · [ ] combate (alcance, cps, aura) · [ ] blocos · [ ] evento para plugins
 
 ## E. BedWars (`plugins-exemplo/BedWars`)
-- [ ] filas e gaiolas · [ ] geradores · [ ] lojas · [ ] camas/respawn/final kill · [ ] melhorias e armadilhas
-- [ ] itens especiais · [ ] eventos da partida · [ ] espectador · [ ] fim e reset do mapa · [ ] partida completa por bots
+- [x] filas, gaiolas, escolha de time · [x] geradores · [x] lojas · [x] camas, respawn, abate final · [x] melhorias e armadilhas
+- [x] itens especiais · [x] eventos da partida · [x] espectador · [x] fim e reset do mapa
+- [x] partida completa por bots (solo e em equipes) nas três versões: `tools/run_bedwars.sh [teams | real <Mapa>]`
+- [ ] conferir o visual num cliente de verdade
 
 ## Situação em 22/12, 13h30
 - Feito: base síncrona dos plugins (pedido respondido na hora, eventos que o plugin altera), regras por mundo,
   causa e autor de cada dano, explosão configurável com evento, mundos que descarregam/copiam/resetam.
 - `ceres-plugin` tem os tipos: `Item`, `Player`, `World`, `Storage`, eventos alteráveis (dano, morte, renascer, explosão...).
-- Próximo: entidades de plugin (NPC, texto flutuante, cliques), BedWars, anti-cheat, mods; documentar a API em `site/src`.
+- Próximo: anti-cheat, eventos de inventário e craft; atualizar a API em `site/src`.
 - `tools/api_test.py` testa cada pedido da API com um bot (comando `/api <json>` do plugin de teste).
 - Testes: `CERES_BUILD=target/novo/release bash tools/run_tests_parallel.sh` (partes em paralelo).
 - **Decisão do dono em 22/12: o survival normal fica de lado** (haverá outro sistema depois). O servidor nasce como

@@ -369,7 +369,7 @@ mod tests {
 
     #[test]
     fn own_version_for_each_protocol() {
-        let stack = crate::resource_pack_stack(&[], false);
+        let stack = crate::resource_pack_stack(&[], false, false);
         let new = to_2259(&stack).unwrap();
         assert!(new.windows(7).any(|w| w == b"1.26.70"));
         assert_eq!(new.len(), stack.len());

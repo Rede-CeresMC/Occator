@@ -21,6 +21,10 @@ const fn food(hunger: f32, saturation: f32) -> Food {
 }
 
 pub(crate) fn food_of(name: &str) -> Option<Food> {
+    if let Some(m) = ceres_world::mods::item(name) {
+        let f = m.food.as_ref()?;
+        return Some(Food { hunger: f.hunger, saturation: f.saturation, ticks: f.ticks, always: f.always, residue: None });
+    }
     let n = name.strip_prefix("minecraft:").unwrap_or(name);
     Some(match n {
         "apple" => food(4.0, 2.4),

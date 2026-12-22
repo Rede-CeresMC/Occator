@@ -119,6 +119,9 @@ impl GameData {
         if self.is_replaceable(id) {
             return false;
         }
+        if let Some(b) = crate::mods::block(self.block_name(id)) {
+            return b.solid;
+        }
         let short = self.block_name(id).strip_prefix("minecraft:").unwrap_or("");
         if short.ends_with("_sign")
             || short.ends_with("_hanging_sign")
@@ -286,6 +289,14 @@ impl GameData {
                 _ => "top",
             };
             if let Some(id) = self.with_states(base_id, &[("torch_facing_direction", Tag::String(dir.into()))]) {
+                return id;
+            }
+        }
+
+        // Mod blocks that turn to the player
+        if st.get(crate::mods::FACING).is_some() {
+            let dir = cardinal_to_facing(facing_player);
+            if let Some(id) = self.with_states(base_id, &[(crate::mods::FACING, Tag::Int(dir))]) {
                 return id;
             }
         }

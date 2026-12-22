@@ -121,6 +121,19 @@ pub(crate) fn block_loot(name: &str, fortune: u8, silk_touch: bool, shears: bool
     if shears && shears_keep(name) {
         return Loot::Itself;
     }
+    if let Some(drops) = ceres_world::mods::block(name).and_then(|b| b.drops.as_ref()) {
+        if silk_touch {
+            return Loot::Itself;
+        }
+        let mut out = Vec::new();
+        for d in drops.iter().filter(|d| rand::random::<f32>() < d.chance) {
+            let count = d.min + rand::random::<u32>() % (d.max - d.min + 1);
+            if count > 0 {
+                out.push((d.item.clone(), count));
+            }
+        }
+        return Loot::Items(out);
+    }
     let Some(table) = table(name) else { return Loot::Itself };
     if silk_touch {
         return Loot::Itself;

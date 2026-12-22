@@ -27,6 +27,7 @@ LANGS = {
 NAV = [
     ({"en": "Introduction", "pt": "Introdução"}, ["index", "getting-started"]),
     ({"en": "Plugin API", "pt": "API de plugins"}, ["events", "player", "functions", "items-menus", "forms", "tasks"]),
+    ({"en": "Mods", "pt": "Mods"}, ["mods"]),
     ({"en": "Under the hood", "pt": "Por dentro"}, ["internals", "limits"]),
     ({"en": "Server", "pt": "Servidor"}, ["server", "commands"]),
 ]

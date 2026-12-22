@@ -20,6 +20,8 @@ pub struct StartGame<'a> {
     /// pre-encoded (name string + network NBT) entries from block_definitions.nbt
     pub block_definitions: &'a [u8],
     pub block_definition_count: u32,
+    /// there are mod items or blocks
+    pub mods: bool,
     /// the "pvp" game rule: the client only sends attacks on players when it is on
     pub pvp: bool,
     /// 0 overworld, 1 nether, 2 the end
@@ -75,8 +77,7 @@ pub fn start_game(s: &StartGame) -> Vec<u8> {
             w.uvarint(1); // bool type
             w.bool(value);
         }
-        w.u32_le(0); // experiments
-        w.bool(false); // experiments previously used
+        super::write_experiments(w, s.mods);
         w.bool(false); // bonus chest
         w.bool(false); // start with map
         w.u8(1); // default permission: member

@@ -161,7 +161,7 @@ impl Brewing {
 /// (furnace kind, input item) -> [(input aux or any, output)]
 pub type Smelting = HashMap<(String, String), Vec<(Option<i32>, ItemDesc)>>;
 
-pub(crate) fn load_recipes(dir: &Path, items: &HashMap<String, ItemInfo>) -> Res<CraftingTables> {
+pub(crate) fn load_recipes(dir: &Path, items: &HashMap<String, ItemInfo>, mods: &Mods) -> Res<CraftingTables> {
     let tags_json: serde_json::Value = serde_json::from_slice(
         &std::fs::read(dir.join("item_tags.json")).map_err(|e| format!("item_tags.json: {e}"))?,
     )
@@ -171,6 +171,12 @@ pub(crate) fn load_recipes(dir: &Path, items: &HashMap<String, ItemInfo>) -> Res
         for (tag, list) in obj {
             let set = list.as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect());
             item_tags.insert(tag.clone(), set.unwrap_or_default());
+        }
+    }
+
+    for it in &mods.items {
+        for tag in it.all_tags() {
+            item_tags.entry(tag).or_default().insert(it.id.clone());
         }
     }
 
@@ -190,7 +196,8 @@ pub(crate) fn load_recipes(dir: &Path, items: &HashMap<String, ItemInfo>) -> Res
     let mut multi_uuids: Vec<String> = Vec::new();
     let mut smithing: Vec<&serde_json::Value> = Vec::new();
 
-    for r in data["recipes"].as_array().ok_or("recipes.json: no recipes")? {
+    let vanilla = data["recipes"].as_array().ok_or("recipes.json: no recipes")?;
+    for r in vanilla.iter().chain(&mods.recipes) {
         let ty = r["type"].as_i64().unwrap_or(-1);
         let block = r["block"].as_str().unwrap_or("");
         let name = r["id"].as_str().unwrap_or("");

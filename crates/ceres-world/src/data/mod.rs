@@ -1,6 +1,7 @@
 //! Vanilla data from bedrock-data, loaded once. Static packets are encoded at boot and reused for
 //! every player.
 
+use crate::mods::Mods;
 use ceres_codec::binary::{R, Res, W};
 use ceres_codec::nbt::{self, Flavor, Tag};
 use ceres_protocol::{id, packet};
@@ -86,6 +87,23 @@ fn load_gz_nbt(path: &Path) -> Res<Tag> {
         data = raw;
     }
     Ok(nbt::read_root(&mut R::new(&data), Flavor::BigEndian)?.1)
+}
+
+/// Appends the states of the mod blocks to the vanilla palette.
+fn add_mod_blocks(palette: &mut Tag, mods: &Mods) {
+    let Tag::Compound(fields) = palette else { return };
+    let Some((_, Tag::List(_, list))) = fields.iter_mut().find(|(k, _)| k == "blocks") else { return };
+    let version = list.first().and_then(|b| b.get("version").cloned()).unwrap_or(Tag::Int(0));
+    for b in &mods.blocks {
+        for states in b.states() {
+            list.push(Tag::Compound(vec![
+                ("name".into(), Tag::String(b.id.clone())),
+                ("network_id".into(), Tag::Int(b.state_id(&states))),
+                ("states".into(), states),
+                ("version".into(), version.clone()),
+            ]));
+        }
+    }
 }
 
 fn infer_max_stack(name: &str, comp: Option<&Tag>) -> u8 {
@@ -186,8 +204,14 @@ fn infer_max_stack(name: &str, comp: Option<&Tag>) -> u8 {
 
 impl GameData {
     pub fn load(dir: &Path) -> Res<GameData> {
+        GameData::load_with(dir, &Mods::default())
+    }
+
+    /// The vanilla data plus the items, blocks, mobs and recipes of the mods.
+    pub fn load_with(dir: &Path, mods: &Mods) -> Res<GameData> {
         // ---- block palette
-        let palette = load_gz_nbt(&dir.join("block_palette.nbt"))?;
+        let mut palette = load_gz_nbt(&dir.join("block_palette.nbt"))?;
+        add_mod_blocks(&mut palette, mods);
         let mut block_ids = HashMap::new();
         let mut block_states = HashMap::new();
         let mut default_blocks = HashMap::new();
@@ -222,20 +246,32 @@ impl GameData {
             bd.bytes(&nbt::to_network(&props));
             block_definition_count += 1;
         }
+        for b in &mods.blocks {
+            bd.string(&b.id);
+            bd.bytes(&nbt::to_network(&b.definition()));
+            block_definition_count += 1;
+        }
 
         // ---- items
         let items: serde_json::Value = serde_json::from_slice(
             &std::fs::read(dir.join("item_palette.json")).map_err(|e| format!("item_palette.json: {e}"))?,
         )
         .map_err(|e| e.to_string())?;
-        let components = load_gz_nbt(&dir.join("item_components.nbt")).unwrap_or_else(|_| Tag::empty_compound());
+        let mut components = load_gz_nbt(&dir.join("item_components.nbt")).unwrap_or_else(|_| Tag::empty_compound());
         let empty = nbt::to_network(&Tag::empty_compound());
-        let list = items["items"].as_array().ok_or("item_palette.json: no items")?;
+        let mut list = items["items"].as_array().ok_or("item_palette.json: no items")?.clone();
+        for it in &mods.items {
+            list.push(serde_json::json!({"name": it.id, "id": it.net_id, "component_based": true, "version": 1}));
+            components.set(&it.id, it.components());
+        }
+        for b in &mods.blocks {
+            list.push(serde_json::json!({"name": b.id, "id": b.item_id(), "component_based": false, "version": 2}));
+        }
         let mut items_by_name = HashMap::with_capacity(list.len());
         let mut items_by_id = HashMap::with_capacity(list.len());
         let item_registry = packet(id::ITEM_REGISTRY, |w| {
             w.uvarint(list.len() as u32);
-            for it in list {
+            for it in &list {
                 let name = it["name"].as_str().unwrap_or("");
                 let iid = it["id"].as_i64().unwrap_or(0) as i16;
                 w.string(name);
@@ -258,7 +294,14 @@ impl GameData {
         // ---- creative inventory
         let item_ids: HashMap<String, i32> =
             list.iter().filter_map(|it| Some((it["name"].as_str()?.to_string(), it["id"].as_i64()? as i32))).collect();
-        let (creative_content, creative_items) = encode_creative(&dir.join("creative_items.json"), &item_ids)?;
+        // (category, name, block): the mods go to the end of their creative tab
+        let mod_creative: Vec<(i32, &str, i32)> = mods
+            .blocks
+            .iter()
+            .map(|b| (crate::mods::category_number(&b.category), b.id.as_str(), default_blocks.get(&b.id).copied().unwrap_or(0)))
+            .chain(mods.items.iter().map(|i| (crate::mods::category_number(&i.category), i.id.as_str(), 0)))
+            .collect();
+        let (creative_content, creative_items) = encode_creative(&dir.join("creative_items.json"), &item_ids, &mod_creative)?;
         let creative_item_count = creative_items.len();
 
         let mut block_to_item: HashMap<i32, CreativeEntry> = HashMap::new();
@@ -311,10 +354,16 @@ impl GameData {
         }
 
         // ---- crafting
-        let crafting = load_recipes(dir, &items_by_name)?;
+        let crafting = load_recipes(dir, &items_by_name, mods)?;
 
         // ---- actor identifiers
-        let actors = load_gz_nbt(&dir.join("entity_identifiers.nbt"))?;
+        let mut actors = load_gz_nbt(&dir.join("entity_identifiers.nbt"))?;
+        if let Tag::Compound(fields) = &mut actors {
+            if let Some((_, Tag::List(_, list))) = fields.iter_mut().find(|(k, _)| k == "idlist") {
+                let first = list.iter().filter_map(|e| e.get("rid")?.as_i64()).max().unwrap_or(0) as i32 + 1;
+                list.extend(mods.entities.iter().enumerate().map(|(i, e)| e.identifier(first + i as i32)));
+            }
+        }
         let actor_identifiers = packet(id::AVAILABLE_ACTOR_IDENTIFIERS, |w| w.bytes(&nbt::to_network(&actors)));
 
         // ---- biomes
@@ -341,7 +390,7 @@ impl GameData {
             item_tags: crafting.item_tags,
             smelting: crafting.smelting,
             brewing: crafting.brewing,
-            break_info: mining::load_break_info(dir)?,
+            break_info: mining::load_break_info(dir, mods)?,
             block_ids,
             block_states,
             default_blocks,

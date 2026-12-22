@@ -46,6 +46,9 @@ pub(crate) fn furnace_names(ui: u8) -> (&'static str, &'static str) {
 
 /// Ticks of burning an item gives (vanilla values).
 pub(crate) fn fuel_ticks(name: &str) -> Option<u16> {
+    if let Some(m) = ceres_world::mods::item(name) {
+        return m.fuel.map(|t| t.min(u16::MAX as u32) as u16);
+    }
     let n = name.strip_prefix("minecraft:").unwrap_or(name);
     Some(match n {
         "lava_bucket" => 20000,

@@ -34,23 +34,35 @@ impl Pack {
     }
 }
 
+/// The packs of the mods (made by the server) and the ones of `resource_packs/`.
+pub fn load_all() -> Vec<Pack> {
+    let mut packs = Vec::new();
+    for m in &ceres_world::mods::get().packs {
+        match Pack::from_zip(write_zip(&m.files)) {
+            Ok(p) => packs.push(p),
+            Err(e) => eprintln!("[Mods] {}: resource pack: {e}", m.name),
+        }
+    }
+    load_folder(&mut packs);
+    packs
+}
+
 /// Loads every pack of `resource_packs/` (creating the folder if needed). Broken ones are skipped
 /// with a console line.
-pub fn load_all() -> Vec<Pack> {
+fn load_folder(packs: &mut Vec<Pack>) {
     let dir = Path::new(DIR);
     if !dir.exists() {
         let _ = std::fs::create_dir_all(dir);
-        return Vec::new();
+        return;
     }
     let mut entries: Vec<_> = match std::fs::read_dir(dir) {
         Ok(rd) => rd.flatten().map(|e| e.path()).collect(),
         Err(e) => {
             eprintln!("[Packs] cannot read {DIR}/: {e}");
-            return Vec::new();
+            return;
         }
     };
     entries.sort();
-    let mut packs: Vec<Pack> = Vec::new();
     for path in entries {
         let shown = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
         let ext = path.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
@@ -82,7 +94,6 @@ pub fn load_all() -> Vec<Pack> {
             Err(e) => eprintln!("[Packs] {shown}: {e}"),
         }
     }
-    packs
 }
 
 impl Pack {
