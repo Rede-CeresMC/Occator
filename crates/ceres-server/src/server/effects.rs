@@ -201,7 +201,7 @@ impl Server {
                 self.heal(sid, amount, "potion");
             }
             effect::INSTANT_DAMAGE => {
-                if self.players.get(&sid).is_some_and(|p| p.gamemode == 1 || p.gamemode == 6) {
+                if self.players.get(&sid).is_some_and(|p| p.gamemode == 1 || p.bodiless()) {
                     return; // creative and spectator players cannot be hurt
                 }
                 let name = self.players.get(&sid).map(|p| p.name.clone()).unwrap_or_default();

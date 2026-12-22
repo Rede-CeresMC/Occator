@@ -26,6 +26,8 @@ pub(crate) struct WorldRules {
     pub instant_respawn: bool,
     /// players may take items from the ground / throw them
     pub item_pickup: bool,
+    /// recipes, and the blocks that make things (crafting table, furnace, anvil...)
+    pub crafting: bool,
     /// feet below this height count as the void
     pub void_y: f32,
     /// damage per hit in the void (every half second)
@@ -64,6 +66,7 @@ impl WorldRules {
             mob_spawning: cfg.survival,
             instant_respawn: false,
             item_pickup: true,
+            crafting: true,
             void_y: (ceres_world::MIN_Y - 16) as f32,
             void_damage: 4.0,
             kb_horizontal: 0.4,
@@ -105,6 +108,7 @@ impl WorldRules {
                 "mob_spawning" => set!(mob_spawning, b),
                 "instant_respawn" => set!(instant_respawn, b),
                 "item_pickup" => set!(item_pickup, b),
+                "crafting" => set!(crafting, b),
                 "void_y" => set!(void_y, f),
                 "void_damage" => set!(void_damage, f.map(|f| f.max(0.0))),
                 "kb_horizontal" => set!(kb_horizontal, f),
@@ -127,7 +131,7 @@ impl WorldRules {
             "fall_damage": self.fall_damage, "fire_damage": self.fire_damage, "drowning": self.drowning,
             "keep_inventory": self.keep_inventory, "block_drops": self.block_drops, "explosions": self.explosions,
             "random_ticks": self.random_ticks, "liquids": self.liquids, "mob_spawning": self.mob_spawning,
-            "instant_respawn": self.instant_respawn, "item_pickup": self.item_pickup,
+            "instant_respawn": self.instant_respawn, "item_pickup": self.item_pickup, "crafting": self.crafting,
             "void_y": self.void_y, "void_damage": self.void_damage,
             "kb_horizontal": self.kb_horizontal, "kb_vertical": self.kb_vertical, "kb_enchant": self.kb_enchant,
             "hit_delay": self.hit_delay, "reach": self.reach, "criticals": self.criticals,
@@ -144,6 +148,17 @@ impl Server {
 
     pub(crate) fn rules(&self, world: usize) -> &WorldRules {
         self.world_rules.get(&world).unwrap_or(&self.default_rules)
+    }
+
+    /// Gives the client the recipes, or none where the world has no crafting: the recipe book is
+    /// empty and the grid makes nothing. Only sent when it changes.
+    pub(crate) fn sync_recipes(&mut self, sid: SessionId) {
+        let on = self.rules_of(sid).crafting;
+        let Some(p) = self.players.get_mut(&sid) else { return };
+        if p.ext.recipes != Some(on) {
+            p.ext.recipes = Some(on);
+            p.out.push(if on { self.gd.crafting_data.clone() } else { ceres_world::no_recipes() });
+        }
     }
 
     pub(crate) fn rules_of(&self, sid: SessionId) -> WorldRules {

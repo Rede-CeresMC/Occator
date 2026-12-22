@@ -16,6 +16,10 @@ mod creative;
 pub mod recipes;
 mod mining;
 pub use mining::{BreakInfo, Tool, ToolInfo};
+mod shape;
+pub use shape::is_power_source;
+mod upgrade;
+mod versions;
 mod voxel_shapes;
 
 use biomes::*;
@@ -23,7 +27,7 @@ pub use biomes::BiomeInfo;
 pub use blocks::BlockStateInfo;
 use creative::*;
 pub use creative::{CreativeEntry, extra_data};
-pub use recipes::{Ingredient, Recipe, Smithing};
+pub use recipes::{Ingredient, Recipe, Smithing, no_recipes};
 use recipes::*;
 use voxel_shapes::*;
 
@@ -45,7 +49,14 @@ pub struct GameData {
     /// network id -> little-endian NBT {name, states, version} as stored in worlds
     pub state_nbt: HashMap<i32, Rc<[u8]>>,
     pub air_id: i32,
+    /// what stands for a block nobody knows: never the "update!" block, which shows as an error
     pub fallback_id: i32,
+    upgrader: upgrade::Upgrader,
+    /// protocol -> the ids of the blocks it knows by another id
+    client_blocks: HashMap<u32, ceres_protocol::compat::BlockIds>,
+    /// saved state -> block, for the ones already seen
+    known_states: std::cell::RefCell<HashMap<Vec<u8>, i32>>,
+    unknown_blocks: std::cell::RefCell<Vec<String>>,
     pub items_by_name: HashMap<String, ItemInfo>,
     pub items_by_id: HashMap<i16, ItemInfo>,
     /// 0-based creative item net id -> item details
@@ -87,6 +98,21 @@ fn load_gz_nbt(path: &Path) -> Res<Tag> {
         data = raw;
     }
     Ok(nbt::read_root(&mut R::new(&data), Flavor::BigEndian)?.1)
+}
+
+/// Appends the blocks newer than the main palette (what older clients see: `versions`).
+fn add_new_blocks(palette: &mut Tag, path: &Path) -> Res<()> {
+    let Tag::Compound(mut new) = load_gz_nbt(path)? else { return Ok(()) };
+    let Tag::Compound(fields) = palette else { return Ok(()) };
+    let Some((_, Tag::List(_, list))) = fields.iter_mut().find(|(k, _)| k == "blocks") else { return Ok(()) };
+    if let Some((_, Tag::List(_, blocks))) = new.iter_mut().find(|(k, _)| k == "blocks") {
+        for mut b in blocks.drain(..) {
+            let id = versions::state_hash(b.get("name").and_then(|n| n.as_str()).unwrap_or(""), b.get("states").unwrap_or(&Tag::empty_compound()));
+            b.set("network_id", Tag::Int(id));
+            list.push(b);
+        }
+    }
+    Ok(())
 }
 
 /// Appends the states of the mod blocks to the vanilla palette.
@@ -211,6 +237,7 @@ impl GameData {
     pub fn load_with(dir: &Path, mods: &Mods) -> Res<GameData> {
         // ---- block palette
         let mut palette = load_gz_nbt(&dir.join("block_palette.nbt"))?;
+        add_new_blocks(&mut palette, &dir.join("block_palette_1.26.70.nbt"))?;
         add_mod_blocks(&mut palette, mods);
         let mut block_ids = HashMap::new();
         let mut block_states = HashMap::new();
@@ -233,7 +260,7 @@ impl GameData {
             state_nbt.insert(nid, Rc::from(w.0));
         }
         let air_id = *block_ids.get("minecraft:air").ok_or("no air in palette")?;
-        let fallback_id = block_ids.get("minecraft:info_update").copied().unwrap_or(air_id);
+        let fallback_id = default_blocks.get("minecraft:stone").copied().unwrap_or(air_id);
 
         // ---- data-driven block definitions (sent inside StartGame)
         let defs = load_gz_nbt(&dir.join("block_definitions.nbt"))?;
@@ -392,11 +419,15 @@ impl GameData {
             brewing: crafting.brewing,
             break_info: mining::load_break_info(dir, mods)?,
             block_ids,
+            client_blocks: versions::load(&dir.join("block_versions.json"), &block_states)?,
             block_states,
             default_blocks,
             state_nbt,
             air_id,
             fallback_id,
+            upgrader: upgrade::Upgrader::load(&dir.join("block_upgrade"))?,
+            known_states: Default::default(),
+            unknown_blocks: Default::default(),
             items_by_name,
             items_by_id,
             creative_items,
@@ -414,10 +445,68 @@ impl GameData {
         })
     }
 
+    /// The block a saved state is today: the exact one, whatever version saved it, or the closest.
     pub fn lookup_block(&self, state: &Tag) -> i32 {
-        let Some(name) = state.get("name").and_then(|t| t.as_str()) else { return self.fallback_id };
-        let name = if name.contains(':') { name.to_string() } else { format!("minecraft:{name}") };
-        self.block_ids.get(&nbt::state_key(&name, state.get("states"))).copied().unwrap_or(self.fallback_id)
+        let key = nbt::to_le(state);
+        if let Some(id) = self.known_states.borrow().get(&key) {
+            return *id;
+        }
+        let id = self.resolve_block(state);
+        self.known_states.borrow_mut().insert(key, id);
+        id
+    }
+
+    fn resolve_block(&self, state: &Tag) -> i32 {
+        let (name, states) = self.upgrader.upgrade(state).unwrap_or_default();
+        let mut states = Tag::Compound(states);
+        if let Some(id) = self.block_ids.get(&nbt::state_key(&name, Some(&states))) {
+            return *id;
+        }
+        let same = self.states_of(&name);
+        // saved by a newer version, with a state only it has
+        if let (Some(known), Tag::Compound(s)) = (same.first().map(|id| &self.block_states[id].states), &mut states) {
+            s.retain(|(k, _)| known.get(k).is_some());
+        }
+        if let Some(id) = self.block_ids.get(&nbt::state_key(&name, Some(&states))) {
+            return *id;
+        }
+        // the same block with the most states in common
+        let common = |id: &i32| versions::common(&self.block_states[id].states, &states);
+        let best = same.iter().copied().max_by_key(|id| (common(id), Some(id) == self.default_blocks.get(&name).as_ref().map(|i| *i)));
+        let (id, now) = match best {
+            Some(id) => (id, "the closest state is used"),
+            None => (self.fallback_id, "stone is used"),
+        };
+        self.unknown_blocks.borrow_mut().push(format!("{} -> {now}", nbt::state_key(&name, Some(&states))));
+        id
+    }
+
+    /// The ids a client on `protocol` knows some blocks by.
+    pub fn client_blocks(&self, protocol: u32) -> &ceres_protocol::compat::BlockIds {
+        &self.client_blocks[&protocol]
+    }
+
+    /// Whether a saved state is from before the states its neighbours give it existed.
+    pub(crate) fn lacks_shape(&self, saved: &Tag, id: i32) -> bool {
+        let now = &self.block_states[&id].states;
+        self.has_shape(id) && now.as_compound().unwrap_or(&[]).iter().any(|(k, _)| saved.get("states").and_then(|s| s.get(k)).is_none())
+    }
+
+    fn states_of(&self, name: &str) -> Vec<i32> {
+        self.block_states.iter().filter(|(_, b)| b.name == name).map(|(id, _)| *id).collect()
+    }
+
+    /// Saved blocks no table knows, since the last call (each once).
+    pub fn take_unknown_blocks(&self) -> Vec<String> {
+        std::mem::take(&mut self.unknown_blocks.borrow_mut())
+    }
+
+    /// The block of a numeric id and meta (worlds from before 1.2.13).
+    pub(crate) fn legacy_block(&self, id: u8, meta: u8) -> i32 {
+        if id == 0 {
+            return self.air_id;
+        }
+        self.upgrader.legacy(id, meta).map_or(self.fallback_id, |s| self.lookup_block(&s))
     }
 
     pub fn max_stack(&self, item_id: i16) -> u8 {

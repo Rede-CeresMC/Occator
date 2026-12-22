@@ -178,6 +178,10 @@ impl Server {
         let world = p.world;
         let block = self.worlds.worlds[world].get_block(pos, &self.gd);
         let Some((ui, tile_id, lid)) = container_kind(self.gd.block_name(block)) else { return false };
+        let makes = tile_id.is_empty() || furnace::is_furnace_ui(ui) || tile_id == "BrewingStand";
+        if makes && !self.rules(world).crafting {
+            return true;
+        }
         // a container above the chest lid blocks opening, like vanilla
         if lid && tile_id == "Chest" {
             let above = self.worlds.worlds[world].get_block([pos[0], pos[1] + 1, pos[2]], &self.gd);

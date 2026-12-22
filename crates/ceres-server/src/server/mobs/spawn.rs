@@ -42,7 +42,7 @@ impl Server {
         let players: Vec<(usize, [f32; 3])> = self
             .players
             .values()
-            .filter(|p| p.state == State::Spawned && !p.dead && p.gamemode != 6)
+            .filter(|p| p.state == State::Spawned && !p.dead && !p.bodiless())
             .map(|p| (p.world, [p.pos[0], p.pos[1] - EYE_HEIGHT, p.pos[2]]))
             .collect();
         let pops = ["monster", "animal", "water_animal", "ambient", "monster", "cat"];

@@ -36,6 +36,8 @@ impl Entity {
         EntityBuilder(json!({"look": "item", "item": item.json()}))
     }
 
+    /// A whole block. The game always draws it full size and still: for a small one that turns,
+    /// use a mod entity with the model "block" ([`Entity::of_type`]).
     pub fn block(block: &str) -> EntityBuilder {
         EntityBuilder(json!({"look": "block", "block": block}))
     }
@@ -168,6 +170,7 @@ impl Player {
     }
 
     /// Like [`Player::shoot`], falling `gravity` more each tick (a snowball has 0.03, a fireball 0).
+    /// Whoever hits a fireball sends it back.
     pub fn shoot_with_gravity(&self, projectile: &str, speed: f32, gravity: f32) -> Option<Entity> {
         let v = call(json!({"op": "entity.shoot", "player": self.name, "projectile": projectile, "speed": speed, "gravity": gravity}));
         v["entity"].as_i64().map(|id| Entity { id })

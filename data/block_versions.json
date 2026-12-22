@@ -1,0 +1,108 @@
+{
+ "2193": {
+  "missing": {
+   "minecraft:brittle_ice": "minecraft:frosted_ice",
+   "minecraft:calcite_double_slab": "minecraft:diorite_double_slab",
+   "minecraft:calcite_pillar": "minecraft:quartz_pillar",
+   "minecraft:calcite_slab": "minecraft:diorite_slab",
+   "minecraft:calcite_stairs": "minecraft:diorite_stairs",
+   "minecraft:calcite_wall": "minecraft:diorite_wall",
+   "minecraft:chiseled_packed_ice": "minecraft:packed_ice",
+   "minecraft:chiseled_soulshale": "minecraft:chiseled_deepslate",
+   "minecraft:packed_ice_brick_double_slab": "minecraft:prismarine_brick_double_slab",
+   "minecraft:packed_ice_brick_slab": "minecraft:prismarine_brick_slab",
+   "minecraft:packed_ice_brick_stairs": "minecraft:prismarine_bricks_stairs",
+   "minecraft:packed_ice_brick_wall": "minecraft:prismarine_wall",
+   "minecraft:packed_ice_bricks": "minecraft:packed_ice",
+   "minecraft:polished_calcite": "minecraft:polished_diorite",
+   "minecraft:polished_calcite_brick_double_slab": "minecraft:polished_diorite_double_slab",
+   "minecraft:polished_calcite_brick_slab": "minecraft:polished_diorite_slab",
+   "minecraft:polished_calcite_brick_stairs": "minecraft:polished_diorite_stairs",
+   "minecraft:polished_calcite_brick_wall": "minecraft:diorite_wall",
+   "minecraft:polished_calcite_bricks": "minecraft:quartz_bricks",
+   "minecraft:polished_calcite_double_slab": "minecraft:polished_diorite_double_slab",
+   "minecraft:polished_calcite_slab": "minecraft:polished_diorite_slab",
+   "minecraft:polished_calcite_stairs": "minecraft:polished_diorite_stairs",
+   "minecraft:polished_calcite_wall": "minecraft:diorite_wall",
+   "minecraft:snow_brick_double_slab": "minecraft:smooth_quartz_double_slab",
+   "minecraft:snow_brick_slab": "minecraft:smooth_quartz_slab",
+   "minecraft:snow_brick_stairs": "minecraft:smooth_quartz_stairs",
+   "minecraft:snow_brick_wall": "minecraft:diorite_wall",
+   "minecraft:snow_bricks": "minecraft:snow",
+   "minecraft:disc_press": "minecraft:jukebox",
+   "minecraft:ice_crystal": "minecraft:amethyst_cluster",
+   "minecraft:icicle": "minecraft:pointed_dripstone"
+  },
+  "without": {
+   "minecraft:chorus_plant": [
+    "minecraft:connection_north",
+    "minecraft:connection_south",
+    "minecraft:connection_east",
+    "minecraft:connection_west",
+    "minecraft:connection_up",
+    "minecraft:connection_down"
+   ],
+   "minecraft:fire": [
+    "minecraft:connection_north",
+    "minecraft:connection_south",
+    "minecraft:connection_east",
+    "minecraft:connection_west",
+    "minecraft:connection_up"
+   ],
+   "minecraft:redstone_wire": [
+    "redstone_north",
+    "redstone_south",
+    "redstone_east",
+    "redstone_west"
+   ]
+  }
+ },
+ "2225": {
+  "missing": {
+   "minecraft:brittle_ice": "minecraft:frosted_ice",
+   "minecraft:calcite_double_slab": "minecraft:diorite_double_slab",
+   "minecraft:calcite_pillar": "minecraft:quartz_pillar",
+   "minecraft:calcite_slab": "minecraft:diorite_slab",
+   "minecraft:calcite_stairs": "minecraft:diorite_stairs",
+   "minecraft:calcite_wall": "minecraft:diorite_wall",
+   "minecraft:chiseled_packed_ice": "minecraft:packed_ice",
+   "minecraft:chiseled_soulshale": "minecraft:chiseled_deepslate",
+   "minecraft:packed_ice_brick_double_slab": "minecraft:prismarine_brick_double_slab",
+   "minecraft:packed_ice_brick_slab": "minecraft:prismarine_brick_slab",
+   "minecraft:packed_ice_brick_stairs": "minecraft:prismarine_bricks_stairs",
+   "minecraft:packed_ice_brick_wall": "minecraft:prismarine_wall",
+   "minecraft:packed_ice_bricks": "minecraft:packed_ice",
+   "minecraft:polished_calcite": "minecraft:polished_diorite",
+   "minecraft:polished_calcite_brick_double_slab": "minecraft:polished_diorite_double_slab",
+   "minecraft:polished_calcite_brick_slab": "minecraft:polished_diorite_slab",
+   "minecraft:polished_calcite_brick_stairs": "minecraft:polished_diorite_stairs",
+   "minecraft:polished_calcite_brick_wall": "minecraft:diorite_wall",
+   "minecraft:polished_calcite_bricks": "minecraft:quartz_bricks",
+   "minecraft:polished_calcite_double_slab": "minecraft:polished_diorite_double_slab",
+   "minecraft:polished_calcite_slab": "minecraft:polished_diorite_slab",
+   "minecraft:polished_calcite_stairs": "minecraft:polished_diorite_stairs",
+   "minecraft:polished_calcite_wall": "minecraft:diorite_wall",
+   "minecraft:snow_brick_double_slab": "minecraft:smooth_quartz_double_slab",
+   "minecraft:snow_brick_slab": "minecraft:smooth_quartz_slab",
+   "minecraft:snow_brick_stairs": "minecraft:smooth_quartz_stairs",
+   "minecraft:snow_brick_wall": "minecraft:diorite_wall",
+   "minecraft:snow_bricks": "minecraft:snow"
+  }
+ },
+ "2259": {
+  "missing": {
+   "minecraft:disc_press": "minecraft:jukebox"
+  },
+  "with": {
+   "minecraft:powered_repeater": {
+    "locked": 0
+   },
+   "minecraft:unpowered_repeater": {
+    "locked": 0
+   },
+   "minecraft:scaffolding": {
+    "bottom": 0
+   }
+  }
+ }
+}

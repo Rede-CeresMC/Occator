@@ -20,6 +20,8 @@ pub enum Slot {
     Leggings,
     Boots,
     Offhand,
+    /// 0-26 of the ender chest
+    Ender(u32),
 }
 
 impl GameMode {
@@ -42,6 +44,7 @@ impl Slot {
             Slot::Leggings => ("armor", 2),
             Slot::Boots => ("armor", 3),
             Slot::Offhand => ("offhand", 0),
+            Slot::Ender(i) => ("ender", i),
         }
     }
 }
@@ -135,7 +138,8 @@ impl Player {
     /// Changes several fields at once: `player.set(json!({"max_health": 40, "health": 40}))`.
     /// Fields: health, max_health, absorption, hunger, saturation, xp_level, xp_points, walk_speed,
     /// fly_speed, may_fly, flying, noclip, gamemode, fire_ticks, invisible, immobile, hide_nametag,
-    /// scale, nametag, score_tag, held_slot, spawn.
+    /// scale, nametag, score_tag, held_slot, spawn, ghost (no one can touch them nor be touched:
+    /// blocks go where they stand and move them out; walls still stop them).
     pub fn set(&self, fields: Value) {
         self.ask("player.set", json!({"fields": fields}));
     }
@@ -174,6 +178,12 @@ impl Player {
     pub fn launch(&self, velocity: [f64; 3], no_fall_ticks: u32) {
         let [x, y, z] = velocity;
         self.ask("player.velocity", json!({"x": x, "y": y, "z": z, "no_fall_ticks": no_fall_ticks}));
+    }
+
+    /// Like [`Player::launch`], on top of the movement they already have (an explosion while running).
+    pub fn push(&self, velocity: [f64; 3], no_fall_ticks: u32) {
+        let [x, y, z] = velocity;
+        self.ask("player.velocity", json!({"x": x, "y": y, "z": z, "no_fall_ticks": no_fall_ticks, "add": true}));
     }
 
     /// Hurts the player (armor counts); true when it landed.
@@ -300,6 +310,11 @@ impl Player {
     /// Adds an item and returns how many did not fit (nothing is dropped, unlike [`Player::give`]).
     pub fn add_item(&self, item: &Item) -> u32 {
         self.ask("inv.add", json!({"item": item.json()}))["left"].as_u64().unwrap_or(item.count as u64) as u32
+    }
+
+    /// The same, into the player's ender chest.
+    pub fn add_ender_item(&self, item: &Item) -> u32 {
+        self.ask("inv.add", json!({"item": item.json(), "ender": true}))["left"].as_u64().unwrap_or(item.count as u64) as u32
     }
 
     pub fn count_item(&self, id: &str) -> u32 {

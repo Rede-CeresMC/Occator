@@ -59,7 +59,7 @@ impl Server {
         let (bz0, bz1) = (pos[2] as f32, pos[2] as f32 + 1.0);
         for p in self.players.values() {
             // spectators and players with no-clip do not block placement: blocks go right where they stand
-            if p.state != State::Spawned || p.world != world || p.dead || p.gamemode == 6 || p.noclip {
+            if p.state != State::Spawned || p.world != world || p.dead || p.bodiless() || p.noclip {
                 continue;
             }
             let feet_y = p.pos[1] - EYE_HEIGHT;
@@ -101,13 +101,75 @@ impl Server {
         self.queue_liquid(world, pos);
         self.update_connections(world, pos);
         self.redstone_update(world, pos);
+        self.move_ghosts_out(world, pos, id);
         true
+    }
+
+    /// A block now stands where a ghost was: the ghost goes to the nearest free place, sideways if
+    /// there is one, so that nobody can be kept from building by one.
+    fn move_ghosts_out(&mut self, world: usize, pos: [i32; 3], id: i32) {
+        if !self.gd.is_solid(id) {
+            return;
+        }
+        let base = pos.map(|c| c as f32);
+        let inside = |f: [f32; 3]| {
+            f[0] + 0.3 > base[0] && f[0] - 0.3 < base[0] + 1.0 && f[2] + 0.3 > base[2] && f[2] - 0.3 < base[2] + 1.0 && f[1] + 1.8 > base[1] && f[1] < base[1] + 1.0
+        };
+        let ghosts = self.players.iter().filter(|(_, p)| p.ext.ghost && p.world == world && p.state == State::Spawned && !p.noclip);
+        let stuck: Vec<(SessionId, [f32; 3])> = ghosts.map(|(s, p)| (*s, p.feet())).filter(|(_, f)| inside(*f)).collect();
+        for (sid, at) in stuck {
+            let mut places = Vec::new();
+            for far in 0..3 {
+                let (low, high) = (0.31 + far as f32, 1.31 + far as f32);
+                let mut sides = [
+                    [base[0] - low, at[1], at[2]],
+                    [base[0] + high, at[1], at[2]],
+                    [at[0], at[1], base[2] - low],
+                    [at[0], at[1], base[2] + high],
+                ];
+                let d = |p: &[f32; 3]| (p[0] - at[0]).abs() + (p[2] - at[2]).abs();
+                sides.sort_by(|a, b| d(a).total_cmp(&d(b)));
+                places.extend(sides);
+                places.push([at[0], base[1] + 1.01 + far as f32, at[2]]);
+            }
+            if let Some(to) = places.into_iter().find(|p| self.fits(world, *p)) {
+                self.teleport(sid, to);
+            }
+        }
+    }
+
+    /// Whether a player with the feet here touches no solid block.
+    fn fits(&mut self, world: usize, feet: [f32; 3]) -> bool {
+        let range = |lo: f32, hi: f32| (lo + 0.001).floor() as i32..=(hi - 0.001).floor() as i32;
+        for x in range(feet[0] - 0.3, feet[0] + 0.3) {
+            for y in range(feet[1], feet[1] + 1.8) {
+                for z in range(feet[2] - 0.3, feet[2] + 0.3) {
+                    if !self.worlds.worlds[world].is_loaded([x, y, z]) {
+                        return false;
+                    }
+                    let id = self.worlds.worlds[world].get_block([x, y, z], &self.gd);
+                    if self.gd.is_solid(id) {
+                        return false;
+                    }
+                }
+            }
+        }
+        true
+    }
+
+    /// The cracks this player was making in a block go away.
+    pub(crate) fn stop_cracks(&mut self, sid: SessionId) {
+        let Some(p) = self.players.get_mut(&sid) else { return };
+        p.punching = None;
+        let Some((pos, world)) = p.ext.cracks.take() else { return };
+        let pk = protocol::level_event(level_event::BLOCK_STOP_BREAK, pos.map(|c| c as f32), 0);
+        self.broadcast(&pk, |_, q| q.world == world);
     }
 
     pub(crate) fn break_block(&mut self, sid: SessionId, pos: [i32; 3]) {
         let Some(p) = self.players.get(&sid) else { return };
         let (world, gm, dead) = (p.world, p.gamemode, p.dead);
-        if dead || gm == 2 || gm == 6 || !Self::in_reach(p, pos) {
+        if dead || gm == 2 || p.bodiless() || !Self::in_reach(p, pos) {
             self.resync(sid, pos);
             return;
         }
@@ -247,7 +309,7 @@ impl Server {
             return;
         }
         let (world, gm, sneaking, pitch, yaw) = (p.world, p.gamemode, p.actor_state.sneaking, p.rot[0], p.rot[1]);
-        if gm == 6 || !Self::in_reach(p, clicked) {
+        if p.bodiless() || !Self::in_reach(p, clicked) {
             self.resync(sid, clicked);
             if let Some(t) = side(clicked, face) {
                 self.resync(sid, t);
@@ -426,7 +488,8 @@ impl Server {
 
         // 2. Determine which block the player is placing
         let (base_block, survival_slot): (i32, Option<u8>) = if gm == 1 {
-            let mut b = u.item.block_runtime_id;
+            // another version's id for it: found by the item
+            let mut b = Some(u.item.block_runtime_id).filter(|b| self.gd.block_states.contains_key(b)).unwrap_or(0);
             if b == 0 && u.item.id != 0 {
                 if let Some(info) = self.gd.items_by_id.get(&u.item.id) {
                     b = info.block_runtime_id;
@@ -664,7 +727,7 @@ impl Server {
         // only the sign whose editor we opened for this player, for a limited time
         let allowed = matches!(p.editing_sign, Some((spos, at)) if spos == pos && at.elapsed().as_secs() < 120);
         p.editing_sign = None;
-        if !allowed || p.dead || p.gamemode == 2 || p.gamemode == 6 || !Self::in_reach(p, pos) {
+        if !allowed || p.dead || p.gamemode == 2 || p.bodiless() || !Self::in_reach(p, pos) {
             return Ok(());
         }
         let world = p.world;
@@ -716,6 +779,9 @@ impl Server {
         if p.gamemode == 1 {
             return true;
         }
+        if p.ext.no_mining == Some(pos) {
+            return false;
+        }
         let block = self.worlds.worlds[p.world].get_block(pos, &self.gd);
         let held = p.inventory.held_item();
         let Some(needed) = self.gd.break_time(block, held.id, enchant_level(held, ENCHANT_EFFICIENCY)) else {
@@ -746,10 +812,11 @@ impl Server {
             .collect();
         for (sid, world, pos, face) in miners {
             let block = self.worlds.worlds[world].get_block(pos, &self.gd);
-            if block == self.gd.air_id {
-                if let Some(p) = self.players.get_mut(&sid) {
-                    p.punching = None;
-                }
+            // broken by someone else, or the client never said it stopped
+            let lost = |p: &Player, needed: u32| p.breaking.is_none_or(|(at, since)| at != pos || since.elapsed().as_secs_f32() > needed as f32 / 10.0 + 2.0);
+            let needed = self.break_ticks(sid, pos);
+            if block == self.gd.air_id || self.players.get(&sid).is_some_and(|p| lost(p, needed.unwrap_or(1200))) {
+                self.stop_cracks(sid);
                 continue;
             }
             let at = [pos[0] as f32, pos[1] as f32, pos[2] as f32];
@@ -762,14 +829,14 @@ impl Server {
         }
     }
 
-    /// Ticks a survival player needs for the block, for the crack animation others see.
-    fn break_ticks(&mut self, sid: SessionId, pos: [i32; 3]) -> u32 {
-        let Some(p) = self.players.get(&sid) else { return 20 };
+    /// Ticks a survival player needs for the block, for the crack animation others see. None: it
+    /// does not break.
+    fn break_ticks(&mut self, sid: SessionId, pos: [i32; 3]) -> Option<u32> {
+        let p = self.players.get(&sid)?;
         let block = self.worlds.worlds[p.world].get_block(pos, &self.gd);
         let held = p.inventory.held_item();
-        let secs = self.gd.break_time(block, held.id, enchant_level(held, ENCHANT_EFFICIENCY)).unwrap_or(0.0)
-            / p.mining_multiplier();
-        ((secs * 20.0) as u32).max(1)
+        let secs = self.gd.break_time(block, held.id, enchant_level(held, ENCHANT_EFFICIENCY))? / p.mining_multiplier();
+        Some(((secs * 20.0) as u32).max(1))
     }
 
     pub(crate) fn on_use_item(&mut self, sid: SessionId, u: UseItem) {
@@ -803,11 +870,40 @@ impl Server {
         let fpos = [pos[0] as f32, pos[1] as f32, pos[2] as f32];
         match action {
             block_action::START_BREAK | block_action::CONTINUE_DESTROY_BLOCK => {
-                // hitting a note block plays it
-                if action == block_action::START_BREAK {
+                let start = action == block_action::START_BREAK;
+                let block = self.worlds.worlds[world].get_block(pos, &self.gd);
+                let Some(p) = self.players.get_mut(&sid) else { return };
+                // only one block has the cracks of a player
+                let moved = p.ext.cracks.is_some_and(|c| c != (pos, world));
+                if start {
+                    p.ext.no_mining = None;
+                }
+                let untouched = p.bodiless() || block == self.gd.air_id || p.ext.no_mining == Some(pos);
+                if moved || untouched {
+                    self.stop_cracks(sid);
+                }
+                if untouched {
+                    return;
+                }
+                if start {
+                    // hitting a note block plays it
                     self.punch_note_block(world, pos);
                     self.punch_holder(sid, pos);
+                    if self.any_listener("block_punch") {
+                        let mut ev = self.block_event_json("block_punch", sid, world, pos, block);
+                        ev["face"] = face.into();
+                        if !self.plugins_allow(ev) {
+                            if let Some(p) = self.players.get_mut(&sid) {
+                                p.ext.no_mining = Some(pos);
+                                p.breaking = None;
+                            }
+                            self.stop_cracks(sid);
+                            self.swing_arm(sid);
+                            return;
+                        }
+                    }
                 }
+                let ticks = self.break_ticks(sid, pos);
                 // continuing onto a new block starts its timer
                 if let Some(p) = self.players.get_mut(&sid) {
                     if p.breaking.is_none_or(|(at, _)| at != pos) {
@@ -815,21 +911,26 @@ impl Server {
                     }
                     // hit particles while mining (survival: creative breaks instantly)
                     p.punching = (p.gamemode != 1).then_some((pos, face.clamp(0, 5) as u8));
+                    if p.gamemode != 1 && ticks.is_some() {
+                        p.ext.cracks = Some((pos, world));
+                    }
                 }
                 self.swing_arm(sid);
-                let ticks = self.break_ticks(sid, pos);
                 // the cracks: everyone, the miner too (server-authoritative breaking)
-                let pk = protocol::level_event(level_event::BLOCK_START_BREAK, fpos, (65535 / ticks) as i32);
-                self.broadcast(&pk, |_, q| q.world == world);
+                if let Some(ticks) = ticks {
+                    let pk = protocol::level_event(level_event::BLOCK_START_BREAK, fpos, (65535 / ticks) as i32);
+                    self.broadcast(&pk, |_, q| q.world == world);
+                }
             }
             block_action::ABORT_BREAK | block_action::STOP_BREAK => {
-                if let Some(p) = self.players.get_mut(&sid) {
-                    p.punching = None;
+                let Some(p) = self.players.get_mut(&sid) else { return };
+                // it may come after the start of the next block, which goes on
+                let here = p.breaking.is_none_or(|(at, _)| at == pos);
+                if here && action == block_action::ABORT_BREAK {
+                    p.breaking = None;
                 }
-                if action == block_action::ABORT_BREAK {
-                    if let Some(p) = self.players.get_mut(&sid) {
-                        p.breaking = None;
-                    }
+                if here {
+                    self.stop_cracks(sid);
                 }
                 let pk = protocol::level_event(level_event::BLOCK_STOP_BREAK, fpos, 0);
                 self.broadcast(&pk, |_, q| q.world == world);
@@ -843,9 +944,9 @@ impl Server {
                     self.resync(sid, pos);
                     return;
                 }
-                if let Some(p) = self.players.get_mut(&sid) {
+                if let Some(p) = self.players.get_mut(&sid).filter(|p| p.breaking.is_none_or(|(at, _)| at == pos)) {
                     p.breaking = None;
-                    p.punching = None;
+                    self.stop_cracks(sid);
                 }
                 self.break_block(sid, pos);
             }

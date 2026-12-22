@@ -10,6 +10,7 @@
       ruby_ore.png
     pack/            (optional) sounds, particles, models...</code></pre>
 <p>The repository has a complete example in <code>mods-exemplo/Rubi</code>: copy it to <code>mods/</code> and restart. Mistakes in the file are shown on the console with the exact place (<code>[Mods] Rubi: items.ruby: ...</code>) and only what is wrong is left out.</p>
+<p>A plugin can bring its own mod: what is in <code>plugins/&lt;Plugin&gt;/mod/mod.json</code> is loaded the same way.</p>
 <pre><code class="language-json">{
   "name": "Rubi",
   "namespace": "rubi",
@@ -74,7 +75,8 @@
   <tr><td><code>health, damage, speed, size, scale</code></td><td>health, damage, speed, <code>[width, height]</code> and scale</td></tr>
   <tr><td><code>burns</code></td><td><code>false</code>: does not burn in daylight</td></tr>
   <tr><td><code>drops</code></td><td>as in blocks</td></tr>
-  <tr><td><code>model, texture</code></td><td><code>humanoid</code> (64x64 skin texture), <code>quadruped</code> (64x32, like the pig's) or your own geometry</td></tr>
+  <tr><td><code>model, texture</code></td><td><code>humanoid</code> (64x64 skin texture), <code>quadruped</code> (64x32, like the pig's) or your own geometry. <code>block</code> is a whole block (<code>"texture": "minecraft:diamond_block"</code>), small with <code>scale</code></td></tr>
+  <tr><td><code>spin</code></td><td>seconds for a turn: the entity turns by itself, always</td></tr>
 </table>
 
 <h2 id="recipes">Recipes</h2>

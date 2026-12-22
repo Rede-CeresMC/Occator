@@ -77,7 +77,7 @@ impl Server {
         match name.as_str() {
             "minecraft:crossbow" => {
                 let Some(p) = self.players.get(&sid) else { return true };
-                if p.dead || p.gamemode == 6 {
+                if p.dead || p.bodiless() {
                     return true;
                 }
                 let held = p.inventory.held_item().clone();
@@ -96,7 +96,7 @@ impl Server {
             n if n.ends_with("_spear") => {
                 // held: a charge (see tick_spear_charges)
                 if let Some(p) = self.players.get_mut(&sid) {
-                    if !p.dead && p.gamemode != 6 && p.bow_since.is_none() {
+                    if !p.dead && !p.bodiless() && p.bow_since.is_none() {
                         p.bow_since = Some(ticks);
                     }
                 }
@@ -104,7 +104,7 @@ impl Server {
             }
             "minecraft:trident" => {
                 if let Some(p) = self.players.get_mut(&sid) {
-                    if !p.dead && p.gamemode != 6 && p.bow_since.is_none() {
+                    if !p.dead && !p.bodiless() && p.bow_since.is_none() {
                         p.bow_since = Some(ticks);
                     }
                 }
@@ -424,7 +424,7 @@ impl Server {
     /// front for its damage + 1.5 per Lunge level.
     pub(crate) fn spear_stab(&mut self, sid: SessionId) {
         let Some(p) = self.players.get(&sid) else { return };
-        if p.dead || p.gamemode == 6 {
+        if p.dead || p.bodiless() {
             return;
         }
         let held = p.inventory.held_item().clone();
@@ -516,7 +516,7 @@ impl Server {
                     return false;
                 }
                 let (Some(att), Some(vic)) = (self.players.get(&sid), self.players.get(&o)) else { return false };
-                if att.dead || vic.dead || att.world != vic.world || att.gamemode == 6 || vic.gamemode == 1 || vic.gamemode == 6 {
+                if att.dead || vic.dead || att.world != vic.world || att.bodiless() || vic.gamemode == 1 || vic.bodiless() {
                     return false;
                 }
                 let (attacker, victim, attacker_pos) = (att.name.clone(), vic.name.clone(), att.pos);

@@ -43,7 +43,8 @@ impl Server {
         let held = p.inventory.main[hand].clone();
         let Some(name) = self.gd.items_by_id.get(&held.id).map(|i| i.name.clone()) else { return false };
         let Some((slot, sound)) = armor_slot(&name) else { return false };
-        if p.dead || p.gamemode == 6 {
+        if p.dead || p.bodiless() || plugins::lock_of(&p.inventory.armor[slot]) == 1 || plugins::lock_of(&held) == 1 {
+            self.sync_full_inventory(sid);
             return true;
         }
         let p = self.players.get_mut(&sid).unwrap();

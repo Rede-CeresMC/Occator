@@ -852,7 +852,7 @@ impl Server {
             return self.mobsys.index.contains_key(&eid);
         }
         let Some(p) = self.players.get(&sid) else { return true };
-        if p.gamemode == 6 || p.dead {
+        if p.bodiless() || p.dead {
             return true;
         }
         let feet = [p.pos[0], p.pos[1] - EYE_HEIGHT, p.pos[2]];
@@ -873,7 +873,7 @@ impl Server {
         let Some(p) = self.players.get(&attacker) else { return true };
         let feet = [p.pos[0], p.pos[1] - EYE_HEIGHT, p.pos[2]];
         let edge = (filters::dist(m.center(), [feet[0], feet[1] + 1.0, feet[2]]) - m.t.width.max(m.t.height) / 2.0).max(0.0);
-        if m.world != p.world || p.gamemode == 6 || edge > 6.0 {
+        if m.world != p.world || p.bodiless() || edge > 6.0 {
             return true;
         }
         if m.comps.contains_key("minecraft:cannot_be_attacked") {

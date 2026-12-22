@@ -165,7 +165,7 @@ impl Server {
             }
             return;
         }
-        if p.dead || p.gamemode == 6 || (p.hunger >= 20.0 && !f.always && p.gamemode != 1) {
+        if p.dead || p.bodiless() || (p.hunger >= 20.0 && !f.always && p.gamemode != 1) {
             return;
         }
         let item_name = self.gd.items_by_id.get(&held.id).map(|i| i.name.clone()).unwrap_or_default();

@@ -61,7 +61,7 @@ Player::new("Steve").send_message("§eHi from the console!");</code></pre>
 <p><code>player.info()</code> takes a picture of everything at that moment (<code>None</code> when offline): <code>world</code>, <code>pos</code>, <code>yaw</code>, <code>pitch</code>, <code>velocity</code>, <code>on_ground</code>, <code>health</code>, <code>max_health</code>, <code>hunger</code>, <code>dead</code>, <code>gamemode</code>, <code>sneaking</code>, <code>sprinting</code>, <code>flying</code>, <code>xp_level</code>, <code>cps</code>, <code>ping</code>, <code>attacker</code>… and <code>raw</code> with all of it as JSON.</p>
 <table>
   <tr><th>Method</th><th>What it does</th></tr>
-  <tr><td><code>set(json!({"walk_speed": 0.14, "may_fly": true}))</code></td><td>any of: health, max_health, absorption, hunger, saturation, xp_level, xp_points, walk_speed, fly_speed, may_fly, flying, noclip, gamemode, fire_ticks, invisible, immobile, hide_nametag, scale, nametag, score_tag, held_slot, lock_inventory</td></tr>
+  <tr><td><code>set(json!({"walk_speed": 0.14, "may_fly": true}))</code></td><td>any of: health, max_health, absorption, hunger, saturation, xp_level, xp_points, walk_speed, fly_speed, may_fly, flying, noclip, gamemode, fire_ticks, invisible, immobile, hide_nametag, scale, nametag, score_tag, held_slot, lock_inventory, ghost</td></tr>
   <tr><td><code>set_health(20.0), set_gamemode(GameMode::Adventure)</code></td><td>shortcuts</td></tr>
   <tr><td><code>set_nametag(Some("§aVIP Steve"))</code></td><td>name over the head</td></tr>
   <tr><td><code>set_spawn(Some((&amp;world, pos)))</code></td><td>where they come back after dying</td></tr>
@@ -92,9 +92,11 @@ Player::new("Steve").send_message("§eHi from the console!");</code></pre>
 <h3 id="teleport_to"><code>teleport_to</code></h3>
 <div class="sig">fn teleport_to(&amp;self, world: &amp;World, pos: [f64; 3], yaw: f32, pitch: f32) -&gt; bool</div>
 <p>Any place of any open <a href="worlds.html">world</a>. <code>teleport_to_spawn()</code> goes to the spawn of the main world.</p>
+<div class="tip"><p><code>ghost</code> takes the body away: nobody can hit the player, nothing but the void hurts, and a block placed where they are moves them aside. Walls still stop them and the inventory still opens, unlike spectator mode. It is the dead waiting to come back.</p></div>
 <h3 id="launch"><code>launch</code></h3>
 <div class="sig">fn launch(&amp;self, velocity: [f64; 3], no_fall_ticks: u32)</div>
 <p>Throws the player, in blocks per tick (a jump is 0.42 up). Falls do no damage for <code>no_fall_ticks</code>.</p>
+<p><code>push</code> takes the same and adds to the movement the player already has, like an explosion on someone running.</p>
 
 <h3 id="teleport_by"><code>teleport_by</code></h3>
 <div class="sig">fn teleport_by(&amp;self, dx: f64, dy: f64, dz: f64)</div>
@@ -115,6 +117,7 @@ player.give(&amp;Item::new("minecraft:cooked_beef").count(16));</code></pre>
   <tr><td><code>set_item(Slot::Main(0), Some(&amp;item))</code></td><td>changes a slot (<code>None</code> empties it)</td></tr>
   <tr><td><code>set_items(&amp;[(Slot::Main(0), Some(&amp;sword)), (Slot::Boots, Some(&amp;boots))])</code></td><td>several at once: a kit</td></tr>
   <tr><td><code>add_item(&amp;item)</code></td><td>like <code>give</code>, but returns how many did not fit instead of dropping them</td></tr>
+  <tr><td><code>add_ender_item(&amp;item)</code></td><td>the same, in the player's ender chest (<code>Slot::Ender(0..27)</code> to read and change it)</td></tr>
   <tr><td><code>count_item("emerald"), take_item("emerald", 5)</code></td><td>a price: <code>take_item</code> takes all or nothing and says whether it did</td></tr>
 </table>
 

@@ -123,7 +123,7 @@ impl Server {
             let nearest = self
                 .players
                 .iter()
-                .filter(|(_, q)| q.world == orb.world && q.state == State::Spawned && !q.dead && q.gamemode != 6)
+                .filter(|(_, q)| q.world == orb.world && q.state == State::Spawned && !q.dead && !q.bodiless())
                 .map(|(s, q)| {
                     let feet = [q.pos[0], q.pos[1] - EYE_HEIGHT + 0.5, q.pos[2]];
                     let d = [feet[0] - orb.pos[0], feet[1] - orb.pos[1], feet[2] - orb.pos[2]];

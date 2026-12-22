@@ -11,7 +11,7 @@ impl Server {
                 let list = |s: &[ItemDesc]| s.iter().map(|i| self.item_view(i)).collect::<Vec<_>>();
                 Ok(json!({
                     "main": list(&inv.main), "armor": list(&inv.armor), "offhand": self.item_view(&inv.offhand),
-                    "cursor": self.item_view(&inv.cursor), "held_slot": inv.held_slot,
+                    "cursor": self.item_view(&inv.cursor), "ender": list(&inv.ender), "held_slot": inv.held_slot,
                 }))
             }
             "inv.held" => Ok(json!({"item": self.item_view(self.players[&sid].inventory.held_item())})),
@@ -31,6 +31,7 @@ impl Server {
                         "main" if slot < 36 => inv.main[slot] = item,
                         "armor" if slot < 4 => inv.armor[slot] = item,
                         "offhand" => inv.offhand = item,
+                        "ender" if slot < inv.ender.len() => inv.ender[slot] = item,
                         "cursor" => inv.cursor = item,
                         _ => return Err(format!("no slot {slot} in {part}")),
                     }
@@ -42,7 +43,18 @@ impl Server {
             }
             // what does not fit is counted, not dropped
             "inv.add" => {
-                let item = self.item_or_empty(&a["item"])?;
+                let mut item = self.item_or_empty(&a["item"])?;
+                if a["ender"] == true {
+                    let mut items = self.players[&sid].inventory.ender.clone();
+                    let slots = 0..items.len();
+                    while item.count > 0 && self.insert_one(&mut items, slots.clone(), &item) {
+                        item.count -= 1;
+                    }
+                    let inv = &mut self.players.get_mut(&sid).unwrap().inventory;
+                    inv.ender = items;
+                    inv.dirty = true;
+                    return Ok(json!({"left": item.count}));
+                }
                 let (_, left) = self.players.get_mut(&sid).unwrap().inventory.add_item(item, &self.gd);
                 self.sync_full_inventory(sid);
                 self.broadcast_equipment(sid);

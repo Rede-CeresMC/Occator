@@ -162,7 +162,7 @@ impl Server {
             return false;
         }
         // peaceful only removes monsters and hunger: players still hurt each other (vanilla)
-        if !bypass_armor && (p.gamemode == 1 || p.gamemode == 6) {
+        if !bypass_armor && (p.gamemode == 1 || p.bodiless()) || p.ext.ghost && src.cause != "void" {
             return false;
         }
         let rules = *self.rules(p.world);
@@ -302,6 +302,7 @@ impl Server {
         }
         self.dismount(sid);
         self.stop_sleeping(sid);
+        self.stop_cracks(sid);
         self.close_menu(sid, true, true);
         self.close_container(sid, true);
         let Some(p) = self.players.get_mut(&sid) else { return };
@@ -320,7 +321,7 @@ impl Server {
         let Some(p) = self.players.get_mut(&sid) else { return };
 
         // dying costs the experience; up to 7 points per level (max 100) drop as orbs
-        let xp_drop = if keep || p.gamemode == 1 || p.gamemode == 6 {
+        let xp_drop = if keep || p.gamemode == 1 || p.bodiless() {
             0
         } else {
             let drop = (p.xp_level * 7).min(100);
@@ -476,7 +477,7 @@ impl Server {
         }
         let Some(att) = self.players.get(&attacker_sid) else { return };
         let Some(vic) = self.players.get(&victim_sid) else { return };
-        if att.dead || vic.dead || att.world != vic.world || att.gamemode == 6 || vic.gamemode == 1 || vic.gamemode == 6
+        if att.dead || vic.dead || att.world != vic.world || att.bodiless() || vic.gamemode == 1 || vic.bodiless()
         {
             let why = format!(
                 "attacker dead={} gm={}, victim dead={} gm={}, same world={}",
@@ -558,7 +559,7 @@ impl Server {
             }
             self.tick_food(sid);
             self.tick_shield(sid);
-            if self.players.get(&sid).is_some_and(|p| p.gamemode != 1 && p.gamemode != 6) {
+            if self.players.get(&sid).is_some_and(|p| p.gamemode != 1 && !p.bodiless()) {
                 self.tick_effects(sid);
                 self.tick_environment(sid);
             }

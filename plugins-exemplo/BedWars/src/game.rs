@@ -1,7 +1,7 @@
 //! One match: from the cages to the winner. [`Game::tick`] runs every [`STEP`] ticks.
 
 use crate::arena::{Arena, Color, Mode, Resource, Spot, cell, dist};
-use crate::shop::{self, Buyer, Click, Goods, Product, Tool};
+use crate::shop::{self, Buyer, Click, Favorites, Goods, Product, Tool};
 use ceres_plugin::*;
 use std::collections::{HashMap, HashSet};
 
@@ -21,6 +21,10 @@ const TRAP_REST: u64 = 30 * SECOND;
 const EGG_BLOCKS: u32 = 50;
 const EGG_REACH: f64 = 50.0;
 const TNT_FUSE: u64 = 60;
+/// between two fireballs
+const FIREBALL_REST: u64 = 3 * SECOND;
+/// how far a fireball pushes
+const FIREBALL_RADIUS: f64 = 5.0;
 
 /// (second of the match, what it is, name on the scoreboard)
 const EVENTS: [(u32, Event, &str); 6] = [
@@ -82,6 +86,7 @@ struct Member {
     ready_at: HashMap<&'static str, u64>,
     /// open shop: category, or None for the upgrades one; and what is on the screen
     shop: Option<(Option<usize>, shop::Slots)>,
+    favorites: Favorites,
     warned_at: u64,
     hearts: i32,
 }
@@ -135,6 +140,8 @@ pub struct Game {
     diamond: (u8, u64),
     emerald: (u8, u64),
     npcs: Vec<(Entity, bool)>,
+    /// texts over the chests
+    signs: Vec<Entity>,
     /// blocks put by players: only these can be broken
     placed: HashMap<[i32; 3], String>,
     pads: HashSet<[i32; 3]>,
@@ -158,7 +165,7 @@ impl Game {
     pub fn open(arena: &Arena, min_players: usize, countdown: u32, rules: &Value) -> Result<Game, String> {
         let world = World::load(&arena.world, false)?;
         world.set_rules(json!({
-            "pvp": true, "hunger": false, "random_ticks": false, "mob_spawning": false, "instant_respawn": true,
+            "pvp": true, "hunger": false, "random_ticks": false, "mob_spawning": false, "instant_respawn": true, "crafting": false,
             "void_y": arena.void_y,
         }))?;
         if rules.is_object() {
@@ -179,6 +186,7 @@ impl Game {
             diamond: (1, 460),
             emerald: (1, 1000),
             npcs: Vec::new(),
+            signs: Vec::new(),
             placed: HashMap::new(),
             pads: HashSet::new(),
             tnt_placed: Vec::new(),
@@ -317,6 +325,7 @@ impl Game {
             invisible_until: 0,
             ready_at: HashMap::new(),
             shop: None,
+            favorites: Favorites::load(&player.name),
             warned_at: 0,
             hearts: 0,
         });
@@ -369,7 +378,7 @@ impl Game {
             }
         }
         self.wait_above(i);
-        player.send_title_timed("§a§lDE VOLTA!", &format!("§eRessurgindo em §c{RESPAWN_SECONDS}§e..."), 0, 25, 0);
+        player.send_title_timed("§a§lDE VOLTA!", &format!("§fRessurgindo em §e{RESPAWN_SECONDS}§f segundos..."), 0, 25, 0);
         self.say(&format!("{} §avoltou para a partida.", self.label(i)));
         self.draw_board();
         true
@@ -425,8 +434,8 @@ impl Game {
     }
 
     pub fn close(&mut self) {
-        for (npc, _) in self.npcs.drain(..) {
-            npc.remove();
+        for e in self.npcs.drain(..).map(|(e, _)| e).chain(self.signs.drain(..)) {
+            e.remove();
         }
         for g in &mut self.generators {
             if let Some(t) = g.text.take() {
@@ -640,6 +649,7 @@ impl Game {
             }
         }
         self.tick_respawns();
+        self.tick_dead();
         if self.phase != Phase::Running {
             return;
         }
@@ -704,7 +714,7 @@ impl Game {
             let Life::Respawning(left) = self.members[i].life else { continue };
             if left > 1 {
                 self.members[i].life = Life::Respawning(left - 1);
-                self.members[i].player.send_title_timed("§c§lVOCÊ MORREU!", &format!("§eRessurgindo em §c{}§e...", left - 1), 0, 25, 0);
+                self.members[i].player.send_title_timed("§c§lVOCÊ MORREU!", &format!("§fRessurgindo em §e{}§f segundo{}...", left - 1, plural(left - 1)), 0, 25, 0);
             } else {
                 self.enter(i, true);
                 self.members[i].player.send_title_timed("§a§lRESSURGIDO!", "§7Proteja sua cama!", 5, 30, 5);
@@ -780,12 +790,12 @@ impl Game {
     fn generator_text(&self, kind: Resource, every: u64) -> String {
         let level = if kind == Resource::Diamond { self.diamond.0 } else { self.emerald.0 };
         let left = ((every - self.clock % every).div_ceil(SECOND)) as u32;
-        format!("§eNível §c{}\n{}§l{}\n§r§eSurge em §c{left}§e segundo{}", roman(level), kind.color(), kind.name(1), plural(left))
+        format!("§eNível §c{}\n{}Gerador de {}\n§eSpawna em §c{left}§e segundo{}", roman(level), kind.color(), kind.name(1), plural(left))
     }
 
     fn place_npcs(&mut self) {
         for (upgrades, spot) in self.arena.shops.clone() {
-            let name = if upgrades { "§b§lMELHORIAS\n§r§7Clique para abrir" } else { "§e§lLOJA\n§r§7Clique para abrir" };
+            let name = if upgrades { "§bLoja de Upgrades" } else { "§aLoja de Itens" };
             let npc = Entity::of_type("minecraft:villager_v2").name(name).facing(spot.yaw, spot.pitch).watching(6.0);
             match npc.spawn(&self.world, spot.pos) {
                 Ok(npc) => self.npcs.push((npc, upgrades)),
@@ -795,15 +805,19 @@ impl Game {
         for g in 0..self.generators.len() {
             let spec = &self.arena.generators[g];
             let (every, block) = match spec.kind {
-                Resource::Diamond => (self.diamond.1, "minecraft:diamond_block"),
-                Resource::Emerald => (self.emerald.1, "minecraft:emerald_block"),
+                Resource::Diamond => (self.diamond.1, "bedwars:diamond_generator"),
+                Resource::Emerald => (self.emerald.1, "bedwars:emerald_generator"),
                 _ => continue,
             };
             let [x, y, z] = spec.pos;
-            if let Ok(block) = Entity::block(block).scale(0.5).spawn(&self.world, [x, y + 2.3, z]) {
+            if let Ok(block) = Entity::of_type(block).scale(0.5).spawn(&self.world, [x, y + 2.3, z]) {
                 self.npcs.push((block, false));
             }
-            self.generators[g].text = Entity::text(&self.generator_text(spec.kind, every)).spawn(&self.world, [x, y + 3.2, z]).ok();
+            self.generators[g].text = Entity::text(&self.generator_text(spec.kind, every)).spawn(&self.world, [x, y + 3.15, z]).ok();
+        }
+        for [x, y, z] in &self.arena.chests {
+            let at = [*x as f64 + 0.5, *y as f64 + 1.25, *z as f64 + 0.5];
+            self.signs.extend(Entity::text("§eBATA PARA\n§eDEPOSITAR").spawn(&self.world, at));
         }
     }
 
@@ -873,8 +887,8 @@ impl Game {
                     m.player.add_effect("jump_boost", 2, Some(15), false);
                 }
             }
-            shop::TRAP_ALARM => self.reveal(intruder),
-            _ => victim.add_effect("mining_fatigue", 1, Some(6), false),
+            shop::TRAP_FATIGUE => victim.add_effect("mining_fatigue", 1, Some(6), false),
+            _ => self.reveal(intruder),
         }
         let color = self.color(intruder);
         for m in self.team_members(team) {
@@ -1073,6 +1087,29 @@ impl Game {
         }
     }
 
+    /// A hit on a chest puts what is in the hand in it. False: the hit does not mine the block.
+    pub fn on_punch(&mut self, player: &Player, block: &Block) -> bool {
+        let Some(i) = self.find(player) else { return true };
+        if self.phase != Phase::Running || self.members[i].life != Life::Alive {
+            return false;
+        }
+        let ender = block.name == "minecraft:ender_chest";
+        if !ender && block.name != "minecraft:chest" && block.name != "minecraft:trapped_chest" {
+            return true;
+        }
+        let Some(held) = player.held_item().filter(|it| !stays(&it.id) && it.lock.is_none()) else { return true };
+        let left = if ender { player.add_ender_item(&held) } else { self.world.add_to_container(block.x, block.y, block.z, &held) };
+        if left == held.count {
+            player.send_actionbar("§cEsse baú está cheio.");
+            return false;
+        }
+        let slot = Slot::Main(player.info().map_or(0, |info| info.raw["held_slot"].as_u64().unwrap_or(0) as u32));
+        let rest = (left > 0).then(|| held.clone().count(left));
+        player.set_item(slot, rest.as_ref());
+        player.play_sound("random.pop", 0.7, 1.2);
+        false
+    }
+
     /// A click on a block of the map. Doors, trapdoors, beds... stay as they are.
     pub fn on_interact(&mut self, player: &Player, block: &Block) -> bool {
         let Some(i) = self.find(player) else { return false };
@@ -1226,39 +1263,52 @@ impl Game {
         m.tools = lower(m.tools);
         let player = m.player.clone();
         self.wait_above(i);
+        player.add_effect("blindness", 1, Some(2), false);
         if last {
             self.watch(i);
-            player.send_title_timed("§c§lFIM DE JOGO!", "§7Você foi eliminado.", 5, 60, 10);
+            player.send_title_timed("§c§lGAME OVER!", "§7Você foi eliminado.", 5, 60, 10);
             player.send_message("§7Sua cama foi destruída. Assista à partida ou use os itens para sair.");
             self.after_loss(team);
         } else {
-            player.send_title_timed("§c§lVOCÊ MORREU!", &format!("§eRessurgindo em §c{RESPAWN_SECONDS}§e..."), 0, 25, 0);
+            player.send_title_timed("§c§lVOCÊ MORREU!", &format!("§fRessurgindo em §e{RESPAWN_SECONDS}§f segundos..."), 0, 25, 0);
         }
         self.draw_board();
     }
 
-    /// Unseen above the base, looking at it.
+    /// In the base, as nobody: flies, unseen, and nothing touches them. Not a spectator: the walls
+    /// of the map still stop them and they have an inventory.
     fn wait_above(&self, i: usize) {
         let m = &self.members[i];
         let spot = self.arena.teams[m.team].respawn;
         fresh(&m.player);
         m.player.set(json!({"immobile": false}));
-        m.player.teleport_to(&self.world, [spot.pos[0], spot.pos[1] + 12.0, spot.pos[2]], spot.yaw, 60.0);
+        m.player.teleport_to(&self.world, [spot.pos[0], spot.pos[1] + 1.0, spot.pos[2]], spot.yaw, spot.pitch);
         for other in self.members.iter().filter(|o| o.player != m.player) {
             other.player.show(&m.player, false);
         }
-        m.player.set_gamemode(GameMode::Spectator);
+        haunt(&m.player);
+    }
+
+    /// The dead do not leave the arena.
+    fn tick_dead(&mut self) {
+        for m in self.members.iter().filter(|m| matches!(m.life, Life::Respawning(_) | Life::Out)) {
+            let Some(info) = m.player.info() else { continue };
+            if info.world == self.world.name && (info.pos[1] < self.arena.void_y || self.outside(info.pos[0], info.pos[2])) {
+                let spot = self.arena.teams[m.team].respawn;
+                m.player.teleport_to(&self.world, [spot.pos[0], spot.pos[1] + 1.0, spot.pos[2]], spot.yaw, spot.pitch);
+                haunt(&m.player);
+            }
+        }
     }
 
     /// An eliminated player: flies, unseen, touches nothing.
     fn watch(&self, i: usize) {
         let player = &self.members[i].player;
-        player.set_gamemode(GameMode::Adventure);
-        player.set(json!({"may_fly": true, "flying": true, "invisible": true, "immobile": false}));
+        haunt(player);
         player.set_items(&[
-            (Slot::Main(0), Some(&control("watch", "minecraft:compass", "§aAssistir a um Jogador"))),
-            (Slot::Main(4), Some(&control("again", "minecraft:paper", "§bJogar de Novo"))),
-            (Slot::Main(8), Some(&control("leave", "minecraft:bed", "§cVoltar ao Lobby"))),
+            (Slot::Main(0), Some(&control("watch", "minecraft:compass", "§b§lTeleportar para Jogador"))),
+            (Slot::Main(4), Some(&control("again", "minecraft:paper", "§a§lJogar Novamente"))),
+            (Slot::Main(8), Some(&control("quit", "minecraft:bed", "§c§lVoltar ao Lobby"))),
         ]);
     }
 
@@ -1368,7 +1418,7 @@ impl Game {
 
     fn open_shop(&mut self, i: usize, category: Option<usize>) {
         let slots = self.shop_slots(i, category);
-        let title = if category.is_some() { "Loja de Itens" } else { "Melhorias do Time" };
+        let title = if category.is_some() { "§8Loja de Itens" } else { "§8Upgrades" };
         let mut menu = Menu::new("shop", title, MenuSize::Chest);
         for (slot, _, item) in &slots {
             menu.set(*slot, item.clone());
@@ -1379,7 +1429,9 @@ impl Game {
 
     pub fn close_shop(&mut self, player: &Player) {
         if let Some(i) = self.find(player) {
-            self.members[i].shop = None;
+            let m = &mut self.members[i];
+            m.shop = None;
+            (m.favorites.editing, m.favorites.pending) = (false, None);
         }
     }
 
@@ -1391,7 +1443,7 @@ impl Game {
     fn shop_slots(&self, i: usize, category: Option<usize>) -> shop::Slots {
         let team = &self.teams[self.members[i].team];
         match category {
-            Some(c) => shop::item_shop(c, &self.color(i), &self.buyer(i)),
+            Some(c) => shop::item_shop(c, &self.color(i), &self.buyer(i), &self.members[i].favorites),
             None => shop::upgrade_shop(&team.upgrades, &team.traps, &self.buyer(i)),
         }
     }
@@ -1418,23 +1470,47 @@ impl Game {
         }
         let Some((mut category, slots)) = self.members[i].shop.clone() else { return };
         let Some(click) = slots.iter().find(|(n, _, _)| *n == slot).and_then(|(_, c, _)| *c) else { return };
-        let done = match click {
+        let silent = match click {
             Click::Category(c) => {
                 category = Some(c);
-                player.play_sound("random.click", 0.5, 1.2);
-                Ok(())
+                true
             }
+            Click::Buy(product) if self.members[i].favorites.editing => {
+                self.choose_favorite(i, category == Some(0), slot, product);
+                category = Some(0);
+                true
+            }
+            Click::Free => {
+                self.keep_favorite(i, slot);
+                true
+            }
+            Click::Manage => {
+                let f = &mut self.members[i].favorites;
+                if f.pending.take().is_some() {
+                    player.send_message("§eSeleção de favorito cancelada.");
+                } else {
+                    f.editing = !f.editing;
+                }
+                true
+            }
+            _ => false,
+        };
+        if silent {
+            player.play_sound("random.click", 0.5, 1.2);
+            return self.redraw_shop(i, category);
+        }
+        let done = match click {
             Click::Buy(product) => self.buy(i, &product),
             Click::Upgrade(u) => self.buy_upgrade(i, u),
             Click::Trap(t) => self.buy_trap(i, t),
+            _ => return,
         };
-        match (done, click) {
-            (Err(why), _) => {
+        match done {
+            Err(why) => {
                 player.send_message(&format!("§c{why}"));
                 player.play_sound("note.bass", 1.0, 0.8);
             }
-            (_, Click::Category(_)) => {}
-            _ => player.play_sound("random.orb", 1.0, 1.4),
+            Ok(()) => player.play_sound("random.orb", 1.0, 1.4),
         }
         self.redraw_shop(i, category);
         // teammates looking at the same upgrades see them change
@@ -1444,6 +1520,37 @@ impl Game {
                     self.redraw_shop(j, None);
                 }
             }
+        }
+    }
+
+    /// A product was clicked while choosing favorites: out of them, or waiting for a slot.
+    fn choose_favorite(&mut self, i: usize, first_page: bool, slot: u32, product: Product) {
+        let m = &mut self.members[i];
+        let f = &mut m.favorites;
+        if first_page {
+            f.slots.remove(&slot);
+            f.save(&m.player.name);
+            return m.player.send_message("§eFavorito removido desse slot.");
+        }
+        let there = f.slots.iter().find(|(_, name)| *name == product.name).map(|(slot, _)| *slot);
+        if let Some(slot) = there {
+            f.slots.remove(&slot);
+            f.save(&m.player.name);
+            m.player.send_message("§eItem removido dos favoritos.");
+        } else if f.slots.len() >= shop::PLACES.len() {
+            m.player.send_message("§cLimite de favoritos atingido.");
+        } else {
+            f.pending = Some(product);
+            m.player.send_message("§aItem selecionado! Escolha um slot vazio na aba Favoritos.");
+        }
+    }
+
+    fn keep_favorite(&mut self, i: usize, slot: u32) {
+        let m = &mut self.members[i];
+        if let Some(product) = m.favorites.pending.take() {
+            m.favorites.slots.insert(slot, product.name.to_string());
+            m.favorites.save(&m.player.name);
+            m.player.send_message("§aFavorito salvo no slot selecionado.");
         }
     }
 
@@ -1503,7 +1610,11 @@ impl Game {
                 }
             }
         }
-        player.send_message(&format!("§aVocê comprou §6{}§a.", product.name));
+        player.send_message(match product.goods {
+            Goods::Armor(_) => "§aArmadura permanente melhorada.",
+            Goods::Tool(_) => "§aFerramenta melhorada.",
+            _ => "§aCompra realizada.",
+        });
         Ok(())
     }
 
@@ -1544,12 +1655,12 @@ impl Game {
         let team = self.members[i].team;
         let traps = &self.teams[team].traps;
         if traps.contains(&trap) {
-            return Err("Seu time já armou essa armadilha.".into());
+            return Err("Essa armadilha já está na fila.".into());
         }
         if traps.len() >= shop::MAX_TRAPS {
-            return Err("Seu time já tem 3 armadilhas.".into());
+            return Err("A fila de armadilhas está cheia.".into());
         }
-        self.pay(i, &[shop::trap_price(traps.len())])?;
+        self.pay(i, &[shop::TRAP_PRICE])?;
         self.teams[team].traps.push(trap);
         let label = self.label(i);
         for m in self.team_members(team) {
@@ -1567,7 +1678,7 @@ impl Game {
             return;
         }
         let (key, rest) = match key {
-            "fireball" => ("fireball", 1),
+            "fireball" => ("fireball", FIREBALL_REST / SECOND),
             "bridge_egg" => ("bridge_egg", 1),
             "slingshot" => ("slingshot", 5),
             "phantom" => ("phantom", 10),
@@ -1576,7 +1687,7 @@ impl Game {
         };
         let ready = self.members[i].ready_at.get(key).copied().unwrap_or(0);
         if ready > self.now {
-            if rest > 1 {
+            if rest > 3 {
                 player.send_actionbar(&format!("§cEspere §e{}s §cpara usar de novo.", (ready - self.now).div_ceil(SECOND)));
             }
             return;
@@ -1586,7 +1697,7 @@ impl Game {
         let dir = look(info.yaw, info.pitch);
         match key {
             "fireball" => {
-                player.shoot("fireball", 1.5);
+                player.shoot_with_gravity("fireball", 1.5, 0.002);
                 self.members[i].safe_until = 0;
                 player.play_sound("mob.blaze.shoot", 1.0, 1.0);
             }
@@ -1757,14 +1868,15 @@ impl Game {
             }
             let Some(info) = self.members[i].player.info() else { continue };
             let d = dist(info.pos, e.pos);
-            if d > 5.0 {
+            if d > FIREBALL_RADIUS {
                 continue;
             }
             let player = &self.members[i].player;
             if Some(i) == shooter {
-                // the fireball jump
-                let flat = look(info.yaw, 0.0);
-                player.launch([flat[0] * 1.95, 0.55, flat[2] * 1.95], 100);
+                // the fireball jump: where it was shot, on top of how they were moving
+                let flat = (e.motion[0].powi(2) + e.motion[2].powi(2)).sqrt().max(0.001);
+                let far = if flat > 0.01 { 1.95 / flat } else { 0.0 };
+                player.push([e.motion[0] * far, 0.55, e.motion[2] * far], 100);
                 self.members[i].no_fall_until = self.now + 5 * SECOND;
                 continue;
             }
@@ -1772,9 +1884,10 @@ impl Game {
             if mate || self.members[i].safe_until > self.now {
                 continue;
             }
-            let near = 1.0 - d / 5.0;
+            let near = 1.0 - d / FIREBALL_RADIUS;
             let push = away(e.pos, info.pos).map(|c| c * 1.5 * near);
-            player.launch([push[0], push[1].max(0.3), push[2]], 0);
+            player.push([push[0], push[1].max(0.3), push[2]], 100);
+            self.members[i].no_fall_until = self.now + 5 * SECOND;
             if shooter.is_some() {
                 self.members[i].last_hit = Some((e.player.name.clone(), self.now));
             }
@@ -1899,13 +2012,22 @@ impl Game {
     pub fn may_drop(&self, player: &Player, item: &str) -> bool {
         let alive = self.phase == Phase::Running && self.find(player).is_some_and(|i| self.members[i].life == Life::Alive);
         // gear that comes back on its own stays with who has it
-        alive && item != "minecraft:wooden_sword" && !item.ends_with("_pickaxe") && !item.ends_with("_axe")
+        alive && item != "minecraft:wooden_sword" && !is_tool(item)
     }
 
     /// Sets the clock (operators, to try the late events).
     pub fn skip_to(&mut self, second: u32) {
         self.clock = self.clock.max(second as u64 * SECOND);
     }
+}
+
+fn is_tool(item: &str) -> bool {
+    item.ends_with("_pickaxe") || item.ends_with("_axe")
+}
+
+/// What a hit on a chest does not put in it.
+fn stays(item: &str) -> bool {
+    item.ends_with("_sword") || is_tool(item)
 }
 
 /// How hard a block is to blow up (hardness x 5; endless for what never breaks).
@@ -1937,8 +2059,15 @@ pub fn fresh(player: &Player) {
     player.clear_effects();
     player.set(json!({
         "max_health": 20, "health": 20, "absorption": 0, "hunger": 20, "fire_ticks": 0, "invisible": false,
-        "flying": false, "may_fly": false, "xp_level": 0,
+        "flying": false, "may_fly": false, "xp_level": 0, "ghost": false,
     }));
+}
+
+/// Someone out of the match for a while or for good: plays as in survival, but flies, unseen, and
+/// is in nobody's way.
+fn haunt(player: &Player) {
+    player.set_gamemode(GameMode::Survival);
+    player.set(json!({"ghost": true, "may_fly": true, "flying": true, "invisible": true, "immobile": false}));
 }
 
 /// An item that does something instead of being an item.

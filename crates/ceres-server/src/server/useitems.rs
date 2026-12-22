@@ -215,7 +215,7 @@ impl Server {
     /// Items used in the air that are not weapons: goat horns (7 s cooldown) and wind charges.
     pub(crate) fn use_item_in_air(&mut self, sid: SessionId) -> bool {
         let Some(p) = self.players.get(&sid) else { return false };
-        if p.dead || p.gamemode == 6 {
+        if p.dead || p.bodiless() {
             return false;
         }
         let (world, pos, gm) = (p.world, p.pos, p.gamemode);

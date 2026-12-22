@@ -21,6 +21,7 @@
   <tr><td><code>.fill_mix(from, to, &amp;[("stone", 80.0), ("coal_ore", 20.0)])</code></td><td>fills a box drawing each block by weight (a mine)</td></tr>
   <tr><td><code>.set_blocks(&amp;[([x, y, z], "stone")])</code></td><td>many blocks at once</td></tr>
   <tr><td><code>.container(x, y, z)</code>, <code>.set_container(x, y, z, &amp;items)</code>, <code>.set_container_slot(...)</code></td><td>what a chest, barrel, furnace… holds. Whoever has it open sees the change. A double chest is two blocks of 27</td></tr>
+  <tr><td><code>.add_to_container(x, y, z, &amp;item)</code></td><td>puts an item in the container, joining stacks, and returns how many did not fit. Here a double chest is one</td></tr>
   <tr><td><code>.sign(x, y, z)</code>, <code>.set_sign(x, y, z, text, locked)</code></td><td>the text of a sign; <code>locked</code>: players cannot edit it</td></tr>
   <tr><td><code>.explode(pos, &amp;Explosion)</code></td><td>an explosion; every field has a default</td></tr>
   <tr><td><code>.drop_item(pos, &amp;item, motion)</code></td><td>an item on the ground</td></tr>
@@ -45,6 +46,7 @@ map.reset()?;                               // clean, ready for the next one</co
   <tr><td><code>fall_damage, fire_damage, drowning</code></td><td>true</td><td>damage of each kind</td></tr>
   <tr><td><code>keep_inventory</code></td><td>false</td><td>nothing is lost on death</td></tr>
   <tr><td><code>instant_respawn</code></td><td>false</td><td>no death screen</td></tr>
+  <tr><td><code>crafting</code></td><td>true</td><td><code>false</code>: no recipe works, not even in the inventory, and crafting tables, furnaces, anvils, looms and brewing stands do not open</td></tr>
   <tr><td><code>block_drops</code></td><td>true</td><td>broken blocks give their items</td></tr>
   <tr><td><code>item_pickup</code></td><td>true</td><td>items can be picked up</td></tr>
   <tr><td><code>explosions</code></td><td>true</td><td>explosions break blocks</td></tr>

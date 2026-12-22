@@ -180,6 +180,7 @@ impl BedWars {
             "play" => self.choose(player, Mode::Solo, true),
             "stats" => self.show_stats(player),
             "leave" => self.go(player),
+            "quit" => player.send_form("quit", &Form::modal("Voltar ao Lobby", "Deseja mesmo sair da partida?", "§cSair", "§aFicar")),
             "again" => {
                 let Some(mode) = self.game_of(player).map(|g| g.arena.mode) else { return };
                 self.play(player, mode, None);
@@ -251,6 +252,12 @@ impl Plugin for BedWars {
             }
         }
         schedule_repeating(1, STEP as u32);
+        listen(&["block_punch"]);
+        if self.config.lobby_items {
+            for w in World::loaded() {
+                let _ = w.set_rules(json!({"crafting": false}));
+            }
+        }
         for p in online_players() {
             self.lobby(&p);
         }
@@ -347,6 +354,9 @@ impl Plugin for BedWars {
     }
 
     fn on_form(&mut self, player: &Player, form: &str, response: FormResponse) {
+        if form == "quit" && response == FormResponse::Modal(true) {
+            return self.go(player);
+        }
         let FormResponse::Button(n) = response else { return };
         let Some(g) = self.game_of(player) else { return };
         if form == "team" {
@@ -361,6 +371,10 @@ impl Plugin for BedWars {
         if let Some(g) = self.game_of(player) {
             g.click_npc(player, entity);
         }
+    }
+
+    fn on_block_punch(&mut self, player: &Player, block: &Block) -> bool {
+        self.game_of(player).is_none_or(|g| g.on_punch(player, block))
     }
 
     fn on_item_use(&mut self, player: &Player, item: &str) -> bool {

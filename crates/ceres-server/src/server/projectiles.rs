@@ -24,7 +24,7 @@ pub(crate) enum Kind {
     LingeringPotion,
     Trident,
     XpBottle,
-    /// only plugins shoot it: flies straight and explodes
+    /// only plugins shoot it: flies straight and explodes. A player who hits it sends it back.
     Fireball,
 }
 
@@ -93,7 +93,21 @@ pub(crate) struct Projectile {
     /// crossbow arrows with Piercing: entities it may still go through, and those it hit
     pierce: u8,
     pierced: Vec<i64>,
+    /// blocks per tick it was shot with
+    speed: f32,
+    /// it passes through its owner until this age
+    spares_owner: u32,
+    /// fireballs: stopped against this player, exploding at this age if nobody hits it before
+    waiting: Option<(u32, SessionId)>,
 }
+
+/// ticks a fireball stays against who it hit, to be sent back
+const FIREBALL_WAIT: u32 = 5;
+/// half of the side of a fireball, and how far from its centre a player is hit
+const FIREBALL_HALF: f32 = 0.155;
+const FIREBALL_REACH: f32 = 0.6;
+/// side of the box a client can click on a fireball
+const FIREBALL_TARGET: f32 = 1.0;
 
 impl Projectile {
     pub(crate) fn eid(&self) -> i64 {
@@ -134,7 +148,7 @@ impl Server {
             return false;
         }
         let Some(p) = self.players.get_mut(&sid) else { return false };
-        if p.dead || p.gamemode == 6 || p.state != State::Spawned || ticks < p.last_throw + THROW_COOLDOWN {
+        if p.dead || p.bodiless() || p.state != State::Spawned || ticks < p.last_throw + THROW_COOLDOWN {
             return false;
         }
         p.last_throw = ticks;
@@ -160,6 +174,11 @@ impl Server {
         self.broadcast(&protocol::add_projectile(eid, kind.entity(), start, motion, sid_owner_eid(self, sid), aux), |_, q| {
             q.world == world
         });
+        if kind == Kind::Fireball {
+            use ceres_protocol::{Meta, meta_key};
+            let size = [Meta::Float(meta_key::BOUNDING_BOX_WIDTH, FIREBALL_TARGET), Meta::Float(meta_key::BOUNDING_BOX_HEIGHT, FIREBALL_TARGET)];
+            self.broadcast(&protocol::set_actor_metadata(eid, &size), |_, q| q.world == world);
+        }
         let center = start;
         let sound = match kind {
             Kind::Arrow => "bow",
@@ -168,7 +187,7 @@ impl Server {
         };
         let item = if kind == Kind::Trident { item } else { None };
         self.broadcast(&protocol::level_sound_event(sound, center, -1), |_, q| q.world == world);
-        self.projectiles.push(Projectile { entity_id: eid, world, kind, owner: sid, pos: start, motion, age: 0, gravity: kind.gravity(), power, punch, pickup, potion, stuck: 0, item, dealt: false, pierce: 0, pierced: Vec::new() });
+        self.projectiles.push(Projectile { entity_id: eid, world, kind, owner: sid, pos: start, motion, age: 0, gravity: kind.gravity(), power, punch, pickup, potion, stuck: 0, item, dealt: false, pierce: 0, pierced: Vec::new(), speed, spares_owner: 5, waiting: None });
     }
 
     /// Click in the air with a throwable: throw it. Returns true when the held item was one.
@@ -210,7 +229,7 @@ impl Server {
         if self.gd.items_by_id.get(&held.id).is_none_or(|i| i.name != "minecraft:bow") {
             return false;
         }
-        if p.dead || p.gamemode == 6 {
+        if p.dead || p.bodiless() {
             return true;
         }
         if p.bow_since.is_none() {
@@ -280,6 +299,12 @@ impl Server {
                 Some(false) => continue,
                 None => {}
             }
+            if let Some((until, target)) = self.projectiles[i].waiting {
+                if age >= until {
+                    done.push((i, Some((self.projectiles[i].pos, Some(target)))));
+                }
+                continue;
+            }
             if self.projectiles[i].stuck > 0 {
                 // an arrow in a block: it waits to be picked up, then goes away
                 self.projectiles[i].stuck += 1;
@@ -327,16 +352,18 @@ impl Server {
                 let at = [from[0] + motion[0] * t, from[1] + motion[1] * t, from[2] + motion[2] * t];
                 // players (not the shooter during the first ticks); a trident that already hit only falls
                 let dealt = self.projectiles[i].dealt;
+                let spares = self.projectiles[i].spares_owner;
+                let (wide, below) = if kind == Kind::Fireball { (FIREBALL_REACH, 0.3) } else { (0.4, 0.0) };
                 let player = self.players.iter().find(|(psid, q)| {
                     !dealt &&
                     q.world == world
                         && q.state == State::Spawned
                         && !q.dead
-                        && q.gamemode != 6
-                        && (**psid != owner || age > 5)
+                        && !q.bodiless()
+                        && (**psid != owner || age > spares)
                         && {
                             let feet_y = q.pos[1] - EYE_HEIGHT;
-                            (at[0] - q.pos[0]).abs() < 0.4 && (at[2] - q.pos[2]).abs() < 0.4 && at[1] >= feet_y && at[1] <= feet_y + 1.9
+                            (at[0] - q.pos[0]).abs() < wide && (at[2] - q.pos[2]).abs() < wide && at[1] >= feet_y - below && at[1] <= feet_y + 1.9 + below
                         }
                 });
                 if let Some((psid, _)) = player {
@@ -355,10 +382,19 @@ impl Server {
                     break;
                 }
                 let b = self.worlds.worlds[world].get_block(bpos, &self.gd);
-                if self.gd.is_solid(b) {
+                if self.gd.is_solid(b) || (kind == Kind::Fireball && self.fireball_touches(world, at)) {
                     hit = Some((at, None));
                     break;
                 }
+            }
+            if let (Kind::Fireball, Some((at, Some(target)))) = (kind, hit) {
+                let pr = &mut self.projectiles[i];
+                (pr.pos, pr.waiting) = (at, Some((age + FIREBALL_WAIT, target)));
+                let pk = protocol::move_projectile(pr.entity_id, at, motion, false);
+                let still = protocol::set_actor_motion(pr.entity_id, [0.0; 3]);
+                self.broadcast(&pk, |_, q| q.world == world);
+                self.broadcast(&still, |_, q| q.world == world);
+                continue;
             }
             if kind == Kind::Trident {
                 let target = match (mob_hit, hit) {
@@ -440,6 +476,39 @@ impl Server {
         }
     }
 
+    /// Whether the sides of a fireball centred here touch a block.
+    fn fireball_touches(&mut self, world: usize, at: [f32; 3]) -> bool {
+        let h = FIREBALL_HALF;
+        [[h, 0.0, 0.0], [-h, 0.0, 0.0], [0.0, h, 0.0], [0.0, -h, 0.0], [0.0, 0.0, h], [0.0, 0.0, -h]].into_iter().any(|d| {
+            let b: [i32; 3] = std::array::from_fn(|k| (at[k] + d[k]).floor() as i32);
+            if !self.worlds.worlds[world].is_loaded(b) {
+                return false;
+            }
+            let id = self.worlds.worlds[world].get_block(b, &self.gd);
+            self.gd.is_solid(id)
+        })
+    }
+
+    /// A player hit a fireball: it goes where they look, and is theirs from now on. False when the
+    /// entity is not one.
+    pub(crate) fn return_fireball(&mut self, sid: SessionId, eid: i64) -> bool {
+        let Some(i) = self.projectiles.iter().position(|p| p.entity_id == eid && p.kind == Kind::Fireball) else { return false };
+        let Some(p) = self.players.get(&sid) else { return true };
+        let pr = &mut self.projectiles[i];
+        let d2: f32 = (0..3).map(|k| (p.pos[k] - pr.pos[k]).powi(2)).sum();
+        // the one who shot it cannot speed it up on its way out
+        let own = pr.owner == sid && pr.waiting.is_none();
+        if p.dead || p.bodiless() || p.world != pr.world || own || d2 > 36.0 {
+            return true;
+        }
+        pr.motion = look_vector(p.rot[0], p.rot[1]).map(|c| c * pr.speed);
+        (pr.owner, pr.spares_owner, pr.waiting) = (sid, pr.age + 20, None);
+        let (world, at, motion) = (pr.world, pr.pos, pr.motion);
+        self.broadcast(&protocol::set_actor_motion(eid, motion), |_, q| q.world == world);
+        self.broadcast(&protocol::level_sound_event("attack.strong", at, -1), |_, q| q.world == world);
+        true
+    }
+
     fn projectile_hit(&mut self, pr: Projectile, at: [f32; 3], target: Option<SessionId>) {
         let speed = (pr.motion[0].powi(2) + pr.motion[1].powi(2) + pr.motion[2].powi(2)).sqrt();
         let horizontal = (pr.motion[0].powi(2) + pr.motion[2].powi(2)).sqrt().max(0.01);
@@ -447,7 +516,7 @@ impl Server {
         let ev = serde_json::json!({
             "event": "projectile_hit", "player": owner_name, "projectile": pr.kind.name(), "entity": pr.entity_id,
             "world": self.worlds.worlds[pr.world].folder, "x": at[0], "y": at[1], "z": at[2],
-            "target": target.and_then(|t| self.players.get(&t)).map(|t| t.name.clone()),
+            "motion": pr.motion, "target": target.and_then(|t| self.players.get(&t)).map(|t| t.name.clone()),
         });
         if !self.plugins_allow(ev) {
             return;
@@ -743,6 +812,9 @@ impl Server {
             dealt: false,
             pierce: 0,
             pierced: Vec::new(),
+            speed,
+            spares_owner: 5,
+            waiting: None,
         });
         true
     }

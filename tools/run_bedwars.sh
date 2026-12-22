@@ -18,6 +18,7 @@ for p in "plugins-exemplo/BedWars bedwars BedWars" "tools/plugin-teste plugin_te
     CARGO_TARGET_DIR=target/plugin-build cargo build -q --release --target wasm32-unknown-unknown --manifest-path "$dir/Cargo.toml"
     cp "$dir/plugin.yml" "$RUN/plugins/$name/"
     cp "target/plugin-build/wasm32-unknown-unknown/release/$lib.wasm" "$RUN/plugins/$name/plugin.wasm"
+    if [ -d "$dir/mod" ]; then cp -r "$dir/mod" "$RUN/plugins/$name/"; fi
 done
 if [ "${1:-}" = real ]; then
     cp plugin_data/BedWars/arenas.json "$RUN/plugin_data/BedWars/"

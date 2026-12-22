@@ -59,7 +59,7 @@ impl Server {
             return true;
         }
         let Some(p) = self.players.get(&sid) else { return true };
-        if p.dead || p.gamemode == 6 {
+        if p.dead || p.bodiless() {
             return true;
         }
         let (world, pos, rot, eid) = (p.world, p.pos, p.rot, p.entity_id);

@@ -161,6 +161,8 @@ pub struct Arena {
     pub generators: Vec<GeneratorSpec>,
     /// (upgrades shop?, where)
     pub shops: Vec<(bool, Spot)>,
+    /// chests that say how to put things in them
+    pub chests: Vec<[i32; 3]>,
     pub build_max_y: i32,
     pub center: [f64; 2],
     pub radius: f64,
@@ -203,6 +205,7 @@ impl Arena {
             generators.push(GeneratorSpec { kind, team, pos });
         }
         let shops = list("shops").iter().filter_map(|s| Some((s["kind"] == "upgrade", Spot::read(&s["pos"])?))).collect();
+        let chests = list("chests").iter().filter_map(Spot::read).map(|s| cell(s.pos)).collect();
         let n = teams.len() as f64;
         let mid = |axis: usize| teams.iter().map(|t| t.spawn.pos[axis]).sum::<f64>() / n;
         let lowest = generators.iter().map(|g| g.pos[1]).chain(teams.iter().map(|t| t.spawn.pos[1])).fold(f64::MAX, f64::min);
@@ -217,6 +220,7 @@ impl Arena {
             teams,
             generators,
             shops,
+            chests,
             name,
         })
     }

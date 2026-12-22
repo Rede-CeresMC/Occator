@@ -9,6 +9,8 @@ use super::*;
 pub(crate) struct PaletteEntry {
     pub(crate) id: i32,
     pub(crate) disk: Rc<[u8]>,
+    /// saved before its look was a state: worked out when the chunk is first sent
+    pub(crate) shapeless: bool,
 }
 
 #[derive(Clone)]
@@ -85,13 +87,39 @@ impl Storage {
         for _ in 0..size {
             let start = r.p;
             let (_, state) = nbt::read_root(r, Flavor::LittleEndian)?;
-            palette.push(PaletteEntry { id: gd.lookup_block(&state), disk: Rc::from(&r.b[start..r.p]) });
+            let id = gd.lookup_block(&state);
+            palette.push(PaletteEntry { id, disk: Rc::from(&r.b[start..r.p]), shapeless: gd.lacks_shape(&state, id) });
         }
         if palette.is_empty() {
             palette.push(gd.entry(gd.air_id));
         }
         let idx = unpack(words, bits, palette.len());
         Ok(Storage { palette, idx })
+    }
+
+    /// Blocks as numeric ids and metas (same order).
+    pub(crate) fn read_numeric(r: &mut R, gd: &GameData) -> Res<Storage> {
+        let ids = r.take(4096)?;
+        let metas = r.take(2048)?;
+        let mut s = Storage::filled(gd.entry(gd.air_id));
+        let mut known = std::collections::HashMap::new();
+        for (i, id) in ids.iter().enumerate() {
+            let meta = metas[i / 2] >> (i % 2 * 4) & 15;
+            let block = *known.entry((*id, meta)).or_insert_with(|| gd.legacy_block(*id, meta));
+            if block != gd.air_id {
+                s.set(i, PaletteEntry { shapeless: gd.has_shape(block), ..gd.entry(block) });
+            }
+        }
+        Ok(s)
+    }
+
+    /// (block, saved state, how many) of each block in use.
+    pub(crate) fn census(&self) -> Vec<(&PaletteEntry, usize)> {
+        let mut n = vec![0; self.palette.len()];
+        for v in self.idx.iter() {
+            n[*v as usize] += 1;
+        }
+        self.palette.iter().zip(n).filter(|(_, n)| *n > 0).collect()
     }
 
     pub(crate) fn get(&self, i: usize) -> i32 {
@@ -106,6 +134,24 @@ impl Storage {
                 self.palette.len() - 1
             }
         };
+        self.idx[i] = p as u16;
+    }
+
+    /// The blocks still without their look: (index, block).
+    pub(crate) fn shapeless(&self) -> Vec<(usize, i32)> {
+        if !self.palette.iter().any(|e| e.shapeless) {
+            return Vec::new();
+        }
+        let blocks = self.idx.iter().enumerate().map(|(i, p)| (i, &self.palette[*p as usize]));
+        blocks.filter(|(_, e)| e.shapeless).map(|(i, e)| (i, e.id)).collect()
+    }
+
+    /// Gives a block its look. `set` would take the entry without it back when the id is the same.
+    pub(crate) fn set_shape(&mut self, i: usize, entry: PaletteEntry) {
+        let p = self.palette.iter().position(|e| e.id == entry.id && !e.shapeless).unwrap_or_else(|| {
+            self.palette.push(entry);
+            self.palette.len() - 1
+        });
         self.idx[i] = p as u16;
     }
 
@@ -137,7 +183,7 @@ impl Storage {
         (used.iter().map(|i| &self.palette[*i]).collect(), idx)
     }
 
-    pub(crate) fn write_network(&self, w: &mut W) {
+    pub(crate) fn write_network(&self, w: &mut W, ids: &BlockIds) {
         let (palette, idx) = self.compacted();
         let bits = bits_for(palette.len());
         w.u8((bits << 1) | 1);
@@ -146,7 +192,7 @@ impl Storage {
             w.varint(palette.len() as i32);
         }
         for e in palette {
-            w.varint(e.id);
+            w.varint(ids.get(e.id));
         }
     }
 

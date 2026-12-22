@@ -2,7 +2,8 @@
 //! [`Click`] and the match does it.
 
 use crate::arena::{Color, Resource, Resource::*};
-use ceres_plugin::{Item, json};
+use ceres_plugin::{Item, Storage, Value, json};
+use std::collections::BTreeMap;
 
 pub type Price = (u32, Resource);
 
@@ -43,114 +44,140 @@ const fn p(name: &'static str, goods: Goods, count: u32, price: Price, about: &'
 
 use Goods::*;
 
-pub const WOOL: Product = p("Lã", Block("team_wool"), 16, (4, Iron), "Rápida de quebrar, ótima para pontes.");
-const TNT: Product = p("TNT", Block("minecraft:tnt"), 1, (4, Gold), "Acende sozinha ao ser colocada.");
-const FIREBALL: Product = p("Bola de Fogo", Special("fireball", "minecraft:fire_charge"), 1, (40, Iron), "Empurra quem estiver perto e quebra blocos.");
-const APPLE: Product = p("Maçã Dourada", Gear("minecraft:golden_apple", &[]), 1, (3, Gold), "Recupera a vida.");
-const STONE_SWORD: Product = p("Espada de Pedra", Sword("minecraft:stone_sword"), 1, (10, Iron), "");
-const IRON_SWORD: Product = p("Espada de Ferro", Sword("minecraft:iron_sword"), 1, (7, Gold), "");
-const CHAIN: Product = p("Armadura de Malha", Armor(1), 1, (30, Iron), "Permanente: não se perde ao morrer.");
-const IRON_ARMOR: Product = p("Armadura de Ferro", Armor(2), 1, (12, Gold), "Permanente: não se perde ao morrer.");
-const PICKAXE: Product = p("Picareta", Tool(self::Tool::Pickaxe), 1, (10, Iron), "Permanente: melhora a cada compra.");
-const AXE: Product = p("Machado", Tool(self::Tool::Axe), 1, (10, Iron), "Permanente: melhora a cada compra.");
-const SHEARS: Product = p("Tesoura", Gear("minecraft:shears", &[]), 1, (20, Iron), "Corta lã num instante.");
-const PLANKS: Product = p("Tábuas de Carvalho", Block("minecraft:oak_planks"), 16, (4, Gold), "Boas contra picaretas.");
-const END_STONE: Product = p("Pedra do End", Block("minecraft:end_stone"), 12, (18, Iron), "Aguenta explosões.");
-const BOW: Product = p("Arco", Gear("minecraft:bow", &[]), 1, (12, Gold), "");
-const ARROWS: Product = p("Flechas", Gear("minecraft:arrow", &[]), 16, (2, Gold), "");
-const LADDER: Product = p("Escada de Mão", Block("minecraft:ladder"), 8, (4, Iron), "");
-const SPEED: Product = p("Poção de Velocidade", Special("speed", "minecraft:potion"), 1, (1, Emerald), "Velocidade II por 45 segundos.");
-const BRIDGE_EGG: Product = p("Ovo Ponte", Special("bridge_egg", "minecraft:egg"), 1, (1, Emerald), "Cria uma ponte por onde passa.");
-
 pub struct Category {
     pub name: &'static str,
     pub icon: &'static str,
     pub products: &'static [Product],
 }
 
+/// The first one is made of what each player chose ([`Favorites`]).
 pub const CATEGORIES: [Category; 7] = [
+    Category { name: "§e§lFavoritos", icon: "minecraft:nether_star", products: &[] },
     Category {
-        name: "§eCompra Rápida",
-        icon: "minecraft:nether_star",
-        products: &[
-            WOOL, PLANKS, END_STONE, LADDER, STONE_SWORD, IRON_SWORD, CHAIN, IRON_ARMOR, PICKAXE, AXE, SHEARS, BOW, ARROWS, APPLE,
-            FIREBALL, TNT, SPEED, BRIDGE_EGG,
-        ],
-    },
-    Category {
-        name: "§aBlocos",
+        name: "§a§lBlocos",
         icon: "team_wool",
         products: &[
-            WOOL,
-            p("Pedregulho", Block("minecraft:cobblestone"), 16, (8, Iron), ""),
+            p("Lã", Block("team_wool"), 16, (4, Iron), ""),
+            p("Vidro Antiexplosão", Block("team_stained_glass"), 4, (12, Iron), ""),
+            p("Pedra do End", Block("minecraft:end_stone"), 12, (18, Iron), ""),
+            p("Escada", Block("minecraft:ladder"), 8, (4, Iron), ""),
+            p("Obsidiana", Block("minecraft:obsidian"), 4, (4, Emerald), ""),
             p("Arenito", Block("minecraft:sandstone"), 16, (8, Iron), ""),
-            PLANKS,
-            END_STONE,
-            p("Vidro Antiexplosão", Block("team_stained_glass"), 4, (12, Iron), "Explosões não quebram nem atravessam."),
-            p("Obsidiana", Block("minecraft:obsidian"), 4, (4, Emerald), "A melhor defesa de cama."),
+            p("Pedregulho", Block("minecraft:cobblestone"), 16, (8, Iron), ""),
+            p("Tábuas de Carvalho", Block("minecraft:oak_planks"), 16, (4, Gold), "Ótimo bloco para se proteger de picaretas."),
             p("Escadas de Arenito", Block("minecraft:sandstone_stairs"), 4, (2, Iron), ""),
-            LADDER,
-            p("Blocos de Slime", Block("minecraft:slime"), 8, (8, Iron), "Anulam a queda."),
+            p("Blocos de Slime", Block("minecraft:slime"), 8, (8, Iron), ""),
         ],
     },
     Category {
-        name: "§cArmas",
+        name: "§c§lArmas",
         icon: "minecraft:iron_sword",
         products: &[
-            STONE_SWORD,
-            IRON_SWORD,
+            p("Espada de Pedra", Sword("minecraft:stone_sword"), 1, (10, Iron), ""),
+            p("Espada de Ferro", Sword("minecraft:iron_sword"), 1, (7, Gold), ""),
             p("Espada de Diamante", Sword("minecraft:diamond_sword"), 1, (4, Emerald), ""),
-            p("Bastão de Repulsão", Gear("minecraft:stick", &[("knockback", 3)]), 1, (5, Gold), "Joga o inimigo longe."),
-            BOW,
+            p("Bastão de Knockback", Gear("minecraft:stick", &[("knockback", 3)]), 1, (5, Gold), ""),
+            p("Arco", Gear("minecraft:bow", &[]), 1, (12, Gold), ""),
             p("Arco com Força", Gear("minecraft:bow", &[("power", 1)]), 1, (24, Gold), ""),
             p("Arco com Força e Impacto", Gear("minecraft:bow", &[("power", 1), ("punch", 1)]), 1, (6, Emerald), ""),
-            ARROWS,
+            p("Flechas", Gear("minecraft:arrow", &[]), 16, (2, Gold), ""),
         ],
     },
     Category {
-        name: "§bArmadura",
+        name: "§b§lArmadura",
         icon: "minecraft:chainmail_chestplate",
-        products: &[CHAIN, IRON_ARMOR, p("Armadura de Diamante", Armor(3), 1, (6, Emerald), "Permanente: não se perde ao morrer.")],
+        products: &[
+            p("Armadura de Cota de Malha", Armor(1), 1, (30, Iron), ""),
+            p("Armadura de Ferro", Armor(2), 1, (12, Gold), ""),
+            p("Armadura de Diamante", Armor(3), 1, (6, Emerald), ""),
+        ],
     },
     Category {
-        name: "§eFerramentas",
+        name: "§e§lFerramentas",
         icon: "minecraft:iron_pickaxe",
         products: &[
-            PICKAXE,
-            AXE,
-            SHEARS,
-            p("Rastreador", Special("tracker", "minecraft:compass"), 1, (1, Emerald), "Mostra o inimigo mais próximo."),
-            p("Balde de Água", Gear("minecraft:water_bucket", &[]), 1, (3, Gold), "Protege a cama de explosões."),
+            p("Picareta", Tool(self::Tool::Pickaxe), 1, (10, Iron), ""),
+            p("Machado", Tool(self::Tool::Axe), 1, (10, Iron), ""),
+            p("Tesoura", Gear("minecraft:shears", &[]), 1, (20, Iron), ""),
+            p("Rastreador", Special("tracker", "minecraft:compass"), 1, (1, Emerald), "Localize o time inimigo."),
+            p("Balde de Água", Gear("minecraft:water_bucket", &[]), 1, (3, Gold), ""),
         ],
     },
     Category {
-        name: "§dPoções",
-        icon: "minecraft:brewing_stand",
+        name: "§d§lPoções",
+        icon: "minecraft:cauldron",
         products: &[
-            SPEED,
-            p("Poção de Salto", Special("jump", "minecraft:potion"), 1, (1, Emerald), "Supersalto V por 45 segundos."),
+            p("Poção de Velocidade", Special("speed", "minecraft:potion"), 1, (1, Emerald), "Velocidade II por 45 segundos."),
+            p("Poção de Pulo", Special("jump", "minecraft:potion"), 1, (1, Emerald), "Supersalto V por 45 segundos."),
             p("Poção de Invisibilidade", Special("invisibility", "minecraft:potion"), 1, (2, Emerald), "30 segundos, ou até você apanhar."),
-            p("Leite Mágico", Special("magic_milk", "minecraft:milk_bucket"), 1, (4, Gold), "30 segundos sem disparar armadilhas."),
+            p("Leite Mágico", Special("magic_milk", "minecraft:milk_bucket"), 1, (4, Gold), "30 segundos sem ativar armadilhas."),
         ],
     },
     Category {
-        name: "§6Especiais",
+        name: "§7§lEspeciais",
         icon: "minecraft:fire_charge",
         products: &[
-            APPLE,
-            TNT,
+            p("Maçã Dourada", Gear("minecraft:golden_apple", &[]), 1, (3, Gold), ""),
+            p("TNT", Block("minecraft:tnt"), 1, (4, Gold), ""),
             p("Pérola do Ender", Gear("minecraft:ender_pearl", &[]), 1, (2, Emerald), ""),
-            p("Esponja", Block("minecraft:sponge"), 4, (2, Gold), "Seca a água em volta."),
-            FIREBALL,
-            p("Estilingue", Special("slingshot", "minecraft:magma_cream"), 1, (8, Gold), "Lança você para onde olha."),
+            p("Esponja", Block("minecraft:sponge"), 4, (2, Gold), ""),
+            p("Bola de Fogo", Special("fireball", "minecraft:fire_charge"), 1, (40, Iron), ""),
+            p("Estilingue", Special("slingshot", "minecraft:magma_cream"), 1, (8, Gold), "Dê um leve impulso para você mesmo."),
             p("Maçã Encantada", Gear("minecraft:enchanted_golden_apple", &[]), 1, (40, Emerald), ""),
-            p("Phantom", Special("phantom", "minecraft:feather"), 1, (60, Iron), "Voe por 3 segundos."),
-            BRIDGE_EGG,
-            p("Checkpoint", Special("checkpoint", "minecraft:honey_bottle"), 1, (4, Diamond), "Beba para voltar à sua base."),
-            p("Plataforma de Impulso", Special("launchpad", "minecraft:diamond_block"), 1, (1, Diamond), "Pise nela para ser lançado."),
+            p("Phantom", Special("phantom", "minecraft:feather"), 1, (60, Iron), "Crie asas e voe por 3 segundos."),
+            p("Ovo Ponte", Special("bridge_egg", "minecraft:egg"), 1, (1, Emerald), "Utilize este ovo para criar uma ponte."),
+            p("Checkpoint", Special("checkpoint", "minecraft:honey_bottle"), 1, (4, Diamond), "Consuma o frasco de mel e volte para sua base"),
+            p("Launchpad", Special("launchpad", "minecraft:diamond_block"), 1, (1, Diamond), "Pise para se impulsionar"),
         ],
     },
 ];
+
+/// Slots of the products: two rows of seven under the categories.
+pub const PLACES: [u32; 14] = [10, 11, 12, 13, 14, 15, 16, 19, 20, 21, 22, 23, 24, 25];
+const MANAGE: u32 = 26;
+
+/// What a player put in each slot of the first page, kept between matches.
+#[derive(Debug, Clone, Default)]
+pub struct Favorites {
+    pub slots: BTreeMap<u32, String>,
+    /// clicks on the products choose favorites instead of buying
+    pub editing: bool,
+    /// chosen, waiting for its slot
+    pub pending: Option<Product>,
+}
+
+const FAVORITES: &str = "favorites.json";
+
+impl Favorites {
+    pub fn load(player: &str) -> Favorites {
+        let all = Storage::read_json(FAVORITES);
+        let saved = all[player].as_object();
+        let slots = match saved {
+            Some(s) => s.iter().filter_map(|(k, v)| Some((k.parse().ok()?, v.as_str()?.to_string()))).filter(|(k, _)| PLACES.contains(k)).collect(),
+            // a page to start with
+            None => ["Lã", "Espada de Pedra", "Armadura de Cota de Malha", "Picareta", "Arco", "Bola de Fogo", "TNT"]
+                .into_iter()
+                .chain(["Pedra do End", "Espada de Ferro", "Armadura de Ferro", "Machado", "Flechas", "Maçã Dourada", "Pérola do Ender"])
+                .zip(PLACES)
+                .map(|(name, slot)| (slot, name.to_string()))
+                .collect(),
+        };
+        Favorites { slots, editing: false, pending: None }
+    }
+
+    pub fn save(&self, player: &str) {
+        let mut all = Storage::read_json(FAVORITES);
+        if !all.is_object() {
+            all = json!({});
+        }
+        all[player] = self.slots.iter().map(|(k, v)| (k.to_string(), json!(v))).collect::<Value>();
+        let _ = Storage::write_json(FAVORITES, &all);
+    }
+}
+
+fn product_named(name: &str) -> Option<&'static Product> {
+    CATEGORIES.iter().flat_map(|c| c.products).find(|p| p.name == name)
+}
 
 /// Wood, stone, iron, diamond.
 const TOOL_PRICES: [Price; 4] = [(10, Iron), (20, Iron), (6, Gold), (6, Emerald)];
@@ -229,75 +256,113 @@ pub enum Click {
     Buy(Product),
     Upgrade(usize),
     Trap(usize),
+    /// the book: choosing favorites on or off
+    Manage,
+    /// an empty slot of the favorites
+    Free,
 }
 
 pub type Slots = Vec<(u32, Option<Click>, Item)>;
 
 fn price_text((n, what): Price) -> String {
-    format!("{}{n} {}", what.color(), what.name(n))
+    let (mark, name) = match what {
+        Iron => ("●", "Ferro"),
+        Gold => ("●", "Ouro"),
+        Diamond => ("◆", "Diamante"),
+        Emerald => ("◆", "Esmeralda"),
+    };
+    format!("{}{n} {mark} {name}", what.color())
 }
 
-/// Slots of `n` things in the rows from `first_row` on, centred: one row up to 9, else two.
-fn centred(n: usize, first_row: u32) -> Vec<u32> {
-    let mut out = Vec::new();
-    let top = if n > 5 { n.div_ceil(2) } else { n };
-    for (row, k) in [(first_row, top), (first_row + 1, n - top)] {
-        let start = row * 9 + (9 - k as u32) / 2;
-        // an even row leaves its hole in the middle, so both sides match
-        out.extend((0..k as u32).map(|i| start + i + u32::from(k % 2 == 0 && i >= k as u32 / 2)));
+fn with_lore(item: Item, lore: &[String]) -> Item {
+    item.lore(&lore.iter().map(String::as_str).collect::<Vec<_>>())
+}
+
+/// How a product looks in the shop; the click, unless there is nothing better to buy.
+fn offer(product: &Product, color: &Color, buyer: &Buyer, favorite: bool) -> (Option<Click>, Item) {
+    let mut name = product.name.to_string();
+    if let Goods::Tool(t) = product.goods {
+        name = format!("{name} de {}", TOOL_NAMES[(buyer.tools[t as usize] as usize).min(3)]);
     }
-    out
-}
-
-fn wallet_row(buyer: &Buyer) -> impl Iterator<Item = (u32, Option<Click>, Item)> + '_ {
-    Resource::ALL.into_iter().zip([19, 21, 23, 25]).map(|(r, slot)| {
-        let n = buyer.wallet[r as usize];
-        (slot, None, Item::new(r.item()).count(n.max(1)).name(&format!("§r{}{n} {}", r.color(), r.name(n))).lore(&["§7Seus recursos"]))
-    })
+    if product.count > 1 {
+        name = format!("{name} x{}", product.count);
+    }
+    let icon = product.item(color, buyer).name(&format!("§r§f§l{name}"));
+    let Some(price) = product.price_for(buyer) else {
+        return (None, icon.lore(&["", "§a§lMAXIMIZADO"]));
+    };
+    let mut lore = vec![String::new()];
+    if !product.about.is_empty() {
+        lore.extend([format!("§7{}", product.about), String::new()]);
+    }
+    lore.extend([format!("§7Custo: {}", price_text(price)), String::new()]);
+    lore.push(if buyer.can_pay(price) { "§a§l► Clique para comprar!" } else { "§c§l✘ Recursos insuficientes" }.into());
+    if favorite {
+        lore.extend([String::new(), "§e★ Compra rápida".into()]);
+    }
+    (Some(Click::Buy(*product)), with_lore(icon, &lore))
 }
 
 /// The items shop: categories on top, products below.
-pub fn item_shop(category: usize, color: &Color, buyer: &Buyer) -> Slots {
+pub fn item_shop(category: usize, color: &Color, buyer: &Buyer, favorites: &Favorites) -> Slots {
     let mut out: Slots = Vec::new();
     for (i, c) in CATEGORIES.iter().enumerate() {
-        let mut icon = Item::new(&team_id(c.icon, color)).name(&format!("§r{}", c.name));
-        icon = if i == category { icon.glint().lore(&["§a▶ Aberta"]) } else { icon.lore(&["§7Clique para abrir"]) };
+        let icon = Item::new(&team_id(c.icon, color)).name(&format!("§r{}", c.name));
+        let icon = if i == category { icon.glint().lore(&["", "§a§l▶ Categoria Ativa"]) } else { icon.lore(&["", "§7Clique para abrir"]) };
         out.push((i as u32 + 1, Some(Click::Category(i)), icon));
     }
-    let products = CATEGORIES[category].products;
-    for (product, slot) in products.iter().zip(centred(products.len(), 1)) {
-        let price = product.price_for(buyer);
-        let mut name = product.name.to_string();
-        if let Goods::Tool(t) = product.goods {
-            name = format!("{name} de {}", TOOL_NAMES[(buyer.tools[t as usize] as usize).min(3)]);
-        }
-        if product.count > 1 {
-            name = format!("{name} x{}", product.count);
-        }
-        let mut lore = Vec::new();
-        if !product.about.is_empty() {
-            lore.push(format!("§7{}", product.about));
-        }
-        let affordable = price.is_some_and(|p| buyer.can_pay(p));
-        match price {
-            None => lore.push("§a§lVOCÊ JÁ TEM".into()),
-            Some(price) => {
-                lore.push(format!("§7Preço: {}", price_text(price)));
-                lore.push(if affordable { "§aClique para comprar".into() } else { "§cRecursos insuficientes".into() });
+    if category == 0 {
+        for slot in PLACES {
+            match favorites.slots.get(&slot).and_then(|n| product_named(n)) {
+                Some(product) => {
+                    let (mut click, mut icon) = offer(product, color, buyer, true);
+                    if favorites.editing {
+                        let mut lore = icon.lore.clone();
+                        lore.extend([String::new(), "§cClique para remover deste slot".into()]);
+                        icon = with_lore(icon, &lore);
+                        click = Some(Click::Buy(*product));
+                    }
+                    out.push((slot, click, icon));
+                }
+                None if favorites.editing => {
+                    let mut lore = vec!["", "§7Slot disponível para favorito."];
+                    if favorites.pending.is_some() {
+                        lore.push("§aClique para salvar aqui");
+                    }
+                    out.push((slot, Some(Click::Free), Item::new("minecraft:light_blue_dye").name("§r§8Slot Vazio").lore(&lore)));
+                }
+                None => {}
             }
         }
-        let lines: Vec<&str> = lore.iter().map(String::as_str).collect();
-        let icon = product.item(color, buyer).name(&format!("§r{}{name}", if affordable { "§a" } else { "§c" })).lore(&lines);
-        out.push((slot, Some(Click::Buy(*product)), icon));
+    } else {
+        for (product, slot) in CATEGORIES[category].products.iter().zip(PLACES) {
+            let (click, icon) = offer(product, color, buyer, false);
+            out.push((slot, click, icon));
+        }
     }
-    if products.len() <= 5 {
-        out.extend(wallet_row(buyer));
-    }
+    let book = Item::new("minecraft:book");
+    let book = match &favorites.pending {
+        Some(p) => with_lore(
+            book.name("§r§e§lSelecionando Slot").glint(),
+            &["", &format!("§7Item pendente: §f{}", p.name), "§7Abra a aba §eFavoritos §7e clique", "§7em um slot vazio para salvar.", "", "§cClique para cancelar seleção"].map(String::from),
+        ),
+        None => {
+            let how = ["§7Clique em um item para preparar", "§7e depois escolha o slot em Favoritos.", "", "§7Clique em item favorito para remover.", ""];
+            let (name, before, after): (_, &[&str], _) = if favorites.editing {
+                ("§r§a§lModo Favoritar: ON", &[""], "§eClique para desativar")
+            } else {
+                ("§r§b§lGerenciar Favoritos", &["", "§7Modo Favoritar: §cOFF", "", "§7Com Modo Favoritar em §aON§7:"], "§eClique para ativar")
+            };
+            let lore: Vec<&str> = before.iter().copied().chain(how).chain([after]).collect();
+            let book = if favorites.editing { book.glint() } else { book };
+            book.name(name).lore(&lore)
+        }
+    };
+    out.push((MANAGE, Some(Click::Manage), book));
     out
 }
 
 pub struct Upgrade {
-    pub name: &'static str,
     pub icon: &'static str,
     pub about: &'static str,
     pub levels: &'static [(&'static str, &'static [Price])],
@@ -313,13 +378,11 @@ pub const HASTE: usize = 6;
 
 pub const UPGRADES: [Upgrade; 7] = [
     Upgrade {
-        name: "Afiação",
         icon: "minecraft:iron_sword",
         about: "Afia as espadas de todo o time.",
         levels: &[("Afiação I", &[(4, Diamond)]), ("Afiação II", &[(16, Diamond)])],
     },
     Upgrade {
-        name: "Armadura Reforçada",
         icon: "minecraft:iron_chestplate",
         about: "Proteção em toda a armadura do time.",
         levels: &[
@@ -330,25 +393,21 @@ pub const UPGRADES: [Upgrade; 7] = [
         ],
     },
     Upgrade {
-        name: "Regeneração",
         icon: "minecraft:golden_apple",
         about: "O time se regenera o tempo todo.",
         levels: &[("Regeneração", &[(6, Emerald)])],
     },
     Upgrade {
-        name: "Peso Pena",
         icon: "minecraft:feather",
         about: "Quedas machucam menos o time.",
         levels: &[("Peso Pena I", &[(3, Diamond)]), ("Peso Pena II", &[(6, Diamond)])],
     },
     Upgrade {
-        name: "Escudo",
         icon: "minecraft:shield",
         about: "Flechas machucam menos o time.",
         levels: &[("Escudo I (25%)", &[(4, Diamond)]), ("Escudo II (50%)", &[(16, Diamond)])],
     },
     Upgrade {
-        name: "Forja",
         icon: "minecraft:furnace",
         about: "A forja da sua ilha rende mais.",
         levels: &[
@@ -359,7 +418,6 @@ pub const UPGRADES: [Upgrade; 7] = [
         ],
     },
     Upgrade {
-        name: "Apressado",
         icon: "minecraft:iron_pickaxe",
         about: "O time quebra blocos mais rápido.",
         levels: &[("Pressa I", &[(2, Diamond)]), ("Pressa II", &[(4, Diamond)])],
@@ -376,67 +434,73 @@ pub const TRAP_PRICE: Price = (1, Diamond);
 pub const MAX_TRAPS: usize = 3;
 pub const TRAP_BLIND: usize = 0;
 pub const TRAP_COUNTER: usize = 1;
-pub const TRAP_ALARM: usize = 2;
+pub const TRAP_FATIGUE: usize = 2;
 
+/// The last one, the alarm, shows who comes in invisible.
 pub const TRAPS: [Trap; 4] = [
-    Trap { name: "Armadilha Cegante", icon: "minecraft:string", about: "Cega e deixa lento o invasor por 8 segundos." },
-    Trap { name: "Contra-Ofensiva", icon: "minecraft:rabbit_hide", about: "Velocidade e salto para o seu time por 15 segundos." },
-    Trap { name: "Alarme", icon: "minecraft:bell", about: "Revela o invasor invisível." },
-    Trap { name: "Fadiga do Minerador", icon: "minecraft:wooden_pickaxe", about: "O invasor quebra blocos devagar por 6 segundos." },
+    Trap { name: "Armadilha Padrão", icon: "minecraft:string", about: "Cega e desacelera o invasor por 8 segundos." },
+    Trap { name: "Contra-Ataque", icon: "minecraft:rabbit_hide", about: "Dá Velocidade II e Impulso de Salto II ao seu time por 15 segundos." },
+    Trap { name: "Fadiga do Minerador", icon: "minecraft:wooden_pickaxe", about: "Aplica Fadiga de Mineração no invasor por 6 segundos." },
+    Trap { name: "Alarme", icon: "minecraft:bell", about: "Remove a invisibilidade do invasor ao entrar na base." },
 ];
 
-/// Traps cost one more for each one waiting.
-pub fn trap_price(waiting: usize) -> Price {
-    (TRAP_PRICE.0 + waiting as u32, TRAP_PRICE.1)
-}
+const UPGRADE_PLACES: [u32; 7] = [2, 3, 4, 5, 6, 11, 12];
+const TRAP_PLACES: [u32; 4] = [13, 14, 15, 20];
+const QUEUE_PLACES: [u32; MAX_TRAPS] = [22, 23, 24];
 
 /// The upgrades shop: upgrades, traps, and the traps waiting.
 pub fn upgrade_shop(levels: &[u8; 7], traps: &[usize], buyer: &Buyer) -> Slots {
     let mut out: Slots = Vec::new();
-    let footer = |prices: &[Price]| {
-        let text = prices.iter().map(|p| price_text(*p)).collect::<Vec<_>>().join(" §7+ ");
-        let ok = prices.iter().all(|p| buyer.can_pay(*p));
-        (format!("§7Preço: {text}"), if ok { "§aClique para comprar" } else { "§cRecursos insuficientes" })
+    let priced = |(n, what): &Price| {
+        let name = if *what == Diamond { "diamantes" } else { "esmeraldas" };
+        format!("{}{n} {name}", what.color())
     };
-    for (i, u) in UPGRADES.iter().enumerate() {
+    let action = |prices: &[Price], buy: &str| match prices.iter().find(|p| !buyer.can_pay(**p)) {
+        None => format!("§a{buy}"),
+        Some((_, what)) => format!("§cVocê não tem {} o suficiente.", what.name(2)),
+    };
+    for ((i, u), slot) in UPGRADES.iter().enumerate().zip(UPGRADE_PLACES) {
         let level = levels[i] as usize;
-        let mut lore = vec![format!("§7{}", u.about)];
-        for (l, (name, _)) in u.levels.iter().enumerate() {
-            lore.push(format!("{}{name}", if l < level { "§a✔ " } else { "§8- §7" }));
+        let mut lore = vec![format!("§7{}", u.about), String::new()];
+        for (l, (name, prices)) in u.levels.iter().enumerate() {
+            let cost = prices.iter().map(priced).collect::<Vec<_>>().join(" §7+ ");
+            lore.push(format!("§fNível {}: §e{name}§7, {cost}", l + 1));
         }
-        match u.levels.get(level) {
-            Some((_, prices)) => {
-                let (price, action) = footer(prices);
-                lore.extend([price, action.into()]);
+        lore.push(String::new());
+        let next = u.levels.get(level);
+        let name = match next {
+            Some((name, prices)) => {
+                lore.push(action(prices, "Comprar upgrade"));
+                format!("§r§f§l{name}")
             }
-            None => lore.push("§a§lNÍVEL MÁXIMO".into()),
-        }
-        let lines: Vec<&str> = lore.iter().map(String::as_str).collect();
-        let mut icon = Item::new(u.icon).count(level.max(1) as u32).name(&format!("§r§e{}", u.name)).lore(&lines);
+            None => {
+                lore.push("§a§lMAXIMIZADO".into());
+                format!("§r§a§l{}", u.levels[u.levels.len() - 1].0)
+            }
+        };
+        let mut icon = with_lore(Item::new(u.icon).count(level.max(1) as u32).name(&name), &lore);
         if level > 0 {
             icon = icon.glint();
         }
-        out.push((i as u32 + 1, Some(Click::Upgrade(i)), icon));
+        out.push((slot, next.map(|_| Click::Upgrade(i)), icon));
     }
-    for (i, t) in TRAPS.iter().enumerate() {
-        let mut lore = vec![format!("§7{}", t.about)];
-        if traps.contains(&i) {
-            lore.push("§a§lJÁ ESTÁ ARMADA".into());
+    for ((i, t), slot) in TRAPS.iter().enumerate().zip(TRAP_PLACES) {
+        let mut lore = vec![format!("§7{}", t.about), String::new(), format!("§7Custo: {}", priced(&TRAP_PRICE)), String::new()];
+        lore.push(if traps.contains(&i) {
+            "§cEssa armadilha já está na fila.".into()
         } else if traps.len() >= MAX_TRAPS {
-            lore.push("§cSeu time já tem 3 armadilhas".into());
+            "§cA fila de armadilhas está cheia.".into()
         } else {
-            let (price, action) = footer(&[trap_price(traps.len())]);
-            lore.extend([price, action.into()]);
-        }
-        let lines: Vec<&str> = lore.iter().map(String::as_str).collect();
-        out.push((10 + i as u32 * 2, Some(Click::Trap(i)), Item::new(t.icon).name(&format!("§r§c{}", t.name)).lore(&lines)));
+            action(&[TRAP_PRICE], "Comprar armadilha")
+        });
+        out.push((slot, Some(Click::Trap(i)), with_lore(Item::new(t.icon).name(&format!("§r§f§l{}", t.name)), &lore)));
     }
-    for i in 0..MAX_TRAPS {
+    for (i, slot) in QUEUE_PLACES.into_iter().enumerate() {
         let item = match traps.get(i) {
-            Some(t) => Item::new(TRAPS[*t].icon).glint().name(&format!("§r§a{}ª armadilha: {}", i + 1, TRAPS[*t].name)),
-            None => Item::new("minecraft:gunpowder").name(&format!("§r§8{}ª armadilha: vazia", i + 1)),
+            Some(t) => Item::new(TRAPS[*t].icon).glint().name(&format!("§r§e§l[{}] {}", i + 1, TRAPS[*t].name)),
+            None => Item::new("minecraft:gunpowder").name("§r§7Vazia"),
         };
-        out.push((20 + i as u32 * 2, None, item.count(i as u32 + 1).lore(&["§7Disparam nesta ordem"])));
+        out.push((slot, None, item.count(i as u32 + 1).lore(&[&format!("§8Posição {} na fila", i + 1)])));
     }
     out
 }

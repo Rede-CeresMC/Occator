@@ -29,6 +29,17 @@ pub(crate) struct PlayerExt {
     pub no_fall_until: u64,
     /// the player's inventory cannot be rearranged (menus, spectator items)
     pub lock_inventory: bool,
+    /// nobody touches this player and they touch nobody: blocks go where they stand (and move
+    /// them out), and hits, projectiles, items and mobs pass through. Walls still stop them.
+    pub ghost: bool,
+    /// whether the client was given the recipes (None: nothing yet)
+    pub recipes: Option<bool>,
+    /// block (and world) everyone sees this player cracking
+    pub cracks: Option<([i32; 3], usize)>,
+    /// block a plugin does not let this player mine, until they hit another
+    pub no_mining: Option<[i32; 3]>,
+    /// item and tick of the last use a plugin refused
+    pub refused_use: Option<(i16, u64)>,
     /// what the anti-cheat remembers
     pub guard: anticheat::Guard,
 }
@@ -50,6 +61,11 @@ impl Default for PlayerExt {
             last_puppet_click: 0,
             no_fall_until: 0,
             lock_inventory: false,
+            ghost: false,
+            recipes: None,
+            cracks: None,
+            no_mining: None,
+            refused_use: None,
             guard: anticheat::Guard::default(),
         }
     }
@@ -58,6 +74,11 @@ impl Default for PlayerExt {
 impl Player {
     pub(crate) fn can_fly(&self) -> bool {
         self.gamemode == 1 || self.gamemode == 6 || self.noclip || self.ext.may_fly
+    }
+
+    /// Nothing in the world can touch this player.
+    pub(crate) fn bodiless(&self) -> bool {
+        self.gamemode == 6 || self.ext.ghost
     }
 
     pub(crate) fn feet(&self) -> [f32; 3] {

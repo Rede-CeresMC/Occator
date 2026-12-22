@@ -13,7 +13,7 @@
   <tr><td><code>Entity::person_model(png, geometry, name)</code></td><td>the same with a model of its own (Blockbench geometry)</td></tr>
   <tr><td><code>Entity::person_saved("top1.skin")</code></td><td>a skin kept with <code>player.save_skin("top1.skin")</code>: works with the player away</td></tr>
   <tr><td><code>Entity::item(&amp;item)</code></td><td>an item on the ground nobody can take</td></tr>
-  <tr><td><code>Entity::block("minecraft:beacon")</code></td><td>a block with no collision</td></tr>
+  <tr><td><code>Entity::block("minecraft:beacon")</code></td><td>a block with no collision, full size and still. For a small one that turns, make a <a href="mods.html#entities">mod</a> entity with the model <code>block</code></td></tr>
 </table>
 <p>Then, in any order, and <code>.spawn(&amp;world, pos)</code> at the end:</p>
 <table>
@@ -51,7 +51,7 @@ self.shop = Some(shop);</code></pre>
 }</code></pre>
 
 <h2 id="projectiles">Projectiles</h2>
-<p><code>player.shoot("fireball", 1.2)</code> throws one from the player's eyes: <code>snowball</code>, <code>egg</code>, <code>ender_pearl</code>, <code>arrow</code>, <code>fireball</code>… <code>shoot_with_gravity</code> also takes how much it falls. When it hits, <a href="events.html#on_projectile_hit"><code>on_projectile_hit</code></a> says where and whom.</p>
+<p><code>player.shoot("fireball", 1.2)</code> throws one from the player's eyes: <code>snowball</code>, <code>egg</code>, <code>ender_pearl</code>, <code>arrow</code>, <code>fireball</code>… <code>shoot_with_gravity</code> also takes how much it falls. When it hits, <a href="events.html#on_projectile_hit"><code>on_projectile_hit</code></a> says where and whom. Whoever hits a <code>fireball</code> sends it back and becomes its owner.</p>
 <pre><code class="language-rust">fn on_projectile_hit(&amp;mut self, event: &amp;mut ProjectileHitEvent) {
     if event.projectile == "fireball" {
         event.cancel(); // no effect of its own

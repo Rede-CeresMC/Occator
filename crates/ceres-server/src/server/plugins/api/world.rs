@@ -125,6 +125,23 @@ impl Server {
                 self.store_items(world, pos, ui, tile, items);
                 Ok(json!({"ok": true}))
             }
+            // on top of what is there; what does not fit in the chest (both halves) is counted
+            "block.add_item" => {
+                let pos = block_pos(a)?;
+                let mut item = self.item_or_empty(&a["item"])?;
+                for at in [Some(pos), self.chest_pair(world, pos)].into_iter().flatten() {
+                    let (ui, tile, mut items) = self.stored_items(world, at).ok_or("that block holds no items")?;
+                    let before = item.count;
+                    let slots = 0..items.len();
+                    while item.count > 0 && self.insert_one(&mut items, slots.clone(), &item) {
+                        item.count -= 1;
+                    }
+                    if item.count != before {
+                        self.store_items(world, at, ui, tile, items);
+                    }
+                }
+                Ok(json!({"left": item.count}))
+            }
             // {"text": "a\nb", "back": false}; without text, reads it
             "block.sign" => {
                 let pos = block_pos(a)?;
@@ -259,6 +276,10 @@ impl Server {
                 let mut rules = *self.rules(world);
                 let unknown = rules.apply(&a["rules"]);
                 self.world_rules.insert(world, rules);
+                let here: Vec<SessionId> = self.players.iter().filter(|(_, p)| p.world == world && p.state == State::Spawned).map(|(s, _)| *s).collect();
+                for sid in here {
+                    self.sync_recipes(sid);
+                }
                 return Ok(json!({"ok": true, "unknown": unknown}));
             }
             "world.explode" => {

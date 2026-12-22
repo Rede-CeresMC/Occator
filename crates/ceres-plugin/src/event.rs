@@ -482,6 +482,8 @@ pub struct ProjectileHitEvent {
     pub entity: Entity,
     pub world: String,
     pub pos: [f64; 3],
+    /// how it was moving (blocks per tick)
+    pub motion: [f64; 3],
     /// the player it hit, if any
     pub target: Option<Player>,
     cancelled: bool,
@@ -495,6 +497,7 @@ impl ProjectileHitEvent {
             entity: Entity::from_id(e["entity"].as_i64().unwrap_or(0)),
             world: text(&e["world"]),
             pos: place(e),
+            motion: std::array::from_fn(|i| e["motion"][i].as_f64().unwrap_or(0.0)),
             target: player(&e["target"]),
             cancelled: false,
         }

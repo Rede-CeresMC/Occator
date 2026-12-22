@@ -140,6 +140,8 @@ if not REAL:
     for x, at in (("4", 4), ("55", 55)):
         api("block.set", world=W, x=at, y=64, z=0, block="bed")
         api("block.set", world=W, x=at + 1, y=64, z=0, block="bed")
+    api("block.set", world=W, x=-2, y=64, z=4, block="chest")
+    api("block.set", world=W, x=-2, y=64, z=-4, block="ender_chest")
     print("  bed:", block([5, 64, 0]), api("world.unload", world=W))
 i = inv(a)["main"]
 check(i[0] and i[0]["id"] == "minecraft:compass" and i[8]["id"] == "minecraft:book", "lobby items")
@@ -180,36 +182,73 @@ iron = count(a, "iron_ingot")
 check(iron >= 3, f"the forge gives iron ({iron})")
 tp(a, *ta["spawn"][:3])
 api("inv.remove", player=a.name, id="iron_ingot", count=iron)
-shop = npc(a, "§lLOJA", ta["spawn"]); ups = npc(a, "§lMELHORIAS", ta["spawn"])
+shop = npc(a, "Loja de Itens", ta["spawn"]); ups = npc(a, "Loja de Upgrades", ta["spawn"])
 check(shop and ups, f"shopkeepers ({shop}, {ups})")
 give(a, "iron_ingot", 50); give(a, "gold_ingot", 20); give(a, "diamond", 20)
 iron = count(a, "iron_ingot")
 n = len(a.received)
 visit(a, shop)
 check(got(a, n, 0x2e), "clicking the shopkeeper opens the shop")
-click_menu(a, 9)
+click_menu(a, 2)   # blocks
+click_menu(a, 10)
 wool = f"{ta['color']}_wool"
 check(count(a, wool) == 16 and iron - count(a, "iron_ingot") in range(0, 5), f"16 wool of the team for 4 iron ({count(a, wool)}, {iron}->{count(a, 'iron_ingot')})")
 click_menu(a, 3)   # weapons
-click_menu(a, 12)  # iron sword
+click_menu(a, 11)  # iron sword
 i = inv(a)["main"]
 check(i[0]["id"] == "minecraft:iron_sword" and not any(x and x["id"] == "minecraft:wooden_sword" for x in i), f"the iron sword takes the place of the wooden one ({i[0]})")
 for page in (2, 5, 6, 7): click_menu(a, page)
 click_menu(a, 4)
-click_menu(a, 12)
-n = len(a.received)
-click_menu(a, 12)
+click_menu(a, 10)
 check(inv(a)["armor"][0]["id"] == "minecraft:chainmail_helmet", f"permanent armor ({inv(a)['armor'][0]['id']})")
+# a favorite: the book, the product, a slot of the first page
+n = len(a.received)
+click_menu(a, 26); click_menu(a, 2); click_menu(a, 10)
+check(said(a, n, "Item removido dos favoritos"), "a favorite of the first page taken out")
+click_menu(a, 2); click_menu(a, 10)
+check(said(a, n, "Escolha um slot vazio"), "a product chosen as a favorite")
+click_menu(a, 10)
+check(said(a, n, "Favorito salvo"), "and saved in a slot")
+click_menu(a, 26)
+before = count(a, wool)
+click_menu(a, 10)
+check(count(a, wool) == before + 16, f"which sells it ({before} -> {count(a, wool)})")
+api("inv.remove", player=a.name, id=wool, count=16)
 n = len(a.received)
 api("player.close_window", player=a.name)
 visit(a, ups)
 check(got(a, n, 0x2e), "the upgrades shop opens")
-click_menu(a, 1); click_menu(a, 2)
+click_menu(a, 2); click_menu(a, 3)
 i = inv(a)
 check(i["main"][0].get("enchants", {}).get("sharpness") == 1 and i["armor"][0]["enchants"].get("protection") == 1, "Sharpness and Protection for the team")
-click_menu(a, 10)
+click_menu(a, 13)
 check(count(a, "diamond") == 20 - 4 - 2 - 1, f"upgrades and a trap paid in diamonds ({count(a, 'diamond')})")
 api("player.close_window", player=a.name)
+
+locks = [d for c in bots for p, d in c.received if b"minecraft:item_lock" in d]
+check(not locks, "no item has the red mark of a locked one")
+
+def punch(c, pos):
+    c.send(_auth_input(c, [(0, pos, 1)])); pump(0.15)
+    c.send(_auth_input(c, [(1, pos, 1)])); pump(0.3)
+
+if A.get("chests"):
+    print("chests")
+    cx, cy, cz = next(p for p in sorted(A["chests"], key=lambda p: sum((u - v) ** 2 for u, v in zip(p, ta["spawn"]))) if "ender" not in block(p)) if REAL else (-2, 64, 4)
+    tp(a, cx + 0.5, cy + 1.0, cz + 0.5)
+    put_in_hand(a, "gold_ingot", n=7)
+    others = count(a, "gold_ingot") - 7
+    punch(a, (cx, cy, cz))
+    check(count(a, "gold_ingot") == others and inv(a)["main"][3] is None, f"a hit on the chest stores what is in the hand ({count(a, 'gold_ingot')}, {others})")
+    hold(a, 0); punch(a, (cx, cy, cz))
+    check(inv(a)["main"][0]["id"] == "minecraft:iron_sword", "but not the sword")
+    if not REAL:
+        tp(a, -1.5, 65, -3.5)
+        put_in_hand(a, "diamond", n=5); had = count(a, "diamond")
+        punch(a, (-2, 64, -4))
+        check(count(a, "diamond") == had - 5 and any(x and x["id"] == "minecraft:diamond" for x in inv(a)["ender"]), "and in the ender chest")
+    check(any("DEPOSITAR".encode() in d for p, d in a.received if p in (0x0d, 0x27)), "the text over the chests")
+check(any(b"bedwars:diamond_generator" in d for p, d in a.received if p == 0x0d), "small turning blocks over the generators")
 
 print("blocks")
 if not REAL:
@@ -263,7 +302,7 @@ tp(a, *ta["spawn"][:3]); sx, sy, sz = ta["spawn"][:3]
 free = [(dx, dz) for dx, dz in ((1.5, 0), (-1.5, 0), (0, 1.5), (0, -1.5))
         if all(block((math.floor(sx + dx), math.floor(sy) + h, math.floor(sz + dz))) == "minecraft:air" for h in (0, 1))]
 side = (free or [(1.5, 0)])[0]
-print(f"  sides with room next to the spawn: {free}")
+print(f"  sides with room next to the spawn: {free}", [block((math.floor(sx + dx), math.floor(sy) + h, math.floor(sz + dz))) for dx, dz in ((1.5, 0), (-1.5, 0)) for h in (0, 1)])
 tp(b, sx + side[0], sy, sz + side[1])
 hold(a, 0)
 hp = info(b)["health"]
@@ -274,11 +313,23 @@ give(b, "emerald", 3)
 tp(b, ta["spawn"][0], A.get("void_y", 0) - 10 if not REAL else -40, ta["spawn"][2] + 3)
 b.pump(0.1); pump(1.2)
 pb = info(b)
-check(pb["gamemode"] == 6 and said(a, n, "jogado no vazio"), f"falling after a hit is a kill (mode {pb['gamemode']})")
+check(pb["gamemode"] == 0 and pb["ghost"] and pb["may_fly"] and pb["invisible"] and said(a, n, "jogado no vazio"), f"falling after a hit is a kill (mode {pb['gamemode']}, ghost {pb.get('ghost')})")
+if not REAL:
+    # nobody can hurt the dead, and a block put where they are pushes them aside
+    x, z = 57.5, 6.5
+    tp(b, x, 64, z)
+    tp(a, x - 2, 64, z)
+    hp = info(b)["health"]; touch(a, info(b)["entity"])
+    check(info(b)["health"] == hp, "the dead are not hit")
+    at = (math.floor(x), 63, math.floor(z))
+    api("inv.set", player=a.name, slots=[{"part": "main", "slot": 7, "item": {"id": wool, "count": 4}}]); hold(a, 7)
+    place(a, at, 1, wool, slot=7)
+    p = info(b)
+    check(block([at[0], 64, at[2]]) == "minecraft:" + wool and (abs(p["x"] - x) > 0.4 or abs(p["z"] - z) > 0.4), f"a block goes where they are and they step aside ({p['x']}, {p['y']}, {p['z']})")
 check(count(a, "emerald") == 3, f"with what the victim had ({count(a, 'emerald')})")
 pump(5.2)
 pb = info(b)
-check(pb["gamemode"] == 0 and abs(pb["x"] - tb["respawn"][0] if "respawn" in tb else pb["x"] - tb["spawn"][0]) < 1.5 and pb["health"] == 20, f"back after 5 seconds ({pb['x']}, {pb['y']}, {pb['z']})")
+check(not pb["ghost"] and pb["gamemode"] == 0 and abs(pb["x"] - tb["respawn"][0] if "respawn" in tb else pb["x"] - tb["spawn"][0]) < 1.5 and pb["health"] == 20, f"back after 5 seconds ({pb['x']}, {pb['y']}, {pb['z']})")
 
 print("connection lost")
 n = len(a.received)
@@ -287,11 +338,11 @@ check(said(a, n, "para voltar") and not said(a, n, "FIM DE JOGO"), "the match wa
 b = Client("BotBw2"); b.join(); bots[1] = b
 pump(1.0)
 pb = info(b)
-check(pb["world"] == W and pb["gamemode"] == 6 and said(a, n, "voltou para a partida"), f"back in the match, waiting ({pb['world']}, mode {pb['gamemode']})")
+check(pb["world"] == W and pb["ghost"] and said(a, n, "voltou para a partida"), f"back in the match, waiting ({pb['world']}, mode {pb['gamemode']})")
 pump(5.2)
 pb = info(b)
 near = tb["respawn"] if "respawn" in tb else tb["spawn"]
-check(pb["gamemode"] == 0 and abs(pb["x"] - near[0]) < 1.5 and inv(b)["main"][0]["id"] == "minecraft:wooden_sword", f"then in the base with a sword ({pb['x']}, {pb['y']}, {pb['z']})")
+check(pb["gamemode"] == 0 and not pb["ghost"] and abs(pb["x"] - near[0]) < 1.5 and inv(b)["main"][0]["id"] == "minecraft:wooden_sword", f"then in the base with a sword ({pb['x']}, {pb['y']}, {pb['z']})")
 
 print("the end")
 command(a, "/bwadmin tempo 1151", 2.5)

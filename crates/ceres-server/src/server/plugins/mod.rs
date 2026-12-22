@@ -20,6 +20,7 @@ use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
 mod api;
+pub(crate) use api::lock_of;
 mod command;
 mod events;
 mod host;
@@ -39,6 +40,11 @@ pub(crate) struct PluginSource {
     pub after: Vec<String>,
 }
 
+/// ticks a refused use of an item stands for the clicks right after it
+const SAME_TOUCH: u64 = 4;
+/// ticks an identical form is not sent again
+const SAME_FORM: u64 = 60;
+
 /// A form a plugin sent, waiting for the answer.
 pub(crate) struct PendingForm {
     pub plugin: String,
@@ -47,6 +53,8 @@ pub(crate) struct PendingForm {
     pub kind: String,
     /// buttons (simple) or fields (custom)
     pub entries: usize,
+    pub json: String,
+    pub at: u64,
 }
 
 /// A scheduled task: (id, due tick, repeat period)
@@ -373,7 +381,17 @@ impl Server {
             }
             return false;
         }
-        self.plugins_allow(json!({"event": "item_use", "player": name, "item": item}))
+        // one touch arrives as a click on the block and another in the air: a plugin that already
+        // took it is not asked again
+        let (id, now) = (held.id, self.ticks);
+        if p.ext.refused_use.is_some_and(|(it, at)| it == id && now < at + SAME_TOUCH) {
+            return false;
+        }
+        let allowed = self.plugins_allow(json!({"event": "item_use", "player": name, "item": item}));
+        if let Some(p) = self.players.get_mut(&sid) {
+            p.ext.refused_use = (!allowed).then_some((id, now));
+        }
+        allowed
     }
 
     /// "item_drop": the player throws item `id` on the ground. False if a plugin cancelled it.
@@ -403,10 +421,15 @@ impl Server {
         let form_id = self.next_form_id;
         self.next_form_id = self.next_form_id.wrapping_add(1).max(1);
         let Some(p) = self.players.get_mut(&sid) else { return };
+        // the same form again while the first is on its way: one X would not close both
+        let now = self.ticks;
+        if p.forms.values().any(|f| f.json == json && now < f.at + SAME_FORM) {
+            return;
+        }
         if p.forms.len() >= 16 {
             return; // the client only shows one at a time anyway
         }
-        p.forms.insert(form_id, PendingForm { plugin: plugin.to_string(), id: id.to_string(), kind, entries });
+        p.forms.insert(form_id, PendingForm { plugin: plugin.to_string(), id: id.to_string(), kind, entries, json: json.clone(), at: now });
         p.out.push(protocol::modal_form_request(form_id, &json));
     }
 

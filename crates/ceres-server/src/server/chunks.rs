@@ -86,6 +86,11 @@ impl Server {
         if self.ticks % SAVE_INTERVAL_TICKS == 0 {
             self.save_worlds();
         }
+        if self.ticks % 20 == 0 {
+            for b in self.gd.take_unknown_blocks() {
+                println!("[Worlds] a map has a block no version knows: {b}");
+            }
+        }
         self.tick_worlds();
         self.tick_players_survival();
         self.tick_furnaces();
@@ -137,7 +142,7 @@ impl Server {
                     p.ext.guard.before_send(p.entity_id, tick, guarding, &mut p.out);
                 }
                 // packets are built for 1.26.60: rewrite the ones whose layout changed in the player's version
-                protocol::compat::rewrite_all(p.protocol, &mut p.out);
+                protocol::compat::rewrite_all(p.protocol, &mut p.out, self.gd.client_blocks(p.protocol));
                 let batch = protocol::encode_batch(&p.out, p.compression);
                 p.out.clear();
                 if let (Some(ti), Some(batch)) = (self.owner.get(&sid), p.seal(&batch)) {
@@ -148,7 +153,6 @@ impl Server {
             let budget = if p.spawn_sent { self.cfg.chunks_per_tick } else { self.cfg.chunks_per_tick * 4 };
             let world = &mut self.worlds.worlds[p.world];
             let ti = self.owner.get(&sid).copied();
-            let legacy = p.protocol == protocol::compat::PROTOCOL_2193;
             // chunks the Java generator is still making wait in the queue, in order
             let mut waiting = Vec::new();
             let mut sent = 0;
@@ -162,7 +166,7 @@ impl Server {
                     continue;
                 }
                 sent += 1;
-                let batch = world.chunk_batch(x, z, &self.gd, legacy);
+                let batch = world.chunk_batch(x, z, &self.gd, p.protocol);
                 p.sent.insert((x, z));
                 if let (Some(ti), Some(batch)) = (ti, p.seal(&batch)) {
                     self.transports[ti].send(sid, &batch);
@@ -210,7 +214,7 @@ impl Server {
                     println!("[Debug] {sid} -> {}", ids.join(" "));
                 }
                 // packets are built for 1.26.60: rewrite the ones whose layout changed in the player's version
-                protocol::compat::rewrite_all(p.protocol, &mut p.out);
+                protocol::compat::rewrite_all(p.protocol, &mut p.out, self.gd.client_blocks(p.protocol));
                 let batch = crate::prof::time(crate::prof::Stage::Encode, || protocol::encode_batch(&p.out, p.compression));
                 p.out.clear();
                 if let (Some(ti), Some(batch)) = (self.owner.get(sid), p.seal(&batch)) {

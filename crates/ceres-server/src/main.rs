@@ -30,6 +30,47 @@ fn fail(what: &str, e: impl std::fmt::Display) -> ! {
     std::process::exit(1);
 }
 
+/// Reads every block of every world in `dir` and tells what was renamed and what nobody knows.
+/// The worlds are not changed, but none may be open in a running server.
+fn check_maps(gd: &GameData, dir: &std::path::Path) {
+    let mut worlds: Vec<_> = std::fs::read_dir(dir).into_iter().flatten().flatten().map(|d| d.path()).filter(|d| d.join("level.dat").exists()).collect();
+    if dir.join("level.dat").exists() {
+        worlds.push(dir.to_path_buf());
+    }
+    worlds.sort();
+    for w in worlds {
+        let name = w.file_name().unwrap_or_default().to_string_lossy().to_string();
+        let (blocks, mut errors) = match ceres_world::World::open(&w).and_then(|mut w| w.census(gd)) {
+            Ok(v) => v,
+            Err(e) => {
+                println!("[Maps] {name}: {e}");
+                continue;
+            }
+        };
+        let total: usize = blocks.values().sum();
+        let renamed: usize = blocks.iter().filter(|((saved, now), _)| saved != now).map(|(_, n)| n).sum();
+        let unknown = gd.take_unknown_blocks();
+        let broken = |b: &str| ["minecraft:info_update", "minecraft:info_update2", "minecraft:unknown", "minecraft:reserved6"].contains(&b.split('|').next().unwrap_or(b));
+        println!("[Maps] {name}: {total} blocks, {renamed} from older versions, {} without a match, {} chunks not read", unknown.len(), errors.len());
+        if std::env::var_os("CERES_DEBUG").is_some() {
+            for ((saved, now), n) in blocks.iter().filter(|((saved, now), _)| saved != now) {
+                println!("    {n:7} {saved} -> {now}");
+            }
+        }
+        for ((saved, _), n) in blocks.iter().filter(|((_, now), _)| broken(now)) {
+            println!("    saved broken in the map itself: {n} x {saved}");
+        }
+        for u in unknown {
+            println!("    no match: {u}");
+        }
+        errors.sort();
+        errors.dedup();
+        for e in errors {
+            println!("    {e}");
+        }
+    }
+}
+
 fn main() {
     colors::init();
     ceres_codec::console::set_sink(colors::print);
@@ -53,7 +94,7 @@ fn main() {
         );
     }
 
-    let mods = ceres_world::mods::install(ceres_world::mods::Mods::load(&root.join(ceres_world::mods::DIR)));
+    let mods = ceres_world::mods::install(ceres_world::mods::Mods::load_with_plugins(&root.join(ceres_world::mods::DIR), &root.join("plugins")));
     for e in &mods.errors {
         eprintln!("[Mods] {e}");
     }
@@ -75,6 +116,12 @@ fn main() {
         gd.items_by_id.len(),
         gd.creative_item_count
     );
+
+    // occator check-maps [folder of worlds]: which saved blocks this version does not have
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().is_some_and(|a| a == "check-maps") {
+        return check_maps(&gd, std::path::Path::new(args.get(1).map_or("worlds", |s| s.as_str())));
+    }
 
     let worlds = WorldManager::load_all(&root.join("worlds"), &cfg.level_name, &|name| cfg.loads_world(name), &gd)
         .unwrap_or_else(|e| fail("Failed to load worlds", e));

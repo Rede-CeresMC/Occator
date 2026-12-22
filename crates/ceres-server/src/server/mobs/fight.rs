@@ -725,7 +725,7 @@ impl Server {
     /// The player or mob whose body contains `at` (`skip` is the shooter, ignored at first).
     pub(crate) fn entity_at(&self, world: usize, at: [f32; 3], skip: Option<i64>, skip_ok: bool) -> Option<Ent> {
         for (sid, q) in &self.players {
-            if q.world == world && q.state == State::Spawned && !q.dead && q.gamemode != 6 {
+            if q.world == world && q.state == State::Spawned && !q.dead && !q.bodiless() {
                 let feet = q.pos[1] - EYE_HEIGHT;
                 if (at[0] - q.pos[0]).abs() < 0.4 && (at[2] - q.pos[2]).abs() < 0.4 && at[1] >= feet && at[1] <= feet + 1.9 {
                     return Some(Ent::Player(*sid));
@@ -1316,7 +1316,7 @@ impl Server {
             match e {
                 Ent::Player(sid) => {
                     let Some(p) = self.players.get_mut(&sid) else { continue };
-                    if p.gamemode == 6 {
+                    if p.bodiless() {
                         continue;
                     }
                     let feet = [p.pos[0], p.pos[1] - EYE_HEIGHT, p.pos[2]];

@@ -29,7 +29,7 @@
   <tr><td><code>.unbreakable()</code></td><td>nunca gasta</td></tr>
   <tr><td><code>.glint()</code></td><td>brilha sem encantamento</td></tr>
   <tr><td><code>.color(0xff0000)</code></td><td>tinge armadura de couro</td></tr>
-  <tr><td><code>.lock(ItemLock::Slot)</code></td><td>não sai do slot (<code>Slot</code>) ou do inventário (<code>Inventory</code>); o servidor garante</td></tr>
+  <tr><td><code>.lock(ItemLock::Slot)</code></td><td>não sai do slot (<code>Slot</code>) ou do inventário (<code>Inventory</code>); o servidor garante. O item não ganha a marca vermelha nem o fundo escuro que o jogo põe em item preso</td></tr>
   <tr><td><code>.keep_on_death()</code></td><td>continua com o jogador depois de morrer</td></tr>
   <tr><td><code>.tag(json!({"kit": 7}))</code></td><td>dados do seu plugin: vão com o item para onde ele for, e voltam em <code>item.tag</code></td></tr>
   <tr><td><code>.to_value()</code> / <code>Item::from_value(&amp;v)</code></td><td>o item inteiro em JSON, para guardar em arquivo ou banco, e de volta. O que não tem campo próprio (o que está dentro de uma shulker, as páginas de um livro) vai em <code>nbt</code> e volta intacto</td></tr>

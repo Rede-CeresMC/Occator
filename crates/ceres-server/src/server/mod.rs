@@ -548,6 +548,7 @@ impl Server {
         self.dismount(sid);
         self.close_container(sid, false);
         self.stop_sleeping(sid);
+        self.stop_cracks(sid);
         if let Some(p) = self.players.remove(&sid) {
             self.on_left(&p);
         }

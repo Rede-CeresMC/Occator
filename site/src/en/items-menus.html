@@ -29,7 +29,7 @@
   <tr><td><code>.unbreakable()</code></td><td>never wears out</td></tr>
   <tr><td><code>.glint()</code></td><td>shines without an enchantment</td></tr>
   <tr><td><code>.color(0xff0000)</code></td><td>dyes leather armour</td></tr>
-  <tr><td><code>.lock(ItemLock::Slot)</code></td><td>cannot leave its slot (<code>Slot</code>) or the inventory (<code>Inventory</code>); the server enforces it</td></tr>
+  <tr><td><code>.lock(ItemLock::Slot)</code></td><td>cannot leave its slot (<code>Slot</code>) or the inventory (<code>Inventory</code>); the server enforces it. The item does not get the red mark nor the dark background the game gives a locked item</td></tr>
   <tr><td><code>.keep_on_death()</code></td><td>stays with the player after dying</td></tr>
   <tr><td><code>.tag(json!({"kit": 7}))</code></td><td>your plugin's own data: it goes with the item wherever it goes, and comes back in <code>item.tag</code></td></tr>
   <tr><td><code>.to_value()</code> / <code>Item::from_value(&amp;v)</code></td><td>the whole item as JSON, to keep in a file or a database, and back. What has no field of its own (what is inside a shulker box, the pages of a book) goes in <code>nbt</code> and comes back untouched</td></tr>

@@ -257,7 +257,7 @@ impl Server {
                 for e in self.entities_near(m.world, m.pos, 16.0, Some(m.entity_id)) {
                     let Some(o) = self.subj(e) else { continue };
                     if let Subj::P(_, pl) = o {
-                        if pl.gamemode == 1 || pl.gamemode == 6 {
+                        if pl.gamemode == 1 || pl.bodiless() {
                             continue;
                         }
                     }
@@ -331,7 +331,7 @@ impl Server {
                 }
                 let items = item_list(p.get("items"));
                 let r = num(p, "within_radius", 10.0).max(2.0);
-                let found = self.players.iter().filter(|(_, q)| q.world == m.world && q.state == State::Spawned && !q.dead && q.gamemode != 6).find_map(|(sid, q)| {
+                let found = self.players.iter().filter(|(_, q)| q.world == m.world && q.state == State::Spawned && !q.dead && !q.bodiless()).find_map(|(sid, q)| {
                     let feet = [q.pos[0], q.pos[1] - EYE_HEIGHT, q.pos[2]];
                     let held = self.stack_name(q.inventory.held_item());
                     (dist(feet, m.pos) <= r && items.contains(&held)).then_some(*sid)
@@ -372,7 +372,7 @@ impl Server {
                     return false;
                 }
                 let Some((_, o)) = m.owner.as_ref().and_then(|o| self.online_named(o)) else { return false };
-                if o.world != m.world || o.gamemode == 6 {
+                if o.world != m.world || o.bodiless() {
                     return false;
                 }
                 let d = dist([o.pos[0], o.pos[1] - EYE_HEIGHT, o.pos[2]], m.pos);
@@ -388,7 +388,7 @@ impl Server {
                 let found = if name.ends_with("swim_with_entity") {
                     self.players
                         .iter()
-                        .filter(|(_, q)| q.world == m.world && q.actor_state.swimming && q.gamemode != 6)
+                        .filter(|(_, q)| q.world == m.world && q.actor_state.swimming && !q.bodiless())
                         .find(|(_, q)| dist([q.pos[0], q.pos[1] - EYE_HEIGHT, q.pos[2]], m.pos) < r)
                         .map(|(s, _)| Ent::Player(*s))
                 } else {
@@ -561,7 +561,7 @@ impl Server {
                 let found = if g.kind == G::LookAtPlayer {
                     self.players
                         .iter()
-                        .filter(|(_, q)| q.world == m.world && q.state == State::Spawned && !q.dead && q.gamemode != 6)
+                        .filter(|(_, q)| q.world == m.world && q.state == State::Spawned && !q.dead && !q.bodiless())
                         .map(|(s, q)| (Ent::Player(*s), dist([q.pos[0], q.pos[1] - EYE_HEIGHT, q.pos[2]], m.pos)))
                         .filter(|(_, d)| *d <= r)
                         .min_by(|a, b| a.1.total_cmp(&b.1))

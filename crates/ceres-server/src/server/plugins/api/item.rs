@@ -11,9 +11,21 @@ use base64::engine::general_purpose::STANDARD;
 use ceres_codec::nbt::{self, Flavor, Tag};
 
 const OWN_TAG: &str = "OccatorTag";
+/// 1: stays in its slot; 2: stays in the inventory. Not the game's own `minecraft:item_lock`, which
+/// draws a red mark and a dark square over the item: the server is who refuses the moves.
+const LOCK: &str = "OccatorLock";
+const VANILLA_LOCK: &str = "minecraft:item_lock";
 /// The fields of an item's NBT that have a name of their own in the JSON.
-const NAMED: [&str; 8] =
-    ["display", "Damage", "ench", "Unbreakable", "customColor", "minecraft:item_lock", "minecraft:keep_on_death", OWN_TAG];
+const NAMED: [&str; 9] =
+    ["display", "Damage", "ench", "Unbreakable", "customColor", LOCK, VANILLA_LOCK, "minecraft:keep_on_death", OWN_TAG];
+
+/// See [`LOCK`]; 0 = free.
+pub(crate) fn lock_of(it: &ItemDesc) -> i64 {
+    if it.extra.len() <= 3 {
+        return 0;
+    }
+    item_field(it, LOCK).or_else(|| item_field(it, VANILLA_LOCK)).and_then(|t| t.as_i64()).unwrap_or(0)
+}
 
 fn other_nbt(it: &ItemDesc) -> Option<String> {
     let Some(Tag::Compound(fields)) = item_nbt(it) else { return None };
@@ -95,7 +107,7 @@ impl Server {
             _ => 0,
         };
         if lock > 0 {
-            set_item_field(&mut item, "minecraft:item_lock", Some(Tag::Byte(lock)));
+            set_item_field(&mut item, LOCK, Some(Tag::Byte(lock)));
         }
         if v["keep_on_death"].as_bool() == Some(true) {
             set_item_field(&mut item, "minecraft:keep_on_death", Some(Tag::Byte(1)));
@@ -156,7 +168,7 @@ impl Server {
         if item_field(it, "customColor").is_some() {
             put("color", json!(on("customColor") as u32 & 0xff_ffff));
         }
-        match on("minecraft:item_lock") {
+        match lock_of(it) {
             1 => put("lock", json!("slot")),
             2 => put("lock", json!("inventory")),
             _ => {}

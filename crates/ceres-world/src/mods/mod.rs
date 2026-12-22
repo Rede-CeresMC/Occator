@@ -123,7 +123,10 @@ pub struct ModEntity {
     /// a whole entity definition in the behaviour pack format, instead of `based_on`
     pub behavior: Option<Value>,
     pub texture: String,
+    /// "humanoid", "quadruped", "block" (a cube) or a geometry identifier
     pub model: String,
+    /// seconds each turn takes, for the "block" model
+    pub spin: Option<f32>,
 }
 
 /// A resource pack made for one mod.
@@ -416,7 +419,7 @@ fn block_of(v: &Value, ns: &str, id: &str, at: String, errors: &mut Vec<String>)
 }
 
 fn entity_of(v: &Value, dir: &Path, ns: &str, id: &str, at: String, errors: &mut Vec<String>) -> Option<ModEntity> {
-    let known = ["name", "based_on", "behavior", "health", "damage", "speed", "size", "scale", "burns", "drops", "texture", "model"];
+    let known = ["name", "based_on", "behavior", "health", "damage", "speed", "size", "scale", "burns", "drops", "texture", "model", "spin"];
     let drops = drops_of(v.get("drops"), ns, &at, errors);
     let mut f = Fields::new(v, at.clone(), &known, errors)?;
     let size = match v.get("size") {
@@ -440,6 +443,7 @@ fn entity_of(v: &Value, dir: &Path, ns: &str, id: &str, at: String, errors: &mut
         burns: f.flag("burns"),
         texture: f.text("texture").unwrap_or_else(|| id.to_string()),
         model: f.text("model").unwrap_or_else(|| "humanoid".into()),
+        spin: f.num("spin", 0.1, 600.0).map(|n| n as f32),
         size,
         drops,
         behavior: None,
@@ -451,6 +455,11 @@ fn entity_of(v: &Value, dir: &Path, ns: &str, id: &str, at: String, errors: &mut
             Ok(_) => errors.push(format!("{at}: bad path {file}")),
             Err(x) => errors.push(format!("{at}: {file}: {x}")),
         }
+    }
+    if e.based_on.is_none() && e.behavior.is_none() && e.model == "block" {
+        // only for show
+        let v = serde_json::json!({"format_version": "1.21.0", "minecraft:entity": {"description": {"identifier": e.id}, "components": {}}});
+        e.behavior = Some(v);
     }
     if e.based_on.is_none() && e.behavior.is_none() {
         errors.push(format!("{at}: needs \"based_on\" (like \"zombie\") or \"behavior\""));
@@ -512,11 +521,19 @@ fn recipe_of(v: &Value, ns: &str, n: usize, at: String, errors: &mut Vec<String>
 impl Mods {
     /// Reads every mod of the folder. What cannot be read is left out and explained in `errors`.
     pub fn load(root: &Path) -> Mods {
+        Mods::load_with_plugins(root, &root.join("none"))
+    }
+
+    /// The mods of `root`, and the ones that come with a plugin (`<plugins>/<Plugin>/mod/mod.json`).
+    pub fn load_with_plugins(root: &Path, plugins: &Path) -> Mods {
         let mut m = Mods::default();
-        let Ok(rd) = std::fs::read_dir(root) else { return m };
-        let mut dirs: Vec<_> = rd.flatten().map(|e| e.path()).filter(|p| p.join("mod.json").is_file()).collect();
-        dirs.sort();
-        for dir in dirs {
+        let folders = |at: &Path| -> Vec<std::path::PathBuf> {
+            let mut dirs: Vec<_> = std::fs::read_dir(at).into_iter().flatten().flatten().map(|e| e.path()).collect();
+            dirs.sort();
+            dirs
+        };
+        let own = folders(plugins).into_iter().map(|d| d.join("mod"));
+        for dir in folders(root).into_iter().chain(own).filter(|p| p.join("mod.json").is_file()) {
             m.load_one(&dir);
         }
         // the client numbers data-driven blocks by the FNV-1 hash of their names
@@ -534,7 +551,9 @@ impl Mods {
     }
 
     fn load_one(&mut self, dir: &Path) {
-        let folder = dir.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+        // the one of a plugin has the plugin's name
+        let named = if dir.ends_with("mod") { dir.parent().unwrap_or(dir) } else { dir };
+        let folder = named.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
         let mut errors = Vec::new();
         let v: Value = match std::fs::read(dir.join("mod.json"))
             .map_err(|e| e.to_string())
@@ -651,6 +670,20 @@ mod tests {
         assert_eq!(m.entities[0].based_on.as_deref(), Some("minecraft:zombie"));
         assert_eq!(m.recipes.len(), 1);
         assert!(m.packs[0].files.iter().any(|f| f.0 == "manifest.json"));
+    }
+
+    #[test]
+    fn a_plugin_brings_a_small_turning_block() {
+        let root = std::env::temp_dir().join(format!("occator-plugin-mod-{}", std::process::id()));
+        std::fs::create_dir_all(root.join("plugins/Test/mod")).unwrap();
+        let json = r#"{"namespace": "test", "entities": {"gem": {"model": "block", "texture": "minecraft:diamond_block", "spin": 4, "size": [0.5, 0.5]}}}"#;
+        std::fs::write(root.join("plugins/Test/mod/mod.json"), json).unwrap();
+        let m = Mods::load_with_plugins(&root.join("mods"), &root.join("plugins"));
+        std::fs::remove_dir_all(&root).unwrap();
+        assert!(m.errors.is_empty(), "{:?}", m.errors);
+        assert_eq!(m.entities[0].id, "test:gem");
+        let text: String = m.packs[0].files.iter().map(|f| String::from_utf8_lossy(&f.1).into_owned()).collect();
+        assert!(text.contains("textures/blocks/diamond_block") && text.contains("query.life_time"), "{text}");
     }
 
     #[test]

@@ -1,0 +1,8 @@
+{
+  "name": "BedWars",
+  "namespace": "bedwars",
+  "entities": {
+    "diamond_generator": {"name": "Gerador de Diamante", "model": "block", "texture": "minecraft:diamond_block", "spin": 4},
+    "emerald_generator": {"name": "Gerador de Esmeralda", "model": "block", "texture": "minecraft:emerald_block", "spin": 4}
+  }
+}

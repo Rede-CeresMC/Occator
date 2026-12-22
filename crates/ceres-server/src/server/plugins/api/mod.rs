@@ -7,6 +7,7 @@ mod entity;
 mod general;
 mod inventory;
 mod item;
+pub(crate) use item::lock_of;
 mod player;
 mod storage;
 mod world;

@@ -431,6 +431,11 @@ pub trait Plugin {
     fn on_block_interact(&mut self, player: &Player, block: &Block) -> bool {
         true
     }
+    /// A player hits a block, before mining it; only after `listen(&["block_punch"])`. Return false
+    /// and that hit does not mine it.
+    fn on_block_punch(&mut self, player: &Player, block: &Block) -> bool {
+        true
+    }
     /// A player uses the item in hand (in the air or on a block), e.g. a compass that opens a
     /// menu. `item` is its identifier (`minecraft:compass`). Return false to cancel the use.
     fn on_item_use(&mut self, player: &Player, item: &str) -> bool {
@@ -845,12 +850,13 @@ pub fn dispatch(plugin: &mut dyn Plugin, event: &[u8]) {
             }
         }
         "task" => plugin.on_task(e["task"].as_u64().unwrap_or(0) as u32),
-        "chat" | "block_place" | "block_interact" | "item_use" | "item_drop" => {
+        "chat" | "block_place" | "block_interact" | "block_punch" | "item_use" | "item_drop" => {
             let block = || block_of(&e);
             let allowed = match e["event"].as_str().unwrap_or_default() {
                 "chat" => plugin.on_chat(&player(), e["message"].as_str().unwrap_or_default()),
                 "block_place" => plugin.on_block_place(&player(), &block()),
                 "block_interact" => plugin.on_block_interact(&player(), &block()),
+                "block_punch" => plugin.on_block_punch(&player(), &block()),
                 "item_use" => plugin.on_item_use(&player(), e["item"].as_str().unwrap_or_default()),
                 _ => plugin.on_item_drop(&player(), e["item"].as_str().unwrap_or_default()),
             };

@@ -2,13 +2,9 @@
 //! clicking items around, crafting, writing a sign, logging in.
 
 use super::*;
-use crate::server::durability::item_field;
+use super::api::lock_of;
 use crate::server::inventory::Place;
-use ceres_protocol::{ItemDesc, StackAction, StackRequest};
-
-fn lock_of(it: &ItemDesc) -> i64 {
-    if it.extra.len() <= 3 { 0 } else { item_field(it, "minecraft:item_lock").and_then(|t| t.as_i64()).unwrap_or(0) }
-}
+use ceres_protocol::{StackAction, StackRequest};
 
 impl Server {
     /// Whether everything in this request may happen: items a plugin locked stay, a locked
@@ -17,6 +13,12 @@ impl Server {
         let Some(p) = self.players.get(&sid) else { return true };
         let moves = |a: &StackAction| matches!(a, StackAction::Move { .. } | StackAction::Swap { .. } | StackAction::Drop { .. });
         if p.ext.lock_inventory && req.actions.iter().any(moves) {
+            return false;
+        }
+        let crafts = |a: &StackAction| {
+            matches!(a, StackAction::CraftRecipe { .. } | StackAction::Grindstone | StackAction::Anvil { .. } | StackAction::Loom { .. })
+        };
+        if !self.rules(p.world).crafting && req.actions.iter().any(crafts) {
             return false;
         }
         if p.gamemode != 1 {

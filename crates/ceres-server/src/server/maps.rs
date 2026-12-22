@@ -365,7 +365,7 @@ impl Server {
         let marks: Vec<(u8, u8, i8, i8)> = self
             .players
             .values()
-            .filter(|p| p.state == State::Spawned && !p.dead && p.world == m.world && p.gamemode != 6)
+            .filter(|p| p.state == State::Spawned && !p.dead && p.world == m.world && !p.bodiless())
             .filter(|p| !p.effects.contains_key(&INVISIBILITY) && carries_map(p, id))
             .filter_map(|p| {
                 let dx = ((p.pos[0] - center[0] as f32) * 2.0 / step).round();

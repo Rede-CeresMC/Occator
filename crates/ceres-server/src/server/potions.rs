@@ -126,7 +126,7 @@ impl Server {
     }
 
     fn apply_potion_filtered(&mut self, sid: SessionId, potion: u32, strength: f32, allow_harmful: bool) {
-        let creative = self.players.get(&sid).is_some_and(|p| p.gamemode == 1 || p.gamemode == 6);
+        let creative = self.players.get(&sid).is_some_and(|p| p.gamemode == 1 || p.bodiless());
         for (id, amp, ticks) in potion_effects(potion) {
             if is_harmful(id) && (!allow_harmful || creative) {
                 continue;
@@ -159,7 +159,7 @@ impl Server {
         let near: Vec<(SessionId, f32)> = self
             .players
             .iter()
-            .filter(|(_, q)| q.world == world && q.state == State::Spawned && !q.dead && q.gamemode != 6)
+            .filter(|(_, q)| q.world == world && q.state == State::Spawned && !q.dead && !q.bodiless())
             .map(|(s, q)| {
                 let body = [q.pos[0], q.pos[1] - 0.8, q.pos[2]];
                 (*s, ((body[0] - at[0]).powi(2) + (body[1] - at[1]).powi(2) + (body[2] - at[2]).powi(2)).sqrt())

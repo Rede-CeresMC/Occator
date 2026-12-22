@@ -27,7 +27,7 @@ impl Server {
             match e {
                 mobs::Ent::Player(sid) => {
                     let Some(p) = self.players.get(&sid) else { continue };
-                    if p.gamemode == 1 || p.gamemode == 6 {
+                    if p.gamemode == 1 || p.bodiless() {
                         continue;
                     }
                     let name = p.name.clone();

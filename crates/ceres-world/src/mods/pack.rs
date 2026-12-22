@@ -25,6 +25,17 @@ const QUADRUPED: &str = r#"{"format_version":"1.12.0","minecraft:geometry":[{"de
 {"name":"leg2","pivot":[-3,6,-5],"cubes":[{"origin":[-5,0,-7],"size":[4,6,4],"uv":[0,16]}]},
 {"name":"leg3","pivot":[3,6,-5],"cubes":[{"origin":[1,0,-7],"size":[4,6,4],"uv":[0,16]}]}]}]}"#;
 
+/// A cube with the same texture on every side (each side reads the whole 16x16 image).
+fn cube() -> Value {
+    let side = json!({"uv": [0, 0], "uv_size": [16, 16]});
+    let sides: Map<String, Value> = ["north", "south", "east", "west", "up", "down"].iter().map(|s| (s.to_string(), side.clone())).collect();
+    json!({"format_version": "1.12.0", "minecraft:geometry": [{
+        "description": {"identifier": "geometry.occator.block", "texture_width": 16, "texture_height": 16,
+            "visible_bounds_width": 2, "visible_bounds_height": 2, "visible_bounds_offset": [0, 0.5, 0]},
+        "bones": [{"name": "block", "pivot": [0, 8, 0], "cubes": [{"origin": [-8, 0, -8], "size": [16, 16, 16], "uv": sides}]}]
+    }]})
+}
+
 fn animations() -> Value {
     let swing = |sign: &str, much: f32| json!({"rotation": [format!("{sign}math.cos(query.modified_distance_moved * 38.17) * query.modified_move_speed * {much}"), 0, 0]});
     let head = json!({"relative_to": {"rotation": "entity"}, "rotation": ["query.target_x_rotation", "query.target_y_rotation", 0]});
@@ -183,7 +194,11 @@ pub(super) fn build(
         if b.files.iter().any(|f| f.0 == file) {
             continue; // the mod has its own
         }
-        let texture = b.texture("entity", ns, &e.texture, &who);
+        let texture = match e.texture.strip_prefix("minecraft:") {
+            Some(t) if e.model == "block" => format!("textures/blocks/{t}"),
+            Some(t) => format!("textures/entity/{t}"),
+            None => b.texture("entity", ns, &e.texture, &who),
+        };
         let (geometry, animate) = match e.model.as_str() {
             "humanoid" => {
                 b.raw("models/entity/occator_humanoid.geo.json", HUMANOID.as_bytes().to_vec());
@@ -193,10 +208,22 @@ pub(super) fn build(
                 b.raw("models/entity/occator_quadruped.geo.json", QUADRUPED.as_bytes().to_vec());
                 ("geometry.occator.quadruped", json!({"walk": "animation.occator.quadruped.walk", "look": "animation.occator.look"}))
             }
+            "block" => {
+                b.json("models/entity/occator_block.geo.json", cube());
+                let name = format!("animation.{ns}.{short}.spin");
+                if let Some(seconds) = e.spin {
+                    let turn = format!("math.mod(query.life_time, {seconds}) * {}", 360.0 / seconds);
+                    let spin = json!({"loop": true, "bones": {"block": {"rotation": [0, turn, 0]}}});
+                    let mut one = Map::new();
+                    one.insert(name.clone(), spin);
+                    b.json(&format!("animations/{ns}_{short}.animation.json"), json!({"format_version": "1.8.0", "animations": one}));
+                }
+                ("geometry.occator.block", if e.spin.is_some() { json!({"spin": name}) } else { json!({}) })
+            }
             custom => (custom, json!({"look": "animation.occator.look"})),
         };
         if !geometry.starts_with("geometry.") {
-            b.errors.push(format!("{who}: \"model\" must be humanoid, quadruped or a geometry of the pack/models folder (geometry.name)"));
+            b.errors.push(format!("{who}: \"model\" must be humanoid, quadruped, block or a geometry of the pack/models folder (geometry.name)"));
         }
         b.json("animations/occator.animation.json", animations());
         let names: Vec<String> = animate.as_object().map(|o| o.keys().cloned().collect()).unwrap_or_default();

@@ -10,6 +10,7 @@
       ruby_ore.png
     pack/            (opcional) sons, partículas, modelos...</code></pre>
 <p>O repositório traz um exemplo completo em <code>mods-exemplo/Rubi</code>: copie para <code>mods/</code> e reinicie. Erros no arquivo aparecem no console com o lugar exato (<code>[Mods] Rubi: items.ruby: ...</code>) e só o que está errado fica de fora.</p>
+<p>Um plugin pode trazer o seu mod: o que estiver em <code>plugins/&lt;Plugin&gt;/mod/mod.json</code> é carregado do mesmo jeito.</p>
 <pre><code class="language-json">{
   "name": "Rubi",
   "namespace": "rubi",
@@ -74,7 +75,8 @@
   <tr><td><code>health, damage, speed, size, scale</code></td><td>vida, dano, velocidade, <code>[largura, altura]</code> e escala</td></tr>
   <tr><td><code>burns</code></td><td><code>false</code> tira a queima no sol</td></tr>
   <tr><td><code>drops</code></td><td>como nos blocos</td></tr>
-  <tr><td><code>model, texture</code></td><td><code>humanoid</code> (textura 64x64 de skin), <code>quadruped</code> (64x32, como a do porco) ou uma geometria sua</td></tr>
+  <tr><td><code>model, texture</code></td><td><code>humanoid</code> (textura 64x64 de skin), <code>quadruped</code> (64x32, como a do porco) ou uma geometria sua. <code>block</code> é um bloco inteiro (<code>"texture": "minecraft:diamond_block"</code>), que com <code>scale</code> fica pequeno</td></tr>
+  <tr><td><code>spin</code></td><td>segundos por volta: a entidade gira sozinha, sem parar</td></tr>
 </table>
 
 <h2 id="recipes">Receitas</h2>

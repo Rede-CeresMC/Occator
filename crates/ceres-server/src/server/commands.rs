@@ -411,6 +411,7 @@ impl Server {
 
     /// Moves a player to another loaded world, at `feet` (None: its safe spawn).
     pub(crate) fn switch_world_at(&mut self, sid: SessionId, world: usize, feet: Option<[f32; 3]>) {
+        self.stop_cracks(sid);
         self.stop_sleeping(sid);
         self.close_menu(sid, true, true);
         let Some(p) = self.players.get(&sid) else { return };
@@ -458,6 +459,7 @@ impl Server {
         p.pos = [feet[0], feet[1] + EYE_HEIGHT, feet[2]];
         p.out.push(protocol::set_time(time));
         p.out.push(protocol::set_world_spawn(spawn));
+        self.sync_recipes(sid);
         self.show_players_in_world(sid);
         self.teleport(sid, feet);
         let ev = serde_json::json!({

@@ -168,7 +168,7 @@ impl Server {
         let near: Vec<[f32; 3]> = self
             .players
             .values()
-            .filter(|p| p.world == world && !p.dead && p.gamemode != 6 && p.riding != Some(m.entity_id))
+            .filter(|p| p.world == world && !p.dead && !p.bodiless() && p.riding != Some(m.entity_id))
             .map(|p| [p.pos[0], p.pos[1] - EYE_HEIGHT, p.pos[2]])
             .filter(|f| (f[1] - m.pos[1]).abs() < 1.0 && (f[0] - m.pos[0]).powi(2) + (f[2] - m.pos[2]).powi(2) < 0.64)
             .collect();

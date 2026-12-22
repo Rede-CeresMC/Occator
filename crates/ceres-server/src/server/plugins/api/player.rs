@@ -82,7 +82,10 @@ impl Server {
                 if let Some(t) = a["no_fall_ticks"].as_u64() {
                     p.ext.no_fall_until = tick + t.min(20 * 60);
                 }
-                p.out.push(protocol::set_actor_motion(p.entity_id, [x, y, z]));
+                // "add": on top of the movement they already have
+                let now = if a["add"] == true { p.ext.velocity } else { [0.0; 3] };
+                let y = if p.ext.on_ground { y } else { y + now[1] };
+                p.out.push(protocol::set_actor_motion(p.entity_id, [x + now[0], y, z + now[2]]));
             }
             "player.damage" => {
                 let by = a["attacker"].as_str().and_then(|n| self.player_by_name(n));
@@ -216,6 +219,7 @@ impl Server {
             "attacker": p.ext.last_attacker.and_then(|(a, _)| self.players.get(&a)).map(|a| a.name.as_str()),
         });
         v["held_slot"] = json!(p.inventory.held_slot);
+        v["ghost"] = json!(p.ext.ghost);
         v
     }
 
@@ -291,6 +295,7 @@ impl Server {
                     state = true;
                 }
                 "score_tag" => put!(p.ext.score_tag, Some(v.as_str().unwrap_or_default().to_string()), tag),
+                "ghost" => put!(p.ext.ghost, b, state),
                 "lock_inventory" => p.ext.lock_inventory = b.unwrap_or(false),
                 "held_slot" => {
                     let slot = v.as_u64().filter(|s| *s < 9).ok_or("bad held_slot")? as u8;

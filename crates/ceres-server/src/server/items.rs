@@ -195,7 +195,7 @@ impl Server {
         let collectors: Vec<(SessionId, i64, usize, [f32; 3], i32)> = self
             .players
             .iter()
-            .filter(|(_, p)| p.state == State::Spawned && !p.dead && p.gamemode != 6)
+            .filter(|(_, p)| p.state == State::Spawned && !p.dead && !p.bodiless())
             .map(|(&sid, p)| (sid, p.entity_id, p.world, [p.pos[0], p.pos[1] - 1.62, p.pos[2]], p.gamemode))
             .collect();
 

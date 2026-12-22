@@ -549,7 +549,7 @@ impl Server {
     pub(crate) fn entities_near(&self, world: usize, at: [f32; 3], r: f32, skip: Option<i64>) -> Vec<Ent> {
         let mut out = Vec::new();
         for (sid, p) in &self.players {
-            if p.world == world && p.state == State::Spawned && !p.dead && p.gamemode != 6 {
+            if p.world == world && p.state == State::Spawned && !p.dead && !p.bodiless() {
                 let f = [p.pos[0], p.pos[1] - EYE_HEIGHT, p.pos[2]];
                 if (0..3).all(|k| (f[k] - at[k]).abs() <= r) {
                     out.push(Ent::Player(*sid));

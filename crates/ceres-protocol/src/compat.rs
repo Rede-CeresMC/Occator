@@ -33,6 +33,7 @@
 use crate::id;
 use crate::mp;
 use ceres_codec::binary::{R, W};
+use std::collections::HashMap;
 
 pub const PROTOCOL_2193: u32 = 2193;
 pub const PROTOCOL_2259: u32 = 2259;
@@ -49,20 +50,108 @@ pub fn supported(protocol: u32) -> bool {
 /// Game versions the server accepts, newest first (for messages).
 pub const VERSIONS: &str = "1.26.70, 1.26.60, 1.26.50";
 
-/// Rewrites, in place, the 2225 packets of a batch for a player on `protocol`.
-pub fn rewrite_all(protocol: u32, packets: &mut [Vec<u8>]) {
-    if protocol == crate::PROTOCOL {
-        return;
-    }
+/// Rewrites, in place, the 2225 packets of a batch for a player on `protocol`, who knows some
+/// blocks by other ids.
+pub fn rewrite_all(protocol: u32, packets: &mut [Vec<u8>], ids: &BlockIds) {
     for pk in packets.iter_mut() {
-        if let Some(v) = rewrite(protocol, pk) {
+        if let Some(v) = ids.rewrite(pk) {
+            *pk = v;
+        }
+        if let Some(v) = layout(protocol, pk) {
             *pk = v;
         }
     }
 }
 
-/// A 2225 packet as a player on `protocol` expects it. `None` = send it unchanged.
-pub fn rewrite(protocol: u32, pk: &[u8]) -> Option<Vec<u8>> {
+/// Block ids that change from the server to a client of another version.
+#[derive(Default)]
+pub struct BlockIds(HashMap<i32, i32>);
+
+impl BlockIds {
+    pub fn new(ids: HashMap<i32, i32>) -> BlockIds {
+        BlockIds(ids)
+    }
+
+    pub fn get(&self, id: i32) -> i32 {
+        self.0.get(&id).copied().unwrap_or(id)
+    }
+
+    /// A packet with the block ids in it changed; `None` = there were none. Chunks are written with
+    /// the right ids already.
+    pub fn rewrite(&self, pk: &[u8]) -> Option<Vec<u8>> {
+        if self.0.is_empty() {
+            return None;
+        }
+        let mut r = R::new(pk);
+        match r.uvarint().ok()? & 0x3ff {
+            crate::UPDATE_BLOCK => {
+                for _ in 0..3 {
+                    r.varint().ok()?;
+                }
+                self.swap(pk, r.p, false)
+            }
+            crate::LEVEL_EVENT => {
+                let event = r.varint().ok()?;
+                r.take(12).ok()?;
+                (event == crate::level_event::PARTICLE_DESTROY).then(|| self.swap(pk, r.p, true))?
+            }
+            crate::LEVEL_SOUND_EVENT => {
+                r.string().ok()?;
+                r.take(12).ok()?;
+                self.swap(pk, r.p, true)
+            }
+            // a falling block: VARIANT (key 2, type int) holds the block
+            ADD_ACTOR | crate::SET_ACTOR_DATA => {
+                let at = (r.p..pk.len()).find(|i| pk[*i..].starts_with(&[2, 2, 2]) && self.swap(pk, i + 3, true).is_some())?;
+                self.swap(pk, at + 3, true)
+            }
+            mp::ADD_PLAYER | mp::ADD_ITEM_ACTOR | crate::INVENTORY_CONTENT | crate::INVENTORY_SLOT | crate::MOB_EQUIPMENT | crate::MOB_ARMOR_EQUIPMENT | CREATIVE_CONTENT => self.swap_items(pk, r.p),
+            _ => None,
+        }
+    }
+
+    /// The packet with the id at `at` changed.
+    fn swap(&self, pk: &[u8], at: usize, signed: bool) -> Option<Vec<u8>> {
+        let mut r = R::new(pk);
+        r.p = at;
+        let id = if signed { r.varint() } else { r.uvarint().map(|v| v as i32) }.ok()?;
+        let new = *self.0.get(&id)?;
+        let mut w = W(pk[..at].to_vec());
+        if signed { w.varint(new) } else { w.uvarint(new as u32) }
+        w.bytes(&pk[r.p..]);
+        Some(w.0)
+    }
+
+    /// Changes the ids of the items in a packet, wherever they are: an id is a hash, a number of 4
+    /// or 5 bytes, so nothing else in these packets looks like one of the few in the table. What
+    /// comes before it in an item always ends in a byte under 0x80.
+    fn swap_items(&self, pk: &[u8], from: usize) -> Option<Vec<u8>> {
+        let mut w = W(Vec::new());
+        let mut copied = 0;
+        let mut i = from;
+        while i + 4 <= pk.len() {
+            if pk[i..i + 3].iter().all(|b| *b >= 0x80) && pk[i - 1] < 0x80 {
+                let mut r = R::new(pk);
+                r.p = i;
+                if let Some(new) = r.uvarint().ok().and_then(|v| self.0.get(&(v as i32))) {
+                    w.bytes(&pk[copied..i]);
+                    w.uvarint(*new as u32);
+                    copied = r.p;
+                    i = r.p;
+                    continue;
+                }
+            }
+            i += 1;
+        }
+        (copied > 0).then(|| {
+            w.bytes(&pk[copied..]);
+            w.0
+        })
+    }
+}
+
+/// A 2225 packet in the layout of `protocol`. `None` = send it unchanged.
+pub fn layout(protocol: u32, pk: &[u8]) -> Option<Vec<u8>> {
     match protocol {
         PROTOCOL_2193 => to_2193(pk),
         PROTOCOL_2259 => to_2259(pk),
@@ -71,6 +160,7 @@ pub fn rewrite(protocol: u32, pk: &[u8]) -> Option<Vec<u8>> {
 }
 
 const ADD_ACTOR: u32 = 0x0d;
+const CREATIVE_CONTENT: u32 = 0x91;
 
 /// 2225 packet -> 2193 bytes. `None` = the packet is the same in both protocols (or could not be
 /// read, in which case it goes unchanged).
@@ -375,7 +465,7 @@ mod tests {
         assert_eq!(new.len(), stack.len());
         let old = to_2193(&stack).unwrap();
         assert!(old.windows(7).any(|w| w == b"1.26.50"));
-        assert!(rewrite(crate::PROTOCOL, &stack).is_none());
+        assert!(layout(crate::PROTOCOL, &stack).is_none());
     }
 
     #[test]

@@ -107,7 +107,7 @@ impl Server {
             let in_world: Vec<(SessionId, bool)> = self
                 .players
                 .iter()
-                .filter(|(_, p)| p.world == world && p.state == State::Spawned && p.gamemode != 6)
+                .filter(|(_, p)| p.world == world && p.state == State::Spawned && !p.bodiless())
                 .map(|(s, p)| (*s, p.actor_state.sleeping.is_some() && self.ticks - p.sleep_since >= SLEEP_TICKS))
                 .collect();
             if in_world.is_empty() || !in_world.iter().all(|(_, asleep)| *asleep) {

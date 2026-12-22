@@ -175,7 +175,7 @@
   <tr><td><code>on_death</code></td><td>about to die; <code>killer</code> also counts who pushed them into the void</td><td><code>message</code>, <code>keep_inventory</code>, <code>instant_respawn</code>, cancel (stays alive)</td></tr>
   <tr><td><code>on_respawn</code></td><td>coming back from death</td><td><code>world</code>, <code>pos</code>, <code>yaw</code></td></tr>
   <tr><td><code>on_explode</code></td><td>an explosion is about to break blocks</td><td><code>blocks</code> (take out the ones to keep), cancel</td></tr>
-  <tr><td><code id="on_projectile_hit">on_projectile_hit</code></td><td>a projectile hit a player (<code>target</code>) or a block</td><td>cancel (it disappears with no effect)</td></tr>
+  <tr><td><code id="on_projectile_hit">on_projectile_hit</code></td><td>a projectile hit a player (<code>target</code>) or a block; <code>motion</code> is how it was moving</td><td>cancel (it disappears with no effect)</td></tr>
   <tr><td><code>on_sign</code></td><td>a sign was written; <code>back</code> says which side</td><td><code>text</code>, cancel</td></tr>
 </table>
 <pre><code class="language-rust">fn on_damage_event(&amp;mut self, event: &amp;mut DamageEvent) {
@@ -214,6 +214,7 @@
   <tr><td><code>toggle</code></td><td><code>on_toggle</code></td><td>started or stopped <code>sneak</code>, <code>sprint</code>, <code>swim</code>, <code>glide</code>, <code>crawl</code>, <code>fly</code>, or a <code>jump</code>. Only <code>fly</code> can be refused</td></tr>
   <tr><td><code>held_item</code></td><td><code>on_held_item</code></td><td>chose another hotbar slot</td></tr>
   <tr><td><code>swing</code></td><td><code>on_swing</code></td><td>swung the arm, even at the air</td></tr>
+  <tr><td><code>block_punch</code></td><td><code>on_block_punch</code></td><td>hit a block, before mining it. Refused: that hit does not mine. Good for "hit to store", with <code>world.add_to_container</code></td></tr>
   <tr><td><code>pickup</code></td><td><code>on_pickup</code></td><td>is about to take an item from the ground</td></tr>
   <tr><td><code>inventory</code></td><td><code>on_inventory_move</code></td><td>moves an item in the inventory or in an open container: <code>item</code>, <code>count</code>, <code>from</code>, <code>to</code>, <code>replaced</code>, <code>container</code></td></tr>
   <tr><td><code>heal</code></td><td><code>on_heal</code></td><td>about to get health back: <code>amount</code> can be changed, <code>cause</code> is <code>food</code>, <code>regeneration</code> or <code>potion</code>, and <code>event.cancel()</code> refuses</td></tr>

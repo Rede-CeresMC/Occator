@@ -37,6 +37,7 @@ Meta: fazer um servidor inteiro (BedWars, FFA, duels, rankup...) só com plugins
 ## E. BedWars (`plugins-exemplo/BedWars`)
 - [x] filas, gaiolas, escolha de time · [x] geradores · [x] lojas · [x] camas, respawn, abate final · [x] melhorias e armadilhas
 - [x] itens especiais · [x] eventos da partida · [x] espectador · [x] fim e reset do mapa
+- [x] loja por categorias com favoritos, bater no baú para depositar, morto sem corpo (`ghost`), sem crafting, blocos pequenos girando nos geradores
 - [x] quem cai com a cama de pé tem 60 s para voltar à partida
 - [x] partida completa por bots (solo e em equipes) nas três versões: `tools/run_bedwars.sh [teams | real <Mapa>]`
 - [ ] conferir o visual num cliente de verdade
@@ -61,7 +62,11 @@ Meta: fazer um servidor inteiro (BedWars, FFA, duels, rankup...) só com plugins
 - [x] lixo mandado para a porta não enche mais o log (até 40 linhas por segundo da rede)
 - [x] reconectar pela mesma porta não deixa jogador fantasma; endereço falsificado não derruba ninguém (cookie do RakNet, pedido só quando preciso); limite de conexões pela metade e de quem não confirma o que recebe
 
-## Situação em 22/12, 19h15
+## Situação em 22/12
+- Todos os blocos do jogo (1.26.70) existem; mapas de versões antigas são convertidos e cada cliente recebe o que conhece:
+  `occator check-maps [pasta]` lista o que faltar. Paletas oficiais conferidas com `OCCATOR_PALETTES=<pasta>` nos testes.
+- Sensação de jogo, testada em `tools/feel_test.py`: um formulário por vez, rachaduras só no bloco minerado, item preso sem
+  marca vermelha, regra `crafting`, `ghost`, bola de fogo rebatível.
 - Feito: base síncrona dos plugins (pedido respondido na hora, eventos que o plugin altera), regras por mundo,
   causa e autor de cada dano, explosão configurável com evento, mundos que descarregam/copiam/resetam.
 - `ceres-plugin` tem os tipos: `Item`, `Player`, `World`, `Storage`, eventos alteráveis (dano, morte, renascer, explosão...).

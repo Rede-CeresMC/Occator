@@ -5,6 +5,7 @@ use crate::data::GameData;
 use ceres_codec::binary::{R, Res, W};
 use ceres_codec::nbt::{self, Flavor, Tag};
 use ceres_protocol as protocol;
+use ceres_protocol::compat::BlockIds;
 use rusty_leveldb::{CompressorList, DB, Options, WriteBatch};
 use std::collections::HashMap;
 use std::io::{Read, Write};
@@ -57,8 +58,8 @@ impl GameData {
     /// Palette entry for a network id (unknown ids become the fallback block).
     pub(crate) fn entry(&self, id: i32) -> PaletteEntry {
         match self.state_nbt.get(&id) {
-            Some(disk) => PaletteEntry { id, disk: disk.clone() },
-            None => PaletteEntry { id: self.fallback_id, disk: self.state_nbt[&self.fallback_id].clone() },
+            Some(disk) => PaletteEntry { id, disk: disk.clone(), shapeless: false },
+            None => PaletteEntry { id: self.fallback_id, disk: self.state_nbt[&self.fallback_id].clone(), shapeless: false },
         }
     }
 }
@@ -82,10 +83,8 @@ pub struct World {
     /// false: changes stay in memory and `reset` throws them away (match maps)
     pub autosave: bool,
     columns: HashMap<(i32, i32), Column>,
-    /// compressed LevelChunk batch per chunk
-    cache: HashMap<(i32, i32), Rc<Vec<u8>>>,
-    /// same as `cache`, in the 1.26.50/52 layout (protocol 2193)
-    cache_2193: HashMap<(i32, i32), Rc<Vec<u8>>>,
+    /// compressed LevelChunk batch per chunk and protocol
+    cache: HashMap<(i32, i32), HashMap<u32, Rc<Vec<u8>>>>,
     /// for flat worlds: what an ungenerated chunk looks like
     flat_template: Option<Column>,
     /// what chunks that are not on disk yet look like
@@ -142,7 +141,6 @@ impl World {
             autosave: true,
             columns: HashMap::new(),
             cache: HashMap::new(),
-            cache_2193: HashMap::new(),
             flat_template: None,
             generator,
             java: None,
@@ -207,6 +205,45 @@ impl World {
         }
         w.save(gd)?;
         Ok(w)
+    }
+
+    /// Reads every chunk saved in this world: each saved block, the block it is shown as (name and
+    /// states) and how many there are; and the chunks that cannot be read.
+    pub fn census(&mut self, gd: &GameData) -> Res<(std::collections::BTreeMap<(String, String), usize>, Vec<String>)> {
+        use rusty_leveldb::LdbIterator;
+        let mut blocks = std::collections::BTreeMap::new();
+        let mut errors = Vec::new();
+        let Some(db) = &mut self.db else { return Err("the world is closed".into()) };
+        let mut it = db.new_iter().map_err(|e| e.to_string())?;
+        while let Some((k, v)) = it.next() {
+            // x, z, (dimension), tag, y
+            if !matches!(k.len(), 10 | 14) || k[k.len() - 2] != TAG_SUBCHUNK {
+                if matches!(k.len(), 9 | 13) && k[k.len() - 1] == 0x30 {
+                    errors.push("chunk saved before 1.0: not read".into());
+                }
+                continue;
+            }
+            let sub = match column::SubChunk::read_disk(&v, gd) {
+                Ok(Some(s)) => s,
+                Ok(None) => continue,
+                Err(e) => {
+                    errors.push(e);
+                    continue;
+                }
+            };
+            for l in &sub.layers {
+                for (e, n) in l.census() {
+                    let (_, t) = nbt::read_root(&mut R::new(&e.disk), Flavor::LittleEndian)?;
+                    let mut saved = nbt::state_key(t.get("name").and_then(|n| n.as_str()).unwrap_or("?"), t.get("states"));
+                    if let Some(v) = t.get("val").and_then(|v| v.as_i64()) {
+                        saved += &format!("|val={v}");
+                    }
+                    let b = &gd.block_states[&e.id];
+                    *blocks.entry((saved, nbt::state_key(&b.name, Some(&b.states)))).or_insert(0) += n;
+                }
+            }
+        }
+        Ok((blocks, errors))
     }
 
     pub fn mark_level_dat_dirty(&mut self) {
@@ -303,7 +340,6 @@ impl World {
     pub fn reset(&mut self) {
         self.columns.clear();
         self.cache.clear();
-        self.cache_2193.clear();
         self.fluid_ticks.clear();
     }
 
@@ -380,8 +416,7 @@ impl World {
         if self.java.as_ref().is_some_and(|j| j.is_pending(x, z)) {
             return false;
         }
-        let on_disk = |db: &mut DB, tag| db.get(&chunk_key(x, z, tag, None)).is_some();
-        if self.db.as_mut().is_some_and(|db| on_disk(db, TAG_VERSION) || on_disk(db, TAG_VERSION_OLD)) {
+        if self.is_saved(x, z) {
             return true;
         }
         match self.java_gen(gd) {
@@ -418,29 +453,58 @@ impl World {
         }
     }
 
-    /// Ready-to-send batch payload (compression prefix included) for one chunk.
-    /// `legacy`: for a 1.26.50/52 client (protocol 2193).
-    pub fn chunk_batch(&mut self, x: i32, z: i32, gd: &GameData, legacy: bool) -> Rc<Vec<u8>> {
-        let cached = if legacy { self.cache_2193.get(&(x, z)) } else { self.cache.get(&(x, z)) };
-        if let Some(b) = cached {
+    /// Ready-to-send batch payload (compression prefix included) for one chunk, for a client on
+    /// `protocol`.
+    pub fn chunk_batch(&mut self, x: i32, z: i32, gd: &GameData, protocol: u32) -> Rc<Vec<u8>> {
+        if let Some(b) = self.cache.get(&(x, z)).and_then(|c| c.get(&protocol)) {
             return b.clone();
         }
+        self.shape_chunk(x, z, gd);
         let dim = self.bedrock_dimension();
         let (first, sections) = dimension_sections(dim);
-        let (count, payload) = self.column(x, z, gd).network_payload_range(gd, first, sections);
+        let ids = gd.client_blocks(protocol);
+        let (count, payload) = self.column(x, z, gd).network_payload_range(gd, ids, first, sections);
         let mut pk = protocol::level_chunk(x, z, dim as i32, count, &payload);
-        if legacy {
-            if let Some(old) = protocol::compat::to_2193(&pk) {
-                pk = old;
-            }
+        if let Some(other) = protocol::compat::layout(protocol, &pk) {
+            pk = other;
         }
         let batch = Rc::new(protocol::encode_batch(&[pk], true));
-        if legacy {
-            self.cache_2193.insert((x, z), batch.clone());
-        } else {
-            self.cache.insert((x, z), batch.clone());
-        }
+        self.cache.entry((x, z)).or_default().insert(protocol, batch.clone());
         batch
+    }
+
+    /// Works out the look of the fences, walls, stairs... of a chunk saved before it was part of the
+    /// block. Only in memory: the map on disk stays as it is until something in it changes.
+    fn shape_chunk(&mut self, x: i32, z: i32, gd: &GameData) {
+        let col = self.column(x, z, gd);
+        let mut todo = Vec::new();
+        for (s, sub) in col.subs.iter().enumerate() {
+            for (i, id) in sub.iter().flat_map(|sub| sub.layers.first()).flat_map(|l| l.shapeless()) {
+                let i = i as i32;
+                todo.push((s, [x * 16 + (i >> 8), (s as i32 + MIN_SUBCHUNK) * 16 + (i & 15), z * 16 + (i >> 4 & 15)], id));
+            }
+        }
+        // the look of a block never depends on that of its neighbours: the order does not matter
+        for (s, pos, id) in todo {
+            let new = gd.shaped(id, &mut |d| self.neighbour([pos[0] + d[0], pos[1] + d[1], pos[2] + d[2]], gd));
+            if let Some(sub) = &mut self.column(x, z, gd).subs[s] {
+                sub.layers[0].set_shape(block_index(pos[0], pos[1], pos[2]), gd.entry(new));
+            }
+        }
+    }
+
+    /// The block at `pos`; air where the Java generator would have to make the chunk first.
+    fn neighbour(&mut self, pos: [i32; 3], gd: &GameData) -> i32 {
+        let (x, z) = (pos[0] >> 4, pos[2] >> 4);
+        if matches!(self.generator, Generator::Java { .. }) && !self.columns.contains_key(&(x, z)) && !self.is_saved(x, z) {
+            return gd.air_id;
+        }
+        self.get_block(pos, gd)
+    }
+
+    fn is_saved(&mut self, x: i32, z: i32) -> bool {
+        let Some(db) = self.db.as_mut() else { return false };
+        [TAG_VERSION, TAG_VERSION_OLD].into_iter().any(|tag| db.get(&chunk_key(x, z, tag, None)).is_some())
     }
 
     /// The biome id at a block position (plains for chunks without biome data).
@@ -467,7 +531,6 @@ impl World {
         let changed = self.column(key.0, key.1, gd).set_layer(pos[0], pos[1], pos[2], layer, id, gd);
         if changed {
             self.cache.remove(&key);
-            self.cache_2193.remove(&key);
             self.note_change(pos);
         }
         changed
@@ -506,7 +569,6 @@ impl World {
         let changed = self.column(key.0, key.1, gd).set(pos[0], pos[1], pos[2], id, gd);
         if changed {
             self.cache.remove(&key);
-            self.cache_2193.remove(&key);
             self.note_change(pos);
         }
         changed
@@ -531,7 +593,6 @@ impl World {
         col.block_entities.insert(pos, tag);
         col.block_entities_dirty = true;
         self.cache.remove(&key);
-            self.cache_2193.remove(&key);
     }
 
     /// Writes every changed chunk and dirty level.dat to disk. Returns how many chunks were written.
@@ -564,7 +625,6 @@ impl World {
     /// Forgets chunks nobody is near. Changed chunks stay until they have been saved.
     pub fn evict_except(&mut self, keep: impl Fn(i32, i32) -> bool) {
         self.cache.retain(|(x, z), _| keep(*x, *z));
-        self.cache_2193.retain(|(x, z), _| keep(*x, *z));
         self.columns.retain(|(x, z), c| c.is_dirty() || keep(*x, *z));
     }
 }

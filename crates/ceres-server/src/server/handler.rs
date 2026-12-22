@@ -16,7 +16,7 @@ impl Server {
         // anything queued so far must go out before the switch, unencrypted
         let mut packets = std::mem::take(&mut p.out);
         packets.push(protocol::server_to_client_handshake(&token));
-        protocol::compat::rewrite_all(p.protocol, &mut packets);
+        protocol::compat::rewrite_all(p.protocol, &mut packets, self.gd.client_blocks(p.protocol));
         let batch = protocol::encode_batch(&packets, p.compression);
         p.ciphers = Some(ciphers);
         p.state = State::AwaitHandshake;
@@ -79,7 +79,7 @@ impl Server {
                 }
                 // NetworkSettings itself goes out uncompressed; everything after is compressed
                 let settings = protocol::network_settings();
-                let settings = protocol::compat::rewrite(proto, &settings).unwrap_or(settings);
+                let settings = protocol::compat::layout(proto, &settings).unwrap_or(settings);
                 let batch = protocol::encode_batch(&[settings], false);
                 if let Some(t) = self.transport(sid) {
                     t.send(sid, &batch);
@@ -352,7 +352,10 @@ impl Server {
                         InvTransaction::UseItem(u) => self.on_use_item(sid, u),
                         InvTransaction::Release => self.on_release_item(sid),
                         InvTransaction::Drop { slot, count, expected } => {
-                            let locked = self.players.get(&sid).is_some_and(|p| p.ext.lock_inventory);
+                            let locked = self.players.get(&sid).is_some_and(|p| {
+                                let it = p.inventory.main.get(slot as usize);
+                                p.ext.lock_inventory || (p.gamemode != 1 && it.is_some_and(|it| plugins::lock_of(it) != 0))
+                            });
                             if locked || !self.item_drop_allowed(sid, expected.id) {
                                 self.sync_full_inventory(sid);
                                 return Ok(());
@@ -387,6 +390,9 @@ impl Server {
                             // other clients); on itself ITEM_INTERACT is just using the held item
                             let me = self.players.get(&sid).map(|p| p.entity_id);
                             if self.click_puppet(sid, target_eid, action == entity_use_action::ATTACK) {
+                                return Ok(());
+                            }
+                            if action != entity_use_action::INTERACT && self.return_fireball(sid, target_eid) {
                                 return Ok(());
                             }
                             if action == entity_use_action::INTERACT {
@@ -453,11 +459,11 @@ impl Server {
         p.out.push(self.gd.actor_identifiers.clone());
         p.out.push(self.gd.biome_definitions.clone());
         p.out.push(self.gd.creative_content.clone());
-        p.out.push(self.gd.crafting_data.clone());
         let pk = p.vitals_with_movement();
         p.out.push(pk);
         p.out.push(protocol::set_actor_data_state(p.entity_id, &nametag, &p.actor_state));
         p.state = State::PreSpawn;
+        self.sync_recipes(sid);
         self.sync_full_inventory(sid);
         self.send_pre_spawn_players(sid);
         self.send_available_commands(sid);

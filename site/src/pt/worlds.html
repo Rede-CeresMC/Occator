@@ -21,6 +21,7 @@
   <tr><td><code>.fill_mix(from, to, &amp;[("stone", 80.0), ("coal_ore", 20.0)])</code></td><td>preenche sorteando cada bloco pelo peso (uma mina)</td></tr>
   <tr><td><code>.set_blocks(&amp;[([x, y, z], "stone")])</code></td><td>muitos blocos de uma vez</td></tr>
   <tr><td><code>.container(x, y, z)</code>, <code>.set_container(x, y, z, &amp;items)</code>, <code>.set_container_slot(...)</code></td><td>o que um baú, barril, fornalha… guarda. Quem está com ele aberto vê a mudança. Um baú duplo são dois blocos de 27</td></tr>
+  <tr><td><code>.add_to_container(x, y, z, &amp;item)</code></td><td>põe um item no recipiente, juntando pilhas, e devolve quantos não couberam. Aqui um baú duplo conta como um só</td></tr>
   <tr><td><code>.sign(x, y, z)</code>, <code>.set_sign(x, y, z, text, locked)</code></td><td>o texto de uma placa; <code>locked</code>: jogadores não podem editar</td></tr>
   <tr><td><code>.explode(pos, &amp;Explosion)</code></td><td>uma explosão; todo campo tem um padrão</td></tr>
   <tr><td><code>.drop_item(pos, &amp;item, motion)</code></td><td>um item no chão</td></tr>
@@ -45,6 +46,7 @@ map.reset()?;                               // limpo, pronto para a próxima</co
   <tr><td><code>fall_damage, fire_damage, drowning</code></td><td>true</td><td>cada tipo de dano</td></tr>
   <tr><td><code>keep_inventory</code></td><td>false</td><td>não perde itens ao morrer</td></tr>
   <tr><td><code>instant_respawn</code></td><td>false</td><td>sem tela de morte</td></tr>
+  <tr><td><code>crafting</code></td><td>true</td><td><code>false</code>: nenhuma receita funciona, nem no inventário, e bancada, fornalha, bigorna, tear e suporte de poções não abrem</td></tr>
   <tr><td><code>block_drops</code></td><td>true</td><td>blocos quebrados dão os itens</td></tr>
   <tr><td><code>item_pickup</code></td><td>true</td><td>itens podem ser pegos</td></tr>
   <tr><td><code>explosions</code></td><td>true</td><td>explosões quebram blocos</td></tr>

@@ -9,6 +9,16 @@ use ceres_protocol::ItemDesc;
 use std::collections::HashSet;
 
 pub(crate) const CRAFTING_DATA: u32 = 0x34;
+
+/// Takes every recipe away from a client: the recipe book is empty and the grid makes nothing.
+pub fn no_recipes() -> Vec<u8> {
+    packet(CRAFTING_DATA, |w| {
+        for _ in 0..11 {
+            w.uvarint(0); // one list of each kind
+        }
+        w.bool(true); // forget the ones they had
+    })
+}
 const WILDCARD_META: i32 = 0x7fff;
 const UNLOCK_ALWAYS: i32 = 1;
 

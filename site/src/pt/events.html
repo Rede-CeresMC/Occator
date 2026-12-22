@@ -175,7 +175,7 @@
   <tr><td><code>on_death</code></td><td>prestes a morrer; <code>killer</code> também conta quem empurrou no void</td><td><code>message</code>, <code>keep_inventory</code>, <code>instant_respawn</code>, cancelar (continua vivo)</td></tr>
   <tr><td><code>on_respawn</code></td><td>voltando da morte</td><td><code>world</code>, <code>pos</code>, <code>yaw</code></td></tr>
   <tr><td><code>on_explode</code></td><td>uma explosão vai quebrar blocos</td><td><code>blocks</code> (tire os que devem ficar), cancelar</td></tr>
-  <tr><td><code id="on_projectile_hit">on_projectile_hit</code></td><td>um projétil acertou um jogador (<code>target</code>) ou um bloco</td><td>cancelar (some sem efeito)</td></tr>
+  <tr><td><code id="on_projectile_hit">on_projectile_hit</code></td><td>um projétil acertou um jogador (<code>target</code>) ou um bloco; <code>motion</code> é o movimento que ele tinha</td><td>cancelar (some sem efeito)</td></tr>
   <tr><td><code>on_sign</code></td><td>uma placa foi escrita; <code>back</code> diz qual lado</td><td><code>text</code>, cancelar</td></tr>
 </table>
 <pre><code class="language-rust">fn on_damage_event(&amp;mut self, event: &amp;mut DamageEvent) {
@@ -214,6 +214,7 @@
   <tr><td><code>toggle</code></td><td><code>on_toggle</code></td><td>começou ou parou <code>sneak</code>, <code>sprint</code>, <code>swim</code>, <code>glide</code>, <code>crawl</code>, <code>fly</code>, ou um <code>jump</code>. Só <code>fly</code> pode ser recusado</td></tr>
   <tr><td><code>held_item</code></td><td><code>on_held_item</code></td><td>escolheu outro slot da barra</td></tr>
   <tr><td><code>swing</code></td><td><code>on_swing</code></td><td>balançou o braço, mesmo no ar</td></tr>
+  <tr><td><code>block_punch</code></td><td><code>on_block_punch</code></td><td>bateu num bloco, antes de minerar. Recusado: aquela batida não minera. Serve para "bata para depositar", com <code>world.add_to_container</code></td></tr>
   <tr><td><code>pickup</code></td><td><code>on_pickup</code></td><td>vai pegar um item do chão</td></tr>
   <tr><td><code>inventory</code></td><td><code>on_inventory_move</code></td><td>move um item no inventário ou em um recipiente aberto: <code>item</code>, <code>count</code>, <code>from</code>, <code>to</code>, <code>replaced</code>, <code>container</code></td></tr>
   <tr><td><code>heal</code></td><td><code>on_heal</code></td><td>vai recuperar vida: <code>amount</code> pode mudar, <code>cause</code> é <code>food</code>, <code>regeneration</code> ou <code>potion</code>, e <code>event.cancel()</code> recusa</td></tr>

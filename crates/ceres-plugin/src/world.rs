@@ -147,6 +147,13 @@ impl World {
         self.ask("block.set_items", json!({"x": x, "y": y, "z": z, "items": items})).map(|_| ())
     }
 
+    /// Adds an item to a container, joining stacks (a double chest is one), and returns how many
+    /// did not fit.
+    pub fn add_to_container(&self, x: i32, y: i32, z: i32, item: &Item) -> u32 {
+        let v = self.ask("block.add_item", json!({"x": x, "y": y, "z": z, "item": item.json()})).unwrap_or_default();
+        v["left"].as_u64().unwrap_or(item.count as u64) as u32
+    }
+
     /// Changes one slot of a container.
     pub fn set_container_slot(&self, x: i32, y: i32, z: i32, slot: u32, item: Option<&Item>) -> Result<(), String> {
         let slots = json!({slot.to_string(): item.map(|i| i.json())});
