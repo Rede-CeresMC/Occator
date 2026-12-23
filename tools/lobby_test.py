@@ -32,6 +32,9 @@ check(i["world"] == C["world"] and abs(i["x"] - s[0]) < 1 and abs(i["z"] - s[2])
 check(abs(abs(i["yaw"]) - 180) < 1, f"looking at the characters (yaw {i['yaw']})")
 for t_ in C["npcs"] + C["tops"]: check(seen(a, 0, t_["title"]), "seen: " + t_["title"])
 check(seen(a, 0, "seja o primeiro"), "empty ranking"); check(seen(a, 0, "Em breve"), "mode still to come")
+for l in C["board"]["lines"]:
+    l = l.split("{")[0]
+    if len(l) > 3: check(seen(a, 0, l), "side board: " + l)
 inv = api("inv.get", player=a.name); check(inv["main"][4] and inv["main"][4]["id"] == "minecraft:compass", "compass in the hand bar")
 # jump pad
 p = C["pads"][0]; n = len(a.received); x, y, z = .5, p["from"][1], p["to"][2] + .5
@@ -49,7 +52,8 @@ api("player.teleport", player=a.name, x=-5.5, y=67, z=-3, yaw=180.0, pitch=0.0);
 n = len(a.received); command(a, "/bw jogar", 0.5); check(any(q == 0x2e for q, _ in a.received[n:]), "the BedWars menu opens")
 # a match: a death counts in both rankings
 command(a, "/bw jogar solo Cubes", 1.5); command(b, "/bw jogar solo Cubes", 1.0)
-check(info(a)["world"] == "Cubes", "in the match"); command(a, "/bwadmin iniciar", 1.0); pump(4)
+check(info(a)["world"] == "Cubes", "in the match"); check(seen(a, 0, "§fFila: §eSOLO"), "side board of the queue"); command(a, "/bwadmin iniciar", 1.0); pump(4)
+check(seen(a, 0, "§6VOCÊ") and seen(a, 0, "em: §f"), "side board of the match")
 n = len(a.received)
 for _ in range(12):                                        # the newborn are safe for some seconds
     api("player.damage", player=b.name, amount=100, attacker=a.name); pump(1)

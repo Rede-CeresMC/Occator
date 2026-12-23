@@ -38,6 +38,43 @@ const EVENTS: [(u32, Event, &str); 6] = [
     (2400, Event::End, "§eFim de Jogo"),
 ];
 
+/// How the side board looks (`board` of config.json).
+#[derive(Debug, Clone)]
+pub struct Board {
+    pub title: String,
+    pub footer: String,
+    /// after the name of a team with and without its bed
+    pub bed: String,
+    pub no_bed: String,
+    /// hours of the date shown
+    pub utc_offset: i64,
+}
+
+impl Board {
+    pub fn read(v: &Value) -> Board {
+        let text = |k: &str, d: &str| v[k].as_str().unwrap_or(d).to_string();
+        Board {
+            title: text("title", "§d§lBED WARS"),
+            footer: text("footer", ""),
+            bed: text("bed", "§a✔"),
+            no_bed: text("no_bed", "§c✘"),
+            utc_offset: v["utc_offset"].as_i64().unwrap_or(-3),
+        }
+    }
+}
+
+/// dd/mm/yyyy (Howard Hinnant's civil_from_days).
+fn today(utc_offset: i64) -> String {
+    let z = (now() as i64 / 1000 + utc_offset * 3600).div_euclid(86400) + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    format!("{:02}/{month:02}/{}", doy - (153 * mp + 2) / 5 + 1, yoe + era * 400 + i64::from(month <= 2))
+}
+
 #[derive(Debug, Clone, Copy)]
 enum Event {
     /// generators of a kind: level, ticks between drops
@@ -150,6 +187,7 @@ pub struct Game {
     tnt_placed: Vec<([i32; 3], String)>,
     tnts: Vec<Tnt>,
     eggs: Vec<Egg>,
+    pub board: Board,
     pub now: u64,
     /// ticks since the match started
     clock: u64,
@@ -178,6 +216,7 @@ impl Game {
         let teams = arena.teams.iter().map(|_| Team { bed: true, playing: false, upgrades: [0; 7], traps: Vec::new(), trap_rest: 0 }).collect();
         let generators = arena.generators.iter().map(|_| Generator { text: None, carry: 0.0, idle: 0 }).collect();
         let mut game = Game {
+            board: Board::read(&Value::Null),
             world,
             phase: Phase::Waiting(None),
             min_players: min_players.clamp(2, arena.max_players()),
@@ -946,42 +985,54 @@ impl Game {
     // ---- scoreboard
 
     fn draw_board(&self) {
-        let mode = self.arena.mode.name();
-        let map = format!("§fMapa: §a{} §7({mode})", self.arena.name);
+        let clock = |seconds: u64| format!("{}:{:02}", seconds / 60, seconds % 60);
         for (i, m) in self.members.iter().enumerate() {
-            let mut lines = vec![map.clone(), "§1".into()];
+            let mut lines: Vec<String> = Vec::new();
             match self.phase {
                 Phase::Waiting(left) => {
-                    lines.push(format!("§fJogadores: §a{}/{}", self.members.len(), self.arena.max_players()));
+                    lines.push(format!("§7{}", today(self.board.utc_offset)));
+                    lines.push("§8 ".into());
+                    lines.push(format!("§fFila: §e{}", self.arena.mode.name().to_uppercase()));
+                    lines.push(format!("§fJogadores: §b{}§7/§b{}", self.members.len(), self.arena.max_players()));
+                    lines.push(format!("§fTime: {}{}", self.color(i).code, self.color(i).name));
+                    lines.push("§8  ".into());
                     lines.push(match left {
                         Some(n) => format!("§fComeça em: §a{n}s"),
-                        None => "§7Aguardando jogadores...".into(),
+                        None => "§7Aguardando partida...".into(),
                     });
-                    lines.push("§2".into());
-                    lines.push(format!("§fSeu time: {}{}", self.color(i).code, self.color(i).name));
                 }
                 _ => {
-                    if let Some((at, _, name)) = EVENTS.get(self.next_event) {
-                        let left = (*at as u64).saturating_sub(self.clock / SECOND);
-                        lines.push(format!("{name} §fem §a{}:{:02}", left / 60, left % 60));
-                    }
-                    lines.push("§2".into());
+                    lines.push(format!("§7{}", self.arena.name));
+                    lines.push("§8 ".into());
                     for (t, team) in self.teams.iter().enumerate().filter(|(_, t)| t.playing) {
-                        let c = self.arena.teams[t].color;
-                        let state = match (team.bed, self.standing(t)) {
-                            (_, 0) => "§c✘".to_string(),
-                            (true, _) => "§a✔".to_string(),
-                            (false, n) => format!("§e{n}"),
-                        };
-                        lines.push(format!("{}{} {state}{}", c.code, c.name, if t == m.team { " §7(você)" } else { "" }));
+                        let (alive, own, c) = (self.standing(t), t == m.team, self.arena.teams[t].color);
+                        if alive == 0 {
+                            continue;
+                        }
+                        let mark = if team.bed { &self.board.bed } else { &self.board.no_bed };
+                        let left = if !own && !team.bed { format!(" §7(§f{alive}§7)") } else { String::new() };
+                        lines.push(format!("{}{} {mark}{left}{}", c.code, c.name, if own { " §6VOCÊ" } else { "" }));
                     }
-                    lines.push("§3".into());
-                    lines.push(format!("§fAbates: §a{} §fFinais: §a{}", m.kills, m.finals));
-                    lines.push(format!("§fCamas: §a{}", m.beds));
+                    lines.push("§8  ".into());
+                    let next = EVENTS.get(self.next_event).map(|(at, e, name)| (e, name, (*at as u64).saturating_sub(self.clock / SECOND)));
+                    lines.push(match (self.phase, self.beds_gone_at, next) {
+                        (Phase::Running, Some(start), _) => {
+                            let since = (self.clock - start) / SECOND;
+                            let level = if since < 60 { String::new() } else { format!(" Nv.{}", since / 60) };
+                            format!("§c☠ Morte Súbita{level}: §f{}s", 60 - since % 60)
+                        }
+                        (Phase::Running, None, Some((Event::BedsGone, _, left))) => format!("§cDestr. Camas: §f{}", clock(left)),
+                        (Phase::Running, None, Some((_, name, left))) => format!("{name} em: §f{}", clock(left)),
+                        _ => "§7Fim de Jogo".into(),
+                    });
                 }
             }
+            if !self.board.footer.is_empty() {
+                lines.push("§8   ".into());
+                lines.push(self.board.footer.clone());
+            }
             let lines: Vec<&str> = lines.iter().map(String::as_str).take(15).collect();
-            m.player.set_scoreboard("§e§lBED WARS", &lines);
+            m.player.set_scoreboard(&self.board.title, &lines);
         }
     }
 

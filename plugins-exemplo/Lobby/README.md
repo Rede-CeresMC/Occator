@@ -6,7 +6,8 @@ O lobby de uma rede de modos: um NPC por modo, impulso, rankings flutuantes, bú
 ```json
 {
   "world": "Lobby", "spawn": [0.5, 73, 52.5, 180], "time": 1000, "void_y": 0,
-  "title": "§l§aMEU SERVIDOR", "footer": "§7exemplo.com",
+  "board": {"title": "§l§aMEU SERVIDOR", "lines": ["§fTag§7: {group}", "§fOnline§7: §b{online}", "§6Coins§7: §6{coins}", "§eexemplo.com"],
+            "defaults": {"group": "§fGuest", "coins": 0}},
   "npcs": [{"title": "§l§bBED WARS", "subtitle": "§eJogando: {online}", "png": "npc.png", "pos": [-5.5, 68, -6.5], "yaw": 0,
             "scale": 1.5, "mode": "BedWars", "command": "bw jogar"}],
   "tops": [{"title": "§lTop Abates", "mode": "BedWars", "stat": "kills", "lines": 10, "pos": [-9.5, 70, 23.5]}],
@@ -18,6 +19,7 @@ O lobby de uma rede de modos: um NPC por modo, impulso, rankings flutuantes, bú
 - `mode` é o nome do plugin do modo. Ele responde em `on_request`: `online` (número) e `top` (`{"stat", "count"}` → `[[nome, valor]]`).
   Sem o plugin, aparece "Em breve".
 - Ao devolver alguém ao lobby, o modo avisa com `emit("lobby", json!({"player": nome}))`, e o Lobby entrega a bússola e o placar.
+- Placar: `{online}`, `{online:BedWars}`, `{ping}`, `{player}`; o resto vem de `players.json` (`{"Nome": {"coins": 10}}`) ou de `defaults`.
 - `spawn` é `[x, y, z, yaw]`; quem passa abaixo de `void_y` volta para ele.
 - No BedWars, use `"lobby_items": false` no `config.json`.
 

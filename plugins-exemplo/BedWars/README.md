@@ -20,7 +20,8 @@ Um BedWars completo feito só com a API de plugins do Occator (nada no servidor 
 Cada arena tem `name`, `mode` (`solo`, `dupla`, `squad`), `world`, `teams`, `generators` e `shops`. Uma posição é
 `[x, y, z, yaw, pitch]`. Opcionais: `chests` (`[[x, y, z]]`, baús com o texto "bata para depositar"), `build_max_y`, `radius` (limite, 150), `center` (`[x, z]`) e `void_y`.
 
-`plugin_data/BedWars/config.json`: `min_players`, `countdown`, `lobby_items` e `rules` (regras de mundo, como `kb_horizontal`).
+`plugin_data/BedWars/config.json`: `min_players`, `countdown`, `lobby_items`, `rules` (regras de mundo, como `kb_horizontal`) e
+`board` (placar: `title`, `footer`, `bed` e `no_bed` para os sinais da cama, `utc_offset` da data).
 
 ## Comandos
 

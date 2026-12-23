@@ -129,25 +129,55 @@ impl Lobby {
         }
     }
 
+    /// `{online}`, `{ping}`, `{online:Mode}` and what `players.json` knows of the player (`{coins}`,
+    /// `{group}`...), or the `defaults` of the board.
+    fn fill(&self, line: &str, player: &Player, people: &Value) -> String {
+        let mut out = String::new();
+        let mut rest = line;
+        while let Some((before, after)) = rest.split_once('{') {
+            out += before;
+            let Some((key, end)) = after.split_once('}') else {
+                out.push('{');
+                rest = after;
+                continue;
+            };
+            out += &match key {
+                "online" => online_players().len().to_string(),
+                "player" => player.name.clone(),
+                "ping" => player.info().and_then(|i| i.ping).unwrap_or(0).to_string(),
+                _ if key.starts_with("online:") => online(&key[7..]).unwrap_or(0).to_string(),
+                _ => {
+                    let own = &people[player.name.as_str()][key];
+                    let v = if own.is_null() { &self.config["board"]["defaults"][key] } else { own };
+                    v.as_str().map(String::from).unwrap_or_else(|| if v.is_null() { "0".into() } else { v.to_string() })
+                }
+            };
+            rest = end;
+        }
+        out + rest
+    }
+
     fn refresh_boards(&mut self) {
         let here = self.world().players();
         if here.is_empty() {
             return;
         }
-        let mut lines = vec![" ".to_string(), format!("§fOnline: §a{}", online_players().len())];
-        for n in self.npcs.iter().filter(|n| !n.mode.is_empty()) {
-            if let Some(count) = online(&n.mode) {
-                lines.push(format!("§f{}: §a{count}", n.mode));
-            }
-        }
-        lines.push("  ".into());
-        lines.push(text(&self.config["footer"]));
-        let all = lines.join("\n");
+        let people = Storage::read_json("players.json");
         for p in here {
+            let mut lines: Vec<String> = Vec::new();
+            for l in self.config["board"]["lines"].as_array().into_iter().flatten() {
+                let mut l = self.fill(l.as_str().unwrap_or_default(), &p, &people);
+                // the game joins equal lines
+                while lines.contains(&l) {
+                    l += "§r";
+                }
+                lines.push(l);
+            }
+            let all = lines.join("\n");
             if self.boards.get(&p.name) != Some(&all) {
                 let l: Vec<&str> = lines.iter().map(String::as_str).collect();
-                p.set_scoreboard(&text(&self.config["title"]), &l);
-                self.boards.insert(p.name.clone(), all.clone());
+                p.set_scoreboard(&text(&self.config["board"]["title"]), &l);
+                self.boards.insert(p.name.clone(), all);
             }
         }
     }
