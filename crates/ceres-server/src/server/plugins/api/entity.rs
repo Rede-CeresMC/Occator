@@ -66,6 +66,12 @@ pub(super) fn skin_of_files(plugin: &str, a: &Value) -> Result<Vec<u8>, String> 
     })))
 }
 
+/// The id of an emote, as the game sends it: a UUID.
+pub(super) fn emote_name(id: &str) -> Result<String, String> {
+    let fine = id.len() == 36 && id.chars().all(|c| c.is_ascii_hexdigit() || c == '-');
+    if fine { Ok(id.to_string()) } else { Err("an emote is a UUID, as on_emote gives".into()) }
+}
+
 impl Server {
     pub(super) fn entity_api(&mut self, plugin: &str, op: &str, a: &Value) -> Result<Value, String> {
         let text = |k: &str| a[k].as_str().unwrap_or_default();
@@ -126,6 +132,8 @@ impl Server {
                     variant: int(&a["variant"]),
                     mark_variant: int(&a["mark_variant"]),
                     size,
+                    riders: Vec::new(),
+                    vehicle: a["vehicle"] == true,
                     walk: None,
                 };
                 return Ok(json!({"entity": self.add_puppet(pup)}));
@@ -189,6 +197,16 @@ impl Server {
             }
             "entity.animate" => {
                 let pk = protocol::animate_entity(text("animation"), "default", "ceres_plugin", 0.0, &[eid]);
+                self.to_viewers(i, vec![pk]);
+            }
+            // "seat": blocks to the left, up and to the front of the entity
+            "entity.seat" => {
+                let sid = self.target_player(a)?;
+                let seat = combat::json_vec3(&a["seat"]).ok_or("bad seat")?;
+                self.sit(sid, eid, seat)?;
+            }
+            "entity.emote" => {
+                let pk = protocol::emote(eid, &emote_name(text("emote"))?, 0, "", "", 3);
                 self.to_viewers(i, vec![pk]);
             }
             // "swing" or "hurt"

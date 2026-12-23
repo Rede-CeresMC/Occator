@@ -65,6 +65,16 @@ fn on_entity_arrive(&amp;mut self, entity: Entity, reached: bool) {
 }</code></pre>
 <p>Seguindo alguém, <code>on_entity_arrive</code> é chamado toda vez que ela alcança o jogador, e uma vez com <code>false</code> se ele morrer, sair ou mudar de mundo.</p>
 
+<h2 id="seats">Sentar e dirigir</h2>
+<p><code>player.sit_on(entity, seat)</code> senta o jogador numa entidade do plugin: <code>seat</code> são os blocos para a esquerda, para cima e para a frente dela, até onde o quadril fica. Ele vai junto quando a entidade se move, e quem entra no mundo depois já o vê sentado. Agachar ou <code>player.stand_up()</code> desce, e <code>on_stand_up</code> avisa. <code>player.riding()</code> diz em que ele está.</p>
+<p>O primeiro a sentar dirige: depois de <code>listen(&amp;["drive"])</code>, <code>on_drive</code> recebe as teclas dele 20 vezes por segundo, e o plugin move a entidade. Crie a entidade com <code>.vehicle()</code> para o pulo chegar ao plugin em vez de derrubar o motorista.</p>
+<pre><code class="language-rust">fn on_drive(&amp;mut self, _player: &amp;Player, entity: Entity, keys: &amp;Drive) {
+    let Some((_, [x, y, z])) = entity.position() else { return };
+    let speed = keys.forward.max(0.0) as f64 * if keys.sprint { 0.6 } else { 0.4 }; // à frente, para onde o jogador olha
+    let turn = (keys.yaw as f64).to_radians();
+    entity.move_to([x - turn.sin() * speed, y, z + turn.cos() * speed], keys.yaw, 0.0);
+}</code></pre>
+
 <h2 id="projectiles">Projéteis</h2>
 <p><code>player.shoot("fireball", 1.2)</code> atira a partir dos olhos do jogador: <code>snowball</code>, <code>egg</code>, <code>ender_pearl</code>, <code>arrow</code>, <code>fireball</code>… <code>shoot_with_gravity</code> também recebe quanto cai. Quando acerta, <a href="events.html#on_projectile_hit"><code>on_projectile_hit</code></a> diz onde e em quem. Quem bate numa <code>fireball</code> a manda de volta e vira o dono dela.</p>
 <pre><code class="language-rust">fn on_projectile_hit(&amp;mut self, event: &amp;mut ProjectileHitEvent) {

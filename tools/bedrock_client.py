@@ -333,6 +333,15 @@ def sneak(c, on=True):
     c.send(uvarint(0x90) + body)
 
 
+def drive(c, side, forward, *flags):
+    """What someone on a vehicle presses. The place in it is a lie on purpose: the server knows better."""
+    body = struct.pack("<ff", 0, 90) + struct.pack("<fff", 0, 0, 0) + struct.pack("<fff", side, forward, 90)
+    body += uvarint(len(flags)) + b"".join(svarint(f) for f in flags) + uvarint(1) + uvarint(0) + svarint(0) + struct.pack("<ff", 0, 0)
+    body += uvarint(1) + struct.pack("<fff", 0, 0, 0)
+    body += bytes(5) + struct.pack("<ff", 0, 0) + struct.pack("<fff", 0, 0, 0) + struct.pack("<ff", 0, 0)
+    c.send(uvarint(0x90) + body)
+
+
 def break_block(c, pos):
     c.send(_auth_input(c, [(13, pos, 1)]))  # CREATIVE_PLAYER_DESTROY_BLOCK
 

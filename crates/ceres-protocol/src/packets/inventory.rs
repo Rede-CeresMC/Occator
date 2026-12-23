@@ -47,6 +47,8 @@ pub mod block_action {
 
 /// PlayerAuthInputFlags bit indices (protocol 2225).
 pub mod input_flag {
+    pub const JUMP_DOWN: i32 = 3;
+    pub const SPRINT_DOWN: i32 = 4;
     pub const SNEAKING: i32 = 8;
     pub const START_SPRINTING: i32 = 25;
     pub const STOP_SPRINTING: i32 = 26;

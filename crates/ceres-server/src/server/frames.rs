@@ -47,6 +47,24 @@ impl Server {
         self.broadcast(&protocol::block_actor_data(pos, &tag), |_, q| q.world == world);
     }
 
+    /// Puts an item (or nothing) in the frame that is there, turned this much.
+    pub(crate) fn hang_in_frame(&mut self, world: usize, pos: [i32; 3], item: &ceres_protocol::ItemDesc, turned: f32) {
+        let block = self.worlds.worlds[world].get_block(pos, &self.gd);
+        let name = self.gd.block_name(block).to_string();
+        let mut tag = self.holder_tag(world, pos, &name);
+        if let Tag::Compound(fields) = &mut tag {
+            fields.retain(|(k, _)| k != "Item");
+        }
+        if !item.is_empty() {
+            let one = ceres_protocol::ItemDesc { count: 1, ..item.clone() };
+            if let Some(item) = containers::item_to_vanilla(&one, None, &self.gd) {
+                tag.set("Item", item);
+            }
+        }
+        tag.set("ItemRotation", Tag::Float(turned));
+        self.store_holder(world, pos, tag);
+    }
+
     fn holder_sound(&mut self, world: usize, pos: [i32; 3], event: i32) {
         let at = [pos[0] as f32 + 0.5, pos[1] as f32 + 0.5, pos[2] as f32 + 0.5];
         self.broadcast(&protocol::level_event(event, at, 0), |_, q| q.world == world);

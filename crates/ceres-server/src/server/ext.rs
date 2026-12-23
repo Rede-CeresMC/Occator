@@ -44,6 +44,8 @@ pub(crate) struct PlayerExt {
     pub no_mining: Option<[i32; 3]>,
     /// item and tick of the last use a plugin refused
     pub refused_use: Option<(i16, u64)>,
+    /// the cameras the client was told about, with this height for the raised one
+    pub camera_raised: Option<f32>,
     /// what the anti-cheat remembers
     pub guard: anticheat::Guard,
 }
@@ -72,6 +74,7 @@ impl Default for PlayerExt {
             cracks: None,
             no_mining: None,
             refused_use: None,
+            camera_raised: None,
             guard: anticheat::Guard::default(),
         }
     }

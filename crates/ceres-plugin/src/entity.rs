@@ -183,6 +183,12 @@ impl EntityBuilder {
         self.with("fuse", json!(ticks))
     }
 
+    /// Steered by who sits in front ([`Player::sit_on`]): the jump key reaches
+    /// [`crate::Plugin::on_drive`] instead of throwing them off. For entities of a resource pack.
+    pub fn vehicle(self) -> Self {
+        self.with("vehicle", json!(true))
+    }
+
     pub fn only_for(self, players: &[Player]) -> Self {
         let names: Vec<&str> = players.iter().map(|p| p.name.as_str()).collect();
         self.with("viewers", json!(names))

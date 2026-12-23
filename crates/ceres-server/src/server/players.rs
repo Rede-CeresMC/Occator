@@ -263,8 +263,8 @@ impl Server {
     pub(crate) fn on_input(&mut self, sid: SessionId, r: &mut R) -> Res<()> {
         let pitch = r.f32_le()?;
         let yaw = r.f32_le()?;
-        let pos = [r.f32_le()?, r.f32_le()?, r.f32_le()?];
-        let _move_x = r.f32_le()?;
+        let mut pos = [r.f32_le()?, r.f32_le()?, r.f32_le()?];
+        let move_x = r.f32_le()?;
         let move_z = r.f32_le()?;
         let head_yaw = r.f32_le()?;
         if !pos.iter().chain([pitch, yaw, head_yaw].iter()).all(|v| v.is_finite()) {
@@ -282,6 +282,12 @@ impl Server {
             p.ext.guard.moved_by_server(40);
             return Ok(());
         }
+        let riding = p.riding.is_some();
+        let seat = riding.then(|| self.seated_at(sid)).flatten();
+        if let Some(at) = seat {
+            pos = at;
+        }
+        let Some(p) = self.players.get_mut(&sid) else { return Ok(()) };
         if let Some(t) = p.teleport_to {
             let d2: f32 = (0..3).map(|i| (pos[i] - t[i]).powi(2)).sum();
             if d2 > 1.0 {
@@ -320,6 +326,11 @@ impl Server {
         match protocol::read_auth_input_tail(r, legacy) {
             Ok(tail) => {
                 self.apply_input_flags(sid, &tail);
+                if seat.is_some() {
+                    let key = |v: f32| if v.is_finite() { v.clamp(-1.0, 1.0) } else { 0.0 };
+                    let (jump, sprint) = (tail.has_flag(input_flag::JUMP_DOWN), tail.has_flag(input_flag::SPRINT_DOWN));
+                    self.drive(sid, seats::Keys { side: key(move_x), forward: key(move_z), jump, sprint });
+                }
                 if let Some(u) = tail.use_item {
                     self.on_use_item(sid, u);
                 }
@@ -433,6 +444,10 @@ impl Server {
         let Some(p) = self.players.get(&sid) else { return Ok(()) };
         let (world, eid) = (p.world, p.entity_id);
         let xuid = p.info.as_ref().map(|i| i.xuid.clone()).unwrap_or_default();
+        // nothing to undo when refused: the player's own game already plays it
+        if !self.plugins_allow(serde_json::json!({"event": "emote", "player": p.name, "emote": emote_id})) {
+            return Ok(());
+        }
         let pk = protocol::emote(eid, &emote_id, ticks, &xuid, "", flags | 1);
         self.broadcast(&pk, |other, q| other != sid && q.world == world);
         Ok(())

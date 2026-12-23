@@ -117,6 +117,65 @@ impl Server {
                     self.add_effect(sid, id, level - 1, seconds, a["particles"].as_bool().unwrap_or(true));
                 }
             }
+            "player.stand_up" => self.dismount(sid),
+            "player.emote" => {
+                let id = super::entity::emote_name(text("emote"))?;
+                let p = &self.players[&sid];
+                let (world, eid) = (p.world, p.entity_id);
+                // no xuid: the player's own game plays it too
+                let pk = protocol::emote(eid, &id, 0, "", "", 3);
+                self.broadcast(&pk, |_, q| q.world == world && !q.ext.hidden.contains(&eid));
+            }
+            "player.camera" => {
+                let place = |k: &str| combat::json_vec3(&a[k]);
+                let seconds = num(&a["seconds"]).unwrap_or(0.0).clamp(0.0, 600.0);
+                let raised = num(&a["raised"]).unwrap_or(0.0).clamp(-16.0, 64.0);
+                let camera = match text("camera") {
+                    "own" => None,
+                    "free" if place("pos").is_some() => Some(protocol::Camera::Free),
+                    "third_person" => Some(protocol::Camera::ThirdPerson),
+                    "front" => Some(protocol::Camera::ThirdPersonFront),
+                    "raised" => Some(protocol::Camera::Raised),
+                    c => return Err(format!("bad camera {c:?} (own, free with a pos, third_person, front, raised)")),
+                };
+                let p = self.players.get_mut(&sid).unwrap();
+                let Some(camera) = camera else {
+                    p.out.push(protocol::camera_clear());
+                    return Ok(json!({"ok": true}));
+                };
+                // the game only knows the cameras it was told about
+                if p.ext.camera_raised.is_none() || (camera == protocol::Camera::Raised && p.ext.camera_raised != Some(raised)) {
+                    p.ext.camera_raised = Some(raised);
+                    p.out.push(protocol::camera_presets(raised));
+                }
+                let look = match (place("look_at"), num(&a["pitch"]), num(&a["yaw"])) {
+                    (Some(at), ..) => Some(protocol::Look::At(at)),
+                    (None, Some(pitch), Some(yaw)) => Some(protocol::Look::Turned([pitch, yaw])),
+                    _ => None,
+                };
+                let free = camera == protocol::Camera::Free;
+                p.out.push(protocol::camera_set(camera, place("pos").filter(|_| free), look.filter(|_| free), seconds));
+            }
+            "player.fade" => {
+                let color = a["color"].as_u64().unwrap_or(0);
+                let part = |shift: u32| ((color >> shift) & 0xff) as f32 / 255.0;
+                let time = |k: &str| num(&a[k]).unwrap_or(0.5).clamp(0.0, 60.0);
+                let pk = protocol::camera_fade([part(16), part(8), part(0)], time("fade_in"), time("stay"), time("fade_out"));
+                self.players.get_mut(&sid).unwrap().out.push(pk);
+            }
+            "player.shake" => {
+                let pk = protocol::camera_shake(num(&a["intensity"]).unwrap_or(0.0).clamp(0.0, 4.0), num(&a["seconds"]).unwrap_or(1.0).clamp(0.0, 600.0));
+                self.players.get_mut(&sid).unwrap().out.push(pk);
+            }
+            // {"parts": ["hotbar", ...], "visible": bool}
+            "player.hud" => {
+                let part = |v: &Value| {
+                    let name = v.as_str().unwrap_or_default();
+                    protocol::HUD.iter().position(|h| *h == name).ok_or_else(|| format!("unknown part {name:?} ({})", protocol::HUD.join(", ")))
+                };
+                let parts = a["parts"].as_array().into_iter().flatten().map(part).collect::<Result<Vec<_>, _>>()?;
+                self.players.get_mut(&sid).unwrap().out.push(protocol::set_hud(&parts, a["visible"] == true));
+            }
             "player.clear_effects" => self.clear_effects(sid),
             // whether `player` sees `target`
             "player.visible" => {
@@ -261,6 +320,7 @@ impl Server {
         });
         v["held_slot"] = json!(p.inventory.held_slot);
         v["ghost"] = json!(p.ext.ghost);
+        v["riding"] = json!(p.riding);
         v
     }
 

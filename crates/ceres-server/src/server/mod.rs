@@ -69,6 +69,7 @@ mod png;
 mod skin;
 mod spawners;
 mod structures;
+mod seats;
 mod support;
 mod sleep;
 mod xp;

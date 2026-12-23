@@ -171,6 +171,24 @@ fn clear_bossbar(&amp;self)</div>
 let resta = self.segundos as f32 / 60.0;
 player.set_bossbar(&amp;format!("§eO evento começa em {}s", self.segundos), resta, BossBarColor::Yellow);</code></pre>
 
+<h2 id="camera">Câmera e tela</h2>
+<p>Nada disso muda onde o jogador está: só o que ele vê. O servidor avisa o jogo das câmeras na primeira vez que alguma é usada.</p>
+<table>
+  <tr><th>Método</th><th>O que faz</th></tr>
+  <tr><td><code>camera_at(pos, look, seconds)</code></td><td>vê de qualquer lugar do mundo, virado para um lado (<code>CameraLook::Turned(yaw, pitch)</code>) ou para um ponto (<code>CameraLook::At(pos)</code>), deslizando até lá em <code>seconds</code>. Chame de novo para seguir viagem</td></tr>
+  <tr><td><code>camera_third_person(front)</code></td><td>de trás do jogador, ou de frente para ele</td></tr>
+  <tr><td><code>camera_raised(blocks)</code></td><td>primeira pessoa mais alta ou mais baixa que os olhos: para jogadores de outro tamanho</td></tr>
+  <tr><td><code>camera_own()</code></td><td>volta à visão normal</td></tr>
+  <tr><td><code>fade(color, fade_in, stay, fade_out)</code></td><td>a tela vira uma cor (<code>0xRRGGBB</code>) e volta; tempos em segundos</td></tr>
+  <tr><td><code>shake(intensity, seconds)</code></td><td>treme a tela; <code>0</code> para</td></tr>
+  <tr><td><code>show_hud(&amp;[Hud], visible)</code></td><td>esconde partes da tela ou mostra de novo; <code>Hud::ALL</code> é tudo</td></tr>
+  <tr><td><code>emote(uuid)</code></td><td>todos veem o jogador fazer o emote; <code>entity.emote(uuid)</code> é o mesmo para uma entidade feita com <code>Entity::person</code></td></tr>
+</table>
+<pre><code class="language-rust">// a câmera passa por cima da arena antes da partida
+player.show_hud(&amp;Hud::ALL, false);
+player.camera_at([0.5, 120.0, -40.5], CameraLook::At([0.5, 70.0, 0.5]), 0.0);
+player.camera_at([0.5, 120.0, 40.5], CameraLook::At([0.5, 70.0, 0.5]), 5.0);</code></pre>
+
 <h2 id="ui">Menus e formulários</h2>
 <p>Têm páginas próprias:</p>
 <table>

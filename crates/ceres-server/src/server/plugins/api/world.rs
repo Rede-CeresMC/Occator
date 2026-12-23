@@ -87,6 +87,7 @@ impl Server {
     pub(super) fn block_api(&mut self, plugin: &str, op: &str, a: &Value) -> Result<Value, String> {
         let world = self.target_world(a)?;
         match op {
+            "block.frame" => self.frame_api(world, a),
             "block.ray" => self.ray(world, a),
             "block.save_area" => self.save_area(plugin, world, a),
             "block.place_area" => self.place_area(plugin, world, a),

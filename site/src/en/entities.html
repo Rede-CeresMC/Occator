@@ -65,6 +65,16 @@ fn on_entity_arrive(&amp;mut self, entity: Entity, reached: bool) {
 }</code></pre>
 <p>When following, <code>on_entity_arrive</code> is called every time it catches up, and once with <code>false</code> if the player dies, leaves or changes worlds.</p>
 
+<h2 id="seats">Sitting and driving</h2>
+<p><code>player.sit_on(entity, seat)</code> sits the player on an entity of the plugin: <code>seat</code> is how many blocks to the left, up and to the front of it their hips go. They go along when the entity moves, and whoever joins later sees them seated. Sneaking or <code>player.stand_up()</code> gets off, and <code>on_stand_up</code> tells. <code>player.riding()</code> says what they are on.</p>
+<p>The first one in drives: after <code>listen(&amp;["drive"])</code>, <code>on_drive</code> gets their keys 20 times a second, and the plugin moves the entity. Make the entity with <code>.vehicle()</code> so the jump key reaches the plugin instead of throwing the driver off.</p>
+<pre><code class="language-rust">fn on_drive(&amp;mut self, _player: &amp;Player, entity: Entity, keys: &amp;Drive) {
+    let Some((_, [x, y, z])) = entity.position() else { return };
+    let speed = keys.forward.max(0.0) as f64 * if keys.sprint { 0.6 } else { 0.4 }; // forward, where the player looks
+    let turn = (keys.yaw as f64).to_radians();
+    entity.move_to([x - turn.sin() * speed, y, z + turn.cos() * speed], keys.yaw, 0.0);
+}</code></pre>
+
 <h2 id="projectiles">Projectiles</h2>
 <p><code>player.shoot("fireball", 1.2)</code> throws one from the player's eyes: <code>snowball</code>, <code>egg</code>, <code>ender_pearl</code>, <code>arrow</code>, <code>fireball</code>… <code>shoot_with_gravity</code> also takes how much it falls. When it hits, <a href="events.html#on_projectile_hit"><code>on_projectile_hit</code></a> says where and whom. Whoever hits a <code>fireball</code> sends it back and becomes its owner.</p>
 <pre><code class="language-rust">fn on_projectile_hit(&amp;mut self, event: &amp;mut ProjectileHitEvent) {

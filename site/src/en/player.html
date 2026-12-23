@@ -171,6 +171,24 @@ fn clear_bossbar(&amp;self)</div>
 let left = self.seconds_left as f32 / 60.0;
 player.set_bossbar(&amp;format!("§eEvent starts in {}s", self.seconds_left), left, BossBarColor::Yellow);</code></pre>
 
+<h2 id="camera">Camera and screen</h2>
+<p>None of this changes where the player is: only what they see. The server tells the game about the cameras the first time one is used.</p>
+<table>
+  <tr><th>Method</th><th>What it does</th></tr>
+  <tr><td><code>camera_at(pos, look, seconds)</code></td><td>sees from anywhere in the world, turned some way (<code>CameraLook::Turned(yaw, pitch)</code>) or to a point (<code>CameraLook::At(pos)</code>), gliding there in <code>seconds</code>. Call it again to travel on</td></tr>
+  <tr><td><code>camera_third_person(front)</code></td><td>from behind the player, or facing them</td></tr>
+  <tr><td><code>camera_raised(blocks)</code></td><td>first person, higher or lower than the eyes: for players of another size</td></tr>
+  <tr><td><code>camera_own()</code></td><td>back to the normal view</td></tr>
+  <tr><td><code>fade(color, fade_in, stay, fade_out)</code></td><td>the screen turns into a colour (<code>0xRRGGBB</code>) and comes back; times in seconds</td></tr>
+  <tr><td><code>shake(intensity, seconds)</code></td><td>shakes the screen; <code>0</code> stops it</td></tr>
+  <tr><td><code>show_hud(&amp;[Hud], visible)</code></td><td>hides parts of the screen or shows them again; <code>Hud::ALL</code> is everything</td></tr>
+  <tr><td><code>emote(uuid)</code></td><td>everyone sees the player do the emote; <code>entity.emote(uuid)</code> is the same for an entity made with <code>Entity::person</code></td></tr>
+</table>
+<pre><code class="language-rust">// the camera flies over the arena before the match
+player.show_hud(&amp;Hud::ALL, false);
+player.camera_at([0.5, 120.0, -40.5], CameraLook::At([0.5, 70.0, 0.5]), 0.0);
+player.camera_at([0.5, 120.0, 40.5], CameraLook::At([0.5, 70.0, 0.5]), 5.0);</code></pre>
+
 <h2 id="ui">Menus and forms</h2>
 <p>These are covered on their own pages:</p>
 <table>

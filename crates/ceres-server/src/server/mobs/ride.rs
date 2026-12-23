@@ -85,6 +85,7 @@ impl Server {
         let (peid, world) = (p.entity_id, p.world);
         let pk = protocol::set_actor_link(veid, peid, LINK_NONE, true, false);
         self.broadcast(&pk, |_, q| q.world == world);
+        self.left_puppet(sid, veid);
         let i = match self.mobsys.index.get(&veid).copied() {
             Some(i) if self.mobs.get(i).is_some_and(|m| m.entity_id == veid) => Some(i),
             _ => self.mobs.iter().position(|m| m.entity_id == veid),

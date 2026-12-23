@@ -411,6 +411,9 @@ impl Server {
 
     /// Moves a player to another loaded world, at `feet` (None: its safe spawn).
     pub(crate) fn switch_world_at(&mut self, sid: SessionId, world: usize, feet: Option<[f32; 3]>) {
+        if self.players.get(&sid).is_some_and(|p| p.world != world) {
+            self.dismount(sid);
+        }
         self.stop_cracks(sid);
         self.stop_sleeping(sid);
         self.close_menu(sid, true, true);

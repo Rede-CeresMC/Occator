@@ -16,6 +16,7 @@ use ceres_protocol::ItemDesc;
 use std::collections::HashMap;
 
 const SIZE: usize = 128;
+pub(crate) const PICTURE_SIDE: usize = SIZE;
 
 pub(crate) struct MapData {
     pub world: usize,
@@ -321,6 +322,35 @@ impl Server {
         let scale = (scale & 0x0f).min(4);
         self.maps.maps.insert(id, MapData { world, corner: [int(4), int(8)], scale, pixels, locked, players, dirty: false });
         true
+    }
+
+    /// The map of a plugin's picture (RGBA, line by line). A picture is a locked map far from
+    /// everything: nothing draws over it, and it is kept on disk like the others.
+    pub(crate) fn picture_map(&mut self, plugin: &str, name: &str, pixels: &[u8]) -> Option<ItemDesc> {
+        // always the same number for the same name (FNV-1a), away from the numbers of drawn maps
+        let hash = plugin.bytes().chain([0]).chain(name.bytes()).fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ b as u64).wrapping_mul(0x100_0000_01b3));
+        let id = (hash >> 2) as i64 | 1 << 60;
+        let pixels: Vec<[u8; 4]> = pixels.chunks_exact(4).map(|c| [c[0], c[1], c[2], c[3]]).collect();
+        let known = self.load_map(id);
+        if !known || self.maps.maps[&id].pixels != pixels {
+            let far = 29_999_872;
+            self.maps.maps.insert(id, MapData { world: 0, corner: [far, far], scale: 0, pixels, locked: true, players: false, dirty: true });
+            // who has the old one on the screen gets the new one
+            if let Some(pk) = self.map_packet(id).filter(|_| known) {
+                let seeing: Vec<SessionId> =
+                    self.players.iter().filter(|(_, p)| p.state == State::Spawned && (carries_map(p, id) || self.map_in_frame_near(p.world, p.pos, id))).map(|(s, _)| *s).collect();
+                for sid in seeing {
+                    self.players.get_mut(&sid).unwrap().out.push(pk.clone());
+                }
+            }
+        }
+        let mut item = self.simple_item("minecraft:filled_map", 1)?;
+        for (key, tag) in [
+            ("map_uuid", Tag::Long(id)), ("map_scale", Tag::Int(0)), ("map_is_init", Tag::Byte(1)), ("map_display_players", Tag::Byte(0)),
+        ] {
+            durability::set_item_field(&mut item, key, Some(tag));
+        }
+        Some(item)
     }
 
     /// Writes changed maps to disk.

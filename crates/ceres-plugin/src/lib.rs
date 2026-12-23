@@ -39,6 +39,7 @@ mod packet;
 mod player;
 mod skin;
 mod storage;
+mod view;
 mod world;
 
 pub use command::{Command, Param};
@@ -54,6 +55,7 @@ pub use packet::{PacketEvent, PacketReader, PacketWriter, listen_packets};
 pub use player::{GameMode, PlayerInfo, Slot};
 pub use skin::{Image, Skin, WearModel};
 pub use storage::Storage;
+pub use view::{CameraLook, Drive, Facing, Hud};
 pub use world::{Explosion, Found, Generator, Particle, Ray, Target, World};
 
 /// A player online (identified by name).
@@ -582,6 +584,15 @@ pub trait Plugin {
     fn on_skin_change(&mut self, player: &Player) -> bool {
         true
     }
+    /// A player does an emote (its UUID). Return false and nobody else sees it.
+    fn on_emote(&mut self, player: &Player, emote: &str) -> bool {
+        true
+    }
+    /// What the player in the front seat of an entity of this plugin presses, 20 times a second;
+    /// only after `listen(&["drive"])`. Move the entity with [`Entity::move_to`].
+    fn on_drive(&mut self, player: &Player, entity: Entity, keys: &Drive) {}
+    /// A player got off an entity of this plugin, or was taken off it.
+    fn on_stand_up(&mut self, player: &Player, entity: Entity) {}
     /// A packet asked for with [`listen_packets`]. Return false and the server ignores it.
     fn on_packet(&mut self, event: &PacketEvent) -> bool {
         true
@@ -865,6 +876,18 @@ pub fn dispatch(plugin: &mut dyn Plugin, event: &[u8]) {
                 _ => plugin.on_effect(&player(), text("effect"), e["level"].as_u64().unwrap_or(1) as u32, e["seconds"].as_u64().map(|s| s as u32)),
             };
             if !allowed {
+                call(json!({"op": "cancel"}));
+            }
+        }
+        "stand_up" => plugin.on_stand_up(&player(), Entity::from_id(e["entity"].as_i64().unwrap_or(0))),
+        "drive" => {
+            let f = |k: &str| e[k].as_f64().unwrap_or(0.0) as f32;
+            let keys =
+                Drive { side: f("side"), forward: f("forward"), jump: e["jump"] == true, sprint: e["sprint"] == true, yaw: f("yaw"), pitch: f("pitch") };
+            plugin.on_drive(&player(), Entity::from_id(e["entity"].as_i64().unwrap_or(0)), &keys)
+        }
+        "emote" => {
+            if !plugin.on_emote(&player(), e["emote"].as_str().unwrap_or_default()) {
                 call(json!({"op": "cancel"}));
             }
         }

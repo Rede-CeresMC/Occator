@@ -198,6 +198,8 @@
   <tr><td><code>on_container_open(player, block)</code></td><td>a chest, furnace, crafting table… is about to open</td></tr>
   <tr><td><code>on_container_close(player, block)</code></td><td>news: it was closed</td></tr>
   <tr><td><code>on_launch(player, projectile)</code></td><td>about to shoot or throw (<code>arrow</code>, <code>snowball</code>, <code>ender_pearl</code>, <code>trident</code>, <code>firework_rocket</code>…). Refused: the item is not spent</td></tr>
+  <tr><td><code>on_emote(player, emote)</code></td><td>someone does an emote (its UUID). Refused: the others do not see it</td></tr>
+  <tr><td><code>on_stand_up(player, entity)</code></td><td>news: the player got off an entity of the plugin</td></tr>
   <tr><td><code>on_reel(player, target, fish)</code></td><td>they pull the fishing rod in: <code>target</code> is the player on the hook, <code>fish</code> when something bit. Refused: the hook just comes back</td></tr>
 </table>
 <pre><code class="language-rust">fn on_any_command(&amp;mut self, player: &amp;Player, line: &amp;str) -&gt; bool {
@@ -209,7 +211,7 @@
 }</code></pre>
 
 <h2 id="listen">Frequent events</h2>
-<p>These can happen many times a second, so they only come to a plugin that asked, usually in <code>on_enable</code>: <code>listen(&amp;["move", "toggle"])</code>. All but <code>on_swing</code> return <code>false</code> to refuse.</p>
+<p>These can happen many times a second, so they only come to a plugin that asked, usually in <code>on_enable</code>: <code>listen(&amp;["move", "toggle"])</code>. All but <code>on_swing</code> and <code>on_drive</code> return <code>false</code> to refuse.</p>
 <table>
   <tr><th>listen</th><th>Event</th><th>When</th></tr>
   <tr><td><code>move</code></td><td><code>on_move</code></td><td>walked into another block (not every small step). Refused: back to where they were</td></tr>
@@ -221,6 +223,7 @@
   <tr><td><code>inventory</code></td><td><code>on_inventory_move</code></td><td>moves an item in the inventory or in an open container: <code>item</code>, <code>count</code>, <code>from</code>, <code>to</code>, <code>replaced</code>, <code>container</code></td></tr>
   <tr><td><code>heal</code></td><td><code>on_heal</code></td><td>about to get health back: <code>amount</code> can be changed, <code>cause</code> is <code>food</code>, <code>regeneration</code> or <code>potion</code>, and <code>event.cancel()</code> refuses</td></tr>
   <tr><td><code>effect</code></td><td><code>on_effect</code>, <code>on_effect_end</code></td><td>about to get an effect: name, level and seconds (<code>None</code>: it does not end). The second one tells when it ends or is taken away</td></tr>
+  <tr><td><code>drive</code></td><td><code>on_drive</code></td><td>what the driver of an entity of the plugin presses, 20 times a second: <code>side</code>, <code>forward</code>, <code>jump</code>, <code>sprint</code>, <code>yaw</code>, <code>pitch</code>. Cannot be refused</td></tr>
   <tr><td><code>block_change</code></td><td><code>on_block_change</code></td><td>a block is about to change by itself: <code>cause</code> is <code>liquid</code> (water and lava flowing, drying or hardening), <code>growth</code> (plants, leaves, fire going out, copper) or <code>fall</code> (sand). Refused: it stays. This is how water stops at the edge of a plot</td></tr>
 </table>
 <pre><code class="language-rust">// double jump: allowed to fly, but the attempt becomes a jump

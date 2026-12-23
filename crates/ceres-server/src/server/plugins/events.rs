@@ -11,12 +11,12 @@ const MAX_EVENT_CHAIN: usize = 4096;
 /// questions inside questions (plugin A hurts a player, B answers by hurting another...)
 const MAX_DEPTH: usize = 8;
 /// Frequent events: only for the plugins that asked for them (`listen`).
-const OPT_IN: [&str; 10] = ["block_punch", "pickup", "move", "swing", "toggle", "held_item", "inventory", "heal", "effect", "block_change"];
+const OPT_IN: [&str; 11] = ["drive", "block_punch", "pickup", "move", "swing", "toggle", "held_item", "inventory", "heal", "effect", "block_change"];
 
 type Fields = serde_json::Map<String, Value>;
 
 impl Server {
-    fn wants(&self, idx: usize, kind: &str) -> bool {
+    pub(crate) fn wants(&self, idx: usize, kind: &str) -> bool {
         self.plugins.list.get(idx).is_some_and(|p| p.enabled && (!OPT_IN.contains(&kind) || p.listen.contains(kind)))
     }
 

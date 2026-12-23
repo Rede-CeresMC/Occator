@@ -9,6 +9,7 @@ mod general;
 mod inventory;
 mod item;
 pub(crate) use item::lock_of;
+mod picture;
 mod player;
 mod storage;
 mod world;
@@ -29,6 +30,7 @@ impl Server {
             Some("inv") => self.inventory_api(op, a),
             Some("world") => self.world_api(op, a),
             Some("block") => self.block_api(&plugin, op, a),
+            Some("map") => self.map_api(&plugin, op, a),
             Some("entity") => self.entity_api(&plugin, op, a),
             Some("http") | Some("sql") => self.outside_api(&plugin, op, a),
             Some("plugin") => self.plugin_link_api(&plugin, op, a),

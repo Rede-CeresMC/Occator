@@ -7,6 +7,8 @@ use ceres_protocol::{ItemDesc, Meta, PlayerInfo, meta_key};
 use serde_json::json;
 
 const CLICK_REACH: f32 = 8.0;
+/// metadata: which seat steers
+const CONTROLLING_SEAT: u32 = 74;
 
 pub(crate) enum Look {
     /// any entity of the game or of a pack ("minecraft:villager_v2")
@@ -42,6 +44,10 @@ pub(crate) struct Puppet {
     pub mark_variant: Option<i32>,
     /// `[width, height]` of the box that is clicked (before the scale)
     pub size: Option<[f32; 2]>,
+    /// who sits on it, and where
+    pub riders: Vec<(SessionId, [f32; 3])>,
+    /// steered by whoever sits in front: the jump key does not throw them off
+    pub vehicle: bool,
     /// on its way somewhere
     pub walk: Option<walkers::Walk>,
 }
@@ -75,10 +81,14 @@ impl Puppet {
 
     fn meta(&self, air: i32) -> Vec<Meta> {
         let mut flags: i64 = 1 << 16; // immobile, no gravity
+        let mut m = Vec::new();
+        if self.vehicle {
+            flags |= (1 << 8) | (1 << 44) | (1 << 45); // saddled, steered with the keys, jumps
+            m.push(Meta::Byte(CONTROLLING_SEAT, 0));
+        }
         if !self.name.is_empty() {
             flags |= (1 << 14) | (1 << 15); // name shown, from any distance
         }
-        let mut m = Vec::new();
         if let Some(f) = self.fuse {
             flags |= 1 << 10; // ignited
             m.push(Meta::Int(meta_key::FUSE_LENGTH, f));
@@ -117,7 +127,9 @@ impl Puppet {
 
     fn packets(&self, air: i32) -> Vec<Vec<u8>> {
         let meta = self.meta(air);
-        let entity = |kind: &str| protocol::add_entity(self.eid, kind, self.pos, [0.0; 3], self.pitch, self.yaw, self.yaw, &[], &meta);
+        // no bar over the hotbar while the jump key is held
+        let attributes: &[_] = if self.vehicle { &[("minecraft:horse.jump_strength", 0.0, 0.0, 0.0)] } else { &[] };
+        let entity = |kind: &str| protocol::add_entity(self.eid, kind, self.pos, [0.0; 3], self.pitch, self.yaw, self.yaw, attributes, &meta);
         let mut out = match &self.look {
             Look::Entity(kind) => vec![entity(kind)],
             Look::Text | Look::Block(_) => vec![entity("minecraft:falling_block")],
@@ -177,7 +189,8 @@ impl Server {
     }
 
     fn show_puppet(&mut self, i: usize) {
-        let pks = self.puppets[i].packets(self.gd.air_id);
+        let mut pks = self.puppets[i].packets(self.gd.air_id);
+        pks.extend(self.rider_packets(i));
         self.to_viewers(i, pks);
     }
 
@@ -192,6 +205,12 @@ impl Server {
     }
 
     pub(crate) fn remove_puppet(&mut self, i: usize) {
+        let eid = self.puppets[i].eid;
+        while let Some((sid, _)) = self.puppets[i].riders.pop() {
+            self.dismount(sid);
+        }
+        // a plugin may have answered by removing others
+        let Some(i) = self.puppets.iter().position(|p| p.eid == eid) else { return };
         self.hide_puppet(i);
         self.puppets.swap_remove(i);
     }
@@ -212,8 +231,10 @@ impl Server {
     /// Who sees it from now on. Those who already saw it and still do get nothing: no flicker.
     pub(crate) fn change_viewers(&mut self, i: usize, viewers: Option<HashSet<String>>) {
         let before = std::mem::replace(&mut self.puppets[i].viewers, viewers);
+        let mut show = self.puppets[i].packets(self.gd.air_id);
+        show.extend(self.rider_packets(i));
         let pup = &self.puppets[i];
-        let (show, hide) = (pup.packets(self.gd.air_id), protocol::remove_actor(pup.eid));
+        let hide = protocol::remove_actor(pup.eid);
         for p in self.players.values_mut().filter(|p| p.state == State::Spawned && p.world == pup.world) {
             let saw = before.as_ref().is_none_or(|v| v.contains(&p.name.to_ascii_lowercase()));
             match (saw, pup.seen_by(p)) {
@@ -227,6 +248,12 @@ impl Server {
     pub(crate) fn move_puppet(&mut self, i: usize, pos: [f32; 3], yaw: f32, pitch: f32) {
         let p = &mut self.puppets[i];
         (p.pos, p.yaw, p.pitch) = (pos, yaw, pitch);
+        for (sid, seat) in &self.puppets[i].riders {
+            let eyes = self.puppets[i].eyes_in(*seat);
+            if let Some(q) = self.players.get_mut(sid) {
+                q.pos = eyes;
+            }
+        }
         let pk = self.puppet_move_packet(i, yaw, pitch);
         self.to_viewers(i, vec![pk]);
     }
@@ -241,21 +268,19 @@ impl Server {
     }
 
     pub(crate) fn remove_puppets_of(&mut self, plugin: &str) {
-        for i in (0..self.puppets.len()).rev() {
-            if self.puppets[i].plugin == plugin {
-                self.remove_puppet(i);
-            }
+        while let Some(i) = self.puppets.iter().position(|p| p.plugin == plugin) {
+            self.remove_puppet(i);
         }
     }
 
     pub(crate) fn send_world_puppets(&mut self, sid: SessionId) {
-        let air = self.gd.air_id;
-        let Some(p) = self.players.get_mut(&sid) else { return };
-        for pup in &self.puppets {
-            if pup.seen_by(p) {
-                p.out.extend(pup.packets(air));
-            }
+        let Some(p) = self.players.get(&sid) else { return };
+        let mut out = Vec::new();
+        for (i, pup) in self.puppets.iter().enumerate().filter(|(_, pup)| pup.seen_by(p)) {
+            out.extend(pup.packets(self.gd.air_id));
+            out.extend(self.rider_packets(i));
         }
+        self.players.get_mut(&sid).unwrap().out.extend(out);
     }
 
     /// A click on an entity: true when it was a puppet. Its plugin hears about it.

@@ -60,6 +60,12 @@ for (turn, at) in [[100, 64, 0], [0, 64, 100], [-100, 64, 0], [0, 64, -100]].int
     arena.place_area("ilhas/gelo.mcstructure", at, turn as u8, false)?;
 }</code></pre>
 
+<h2 id="pictures">Imagens em mapas e molduras</h2>
+<p><code>Item::picture(name, &amp;image)</code> dá um mapa com uma imagem (<code>Image::read_png</code> lê uma da pasta do plugin). Usar o mesmo nome de novo troca a imagem dos mapas que já existem: serve para um quadro que se atualiza. <code>world.hang_picture</code> pendura uma imagem de vários blocos numa parede, em molduras, e <code>world.set_frame</code> põe qualquer item numa moldura.</p>
+<pre><code class="language-rust">let image = Image::read_png("season.png")?;
+// 4 por 2 blocos, olhando para o sul; o canto é o de cima, à esquerda de quem olha
+World::new("Lobby").hang_picture("season", &amp;image, [10, 75, 20], Facing::South, [4, 2])?;</code></pre>
+
 <h2 id="rules">Regras</h2>
 <p>Cada mundo tem as suas, mudadas com <code>set_rules</code>; as que você não citar ficam como estavam. <em>survival</em> quer dizer: ligada só com <code>survival=on</code>.</p>
 <table>

@@ -23,7 +23,7 @@ impl Teste {
 
 impl Plugin for Teste {
     fn on_enable(&mut self) {
-        listen(&["pickup", "move", "toggle", "held_item", "swing", "inventory", "heal", "effect", "block_change"]);
+        listen(&["pickup", "move", "toggle", "held_item", "swing", "inventory", "heal", "effect", "block_change", "drive"]);
         register_command("formteste", "Teste de formulário");
         register_command("formcampos", "Teste de formulário com campos");
         register_command("placar", "Teste de scoreboard e bossbar");
@@ -236,6 +236,22 @@ impl Plugin for Teste {
         broadcast(&format!("chegou {} {reached}", entity.id()));
     }
 
+    fn on_drive(&mut self, player: &Player, entity: Entity, keys: &Drive) {
+        player.send_message(&format!("dirige {} {} {} {} {:.0}", entity.id(), keys.side, keys.forward, keys.jump, keys.yaw));
+        if let Some((_, [x, y, z])) = entity.position().filter(|_| keys.forward > 0.0) {
+            entity.move_to([x + 1.0, y, z], 90.0, 0.0);
+        }
+    }
+
+    fn on_stand_up(&mut self, player: &Player, entity: Entity) {
+        broadcast(&format!("desceu {} {}", player.name, entity.id()));
+    }
+
+    fn on_emote(&mut self, _player: &Player, emote: &str) -> bool {
+        broadcast(&format!("emote {emote}"));
+        self.mode != "nega"
+    }
+
     fn on_entity_click(&mut self, player: &Player, entity: Entity, attack: bool) {
         entity.set_name("clicado");
         player.send_message(&format!("clique {} {attack}", entity.id()));
@@ -344,6 +360,22 @@ fn typed_api(player: &Player) -> Result<(), String> {
     check(player.item(Slot::Boots).is_some_and(|b| b.color == Some(0x00ff00) && b.unbreakable), "bota")?;
     check(player.add_item(&Item::new("emerald").count(5)) == 0 && player.take_item("emerald", 3), "esmeraldas")?;
     check(player.count_item("emerald") == 2 && !player.take_item("emerald", 3), "preco")?;
+
+    let mut image = Image::new(2, 1);
+    image.set_pixel(0, 0, [255, 0, 0, 255]);
+    image.set_pixel(1, 0, [0, 0, 255, 255]);
+    let here = World::new(&info.world);
+    let wall = [info.pos[0] as i32, info.pos[1] as i32 + 3, info.pos[2] as i32];
+    here.hang_picture("bandeira", &image, wall, Facing::South, [2, 1])?;
+    let frame = here.block_state(wall[0] + 1, wall[1], wall[2]).unwrap_or_default();
+    check(frame.contains("facing_direction=3") && frame.contains("item_frame_map_bit"), &frame)?;
+    check(Item::picture("bandeira 0 0", &Image::new(128, 128))?.id == "minecraft:filled_map", "mapa")?;
+    for x in 0..2 {
+        here.set_block(wall[0] + x, wall[1], wall[2], "air")?;
+    }
+    player.camera_at(near, CameraLook::At(far), 0.5);
+    player.camera_own();
+    player.show_hud(&Hud::ALL, true);
 
     let map = World::create("tipos_mapa", Generator::Void)?;
     map.fill([0, 70, 0], [4, 70, 4], "red_wool", None)?;
