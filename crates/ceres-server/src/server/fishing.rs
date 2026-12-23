@@ -66,7 +66,8 @@ impl Server {
         let (pitch, yaw) = (rot[0].to_radians(), rot[1].to_radians());
         let dir = [-yaw.sin() * pitch.cos(), -pitch.sin(), yaw.cos() * pitch.cos()];
         let jitter = || (rand::random::<f32>() - 0.5) * 0.03;
-        let motion = [dir[0] * 0.6 + jitter(), dir[1] * 0.6 + 0.1 + jitter(), dir[2] * 0.6 + jitter()];
+        let speed = self.rules(world).rod_speed;
+        let motion = dir.map(|d| d * speed + jitter());
         let start = [pos[0] + dir[0] * 0.4, pos[1] - 0.2, pos[2] + dir[2] * 0.4];
         let bid = self.next_entity_id;
         self.next_entity_id += 1;
@@ -181,27 +182,32 @@ impl Server {
             let mut new_state = state;
             match state {
                 State::Flying => {
-                    let next = [pos[0] + motion[0], pos[1] + motion[1], pos[2] + motion[2]];
-                    // anything with a body on the way gets hooked
-                    let caught = self.entity_at(world, next, None, true).filter(|e| *e != mobs::Ent::Player(owner));
-                    if let Some(e) = caught {
-                        new_state = State::Hooked(e);
-                        new_pos = next;
-                    } else {
+                    let (gravity, drag) = (self.rules(world).rod_gravity, self.rules(world).rod_drag);
+                    // a fast bobber goes over a body in one tick: look along the way
+                    let steps = (motion.iter().map(|m| m * m).sum::<f32>().sqrt() / 0.4).ceil().clamp(1.0, 25.0);
+                    for _ in 0..steps as u32 {
+                        let next = [new_pos[0] + motion[0] / steps, new_pos[1] + motion[1] / steps, new_pos[2] + motion[2] / steps];
+                        // anything with a body on the way gets hooked
+                        if let Some(e) = self.entity_at(world, next, None, true).filter(|e| *e != mobs::Ent::Player(owner)) {
+                            (new_state, new_pos) = (State::Hooked(e), next);
+                            break;
+                        }
                         let (solid, water) = block_at(self, next);
                         if water {
-                            new_state = State::Water;
-                            new_pos = next;
-                            motion = [0.0; 3];
+                            (new_state, new_pos) = (State::Water, next);
                             self.broadcast(&protocol::level_sound_event("splash", next, -1), |_, q| q.world == world);
-                        } else if solid {
-                            new_state = State::Ground;
-                            motion = [0.0; 3];
-                        } else {
-                            new_pos = next;
-                            motion = [motion[0] * 0.92, motion[1] * 0.92 - 0.03, motion[2] * 0.92];
+                            break;
                         }
+                        if solid {
+                            new_state = State::Ground;
+                            break;
+                        }
+                        new_pos = next;
                     }
+                    motion = match new_state {
+                        State::Flying => [motion[0] * drag, motion[1] * drag - gravity, motion[2] * drag],
+                        _ => [0.0; 3],
+                    };
                 }
                 State::Water => {
                     // float at the surface

@@ -299,7 +299,9 @@ impl Server {
         *self.block_kinds.entry(id).or_insert_with(|| classify(gd.block_name(id), gd.is_replaceable(id)))
     }
 
-    fn around(&mut self, world: usize, feet: [f32; 3]) -> Around {
+    /// `from`: the feet one input ago. The client falls first and moves sideways after, so a body that
+    /// landed on an edge may already be past it: what it touched on the way down counts as support.
+    fn around(&mut self, world: usize, feet: [f32; 3], from: [f32; 3]) -> Around {
         let mut a = Around { slip: 0.6, ..Around::default() };
         let cell = |v: f32| v.floor() as i32;
         let (x0, x1) = (cell(feet[0] - 0.299), cell(feet[0] + 0.299));
@@ -317,6 +319,19 @@ impl Server {
                         _ => a.support = true,
                     }
                     a.slip = a.slip.max(slip);
+                }
+            }
+        }
+        let near = (feet[0] - from[0]).abs().max((feet[2] - from[2]).abs()) < 1.0;
+        if !a.support && near && feet[1] <= from[1] {
+            let under = cell(feet[1] - 0.01);
+            // fences and walls are one and a half blocks tall
+            let tall = (0.45..0.55).contains(&(feet[1] - feet[1].floor()));
+            for y in under - i32::from(tall)..=under {
+                for x in cell(from[0] - 0.299)..=cell(from[0] + 0.299) {
+                    for z in cell(from[2] - 0.299)..=cell(from[2] + 0.299) {
+                        a.support |= !matches!(self.block_kind(world, [x, y, z]).0, Kind::Air | Kind::Loose);
+                    }
                 }
             }
         }
@@ -361,7 +376,7 @@ impl Server {
         if exempt || !sent {
             g.moved_by_server(30);
         } else {
-            let around = self.around(world, feet);
+            let around = self.around(world, feet, [old_pos[0], old_pos[1] - EYE_HEIGHT, old_pos[2]]);
             let step = Step { feet, around, speed, jump, eating };
             let wall = |at: [f32; 3]| {
                 (0..2).any(|dy| {

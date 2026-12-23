@@ -17,6 +17,8 @@ pub(crate) struct WorldRules {
     pub block_drops: bool,
     /// explosions break blocks
     pub explosions: bool,
+    /// running, jumping and fighting make hungry (without it only the Hunger effect does)
+    pub exhaustion: bool,
     /// plants grow, leaves fall, ice melts, fire spreads
     pub random_ticks: bool,
     /// water and lava flow
@@ -43,6 +45,10 @@ pub(crate) struct WorldRules {
     /// how far a hit reaches (eyes to the body)
     pub reach: f32,
     pub criticals: bool,
+    /// a cast fishing bobber: speed (blocks per tick), fall per tick and what is left of the speed each tick
+    pub rod_speed: f32,
+    pub rod_gravity: f32,
+    pub rod_drag: f32,
     /// everything a player deals is multiplied by this
     pub damage_factor: f32,
     /// the anti-cheat watches this world (when it is on at all)
@@ -55,6 +61,7 @@ impl WorldRules {
             pvp: cfg.pvp,
             hunger: cfg.survival,
             natural_regen: true,
+            exhaustion: true,
             fall_damage: true,
             fire_damage: true,
             drowning: true,
@@ -75,6 +82,9 @@ impl WorldRules {
             hit_delay: 10,
             reach: 6.0,
             criticals: true,
+            rod_speed: 1.1,
+            rod_gravity: 0.03,
+            rod_drag: 0.92,
             damage_factor: 1.0,
             anticheat: true,
         }
@@ -97,6 +107,7 @@ impl WorldRules {
                 "pvp" => set!(pvp, b),
                 "hunger" => set!(hunger, b),
                 "natural_regen" => set!(natural_regen, b),
+                "exhaustion" => set!(exhaustion, b),
                 "fall_damage" => set!(fall_damage, b),
                 "fire_damage" => set!(fire_damage, b),
                 "drowning" => set!(drowning, b),
@@ -117,6 +128,9 @@ impl WorldRules {
                 "hit_delay" => set!(hit_delay, f.map(|f| f.clamp(0.0, 200.0) as u8)),
                 "reach" => set!(reach, f.map(|f| f.clamp(0.0, 32.0))),
                 "criticals" => set!(criticals, b),
+                "rod_speed" => set!(rod_speed, f.map(|f| f.clamp(0.0, 10.0))),
+                "rod_gravity" => set!(rod_gravity, f.map(|f| f.clamp(0.0, 2.0))),
+                "rod_drag" => set!(rod_drag, f.map(|f| f.clamp(0.0, 1.0))),
                 "damage_factor" => set!(damage_factor, f.map(|f| f.max(0.0))),
                 "anticheat" => set!(anticheat, b),
                 _ => unknown.push(k.clone()),
@@ -127,7 +141,7 @@ impl WorldRules {
 
     pub(crate) fn to_json(self) -> serde_json::Value {
         serde_json::json!({
-            "pvp": self.pvp, "hunger": self.hunger, "natural_regen": self.natural_regen,
+            "pvp": self.pvp, "hunger": self.hunger, "natural_regen": self.natural_regen, "exhaustion": self.exhaustion,
             "fall_damage": self.fall_damage, "fire_damage": self.fire_damage, "drowning": self.drowning,
             "keep_inventory": self.keep_inventory, "block_drops": self.block_drops, "explosions": self.explosions,
             "random_ticks": self.random_ticks, "liquids": self.liquids, "mob_spawning": self.mob_spawning,
@@ -135,6 +149,7 @@ impl WorldRules {
             "void_y": self.void_y, "void_damage": self.void_damage,
             "kb_horizontal": self.kb_horizontal, "kb_vertical": self.kb_vertical, "kb_enchant": self.kb_enchant,
             "hit_delay": self.hit_delay, "reach": self.reach, "criticals": self.criticals,
+            "rod_speed": self.rod_speed, "rod_gravity": self.rod_gravity, "rod_drag": self.rod_drag,
             "damage_factor": self.damage_factor, "anticheat": self.anticheat,
         })
     }

@@ -123,6 +123,16 @@ def fighter(b):
     b.physics(d > 1.5, d > 2.0 and b.ticks % 4 == 0)
     if b.distance(foe) <= 2.95 and b.ticks % 2 == 0: b.hit(b.foe.eid)
 
+def hopper(b):
+    """Jumps along rows of blocks with gaps: the client falls first and moves sideways after, so it
+    often leaves the edge in the same tick it lands on it, and jumps from there."""
+    z = b.feet[2] - b.home[2]
+    if abs(z) > 14: b.yaw = 180.0 if z > 0 else 0.0
+    row = any(math.floor(b.feet[2] + e) % 3 == 0 for e in (-0.3, 0.3))
+    b.floor = G + 1 if row and b.feet[1] >= G + 1 else G
+    b.physics(random.random() < 0.95, random.random() < 0.8)
+    b.left = getattr(b, "left", 0) + (b.ground and b.feet[1] == G + 1 and all(math.floor(b.feet[2] + e) % 3 for e in (-0.3, 0.3)))
+
 def homely(b):
     """Walks back to its place when it was pushed away."""
     dx, dz = b.home[0] - b.feet[0], b.home[2] - b.feet[2]
@@ -151,7 +161,7 @@ def blind(b):
     b.yaw += 180
     if b.ticks % 6 == 0: b.hit(b.foe.eid)
 
-fair = [Bot("Corredor", 2), Bot("Corredor2", 7), Bot("LutaA", 3), Bot("LutaB", 6), Bot("LutaC", 1), Bot("LutaD", 0)]
+fair = [Bot("Corredor", 2), Bot("Corredor2", 7), Bot("LutaA", 3), Bot("LutaB", 6), Bot("LutaC", 1), Bot("LutaD", 0), Bot("Beirada", 1)]
 flying, speeding, timing = Bot("Voador", 1), Bot("Rapido", 1), Bot("Relogio", 1)
 heavy, puncher = Bot("SemKb", 2), Bot("Batedor", 1)
 far, blindman, dummy = Bot("Longe", 2), Bot("Costas", 2), Bot("Alvo", 1)
@@ -181,7 +191,7 @@ def api(op, **f):
 
 G = 4.0  # floor of the flat world
 places = {fair[0]: (0, 0), fair[1]: (0, 40), fair[2]: (40, 0), fair[3]: (43, 0), fair[4]: (40, 40), fair[5]: (42, 40),
-          flying: (-25, 0), speeding: (-30, 25), timing: (-25, 50), heavy: (0, -30), puncher: (0, -32.5),
+          fair[6]: (70, 0), flying: (-25, 0), speeding: (-30, 25), timing: (-25, 50), heavy: (0, -30), puncher: (0, -32.5),
           far: (25, -35.7), dummy: (25, -30), blindman: (25, -28)}
 for b, (x, z) in places.items():
     b.floor = G
@@ -190,6 +200,9 @@ for b, (x, z) in places.items():
 for b in bots:
     api("player.set", player=b.name, fields={"max_health": 1000, "health": 1000})
     b.back = 0
+
+for z in range(-30, 31, 3):
+    api("block.fill", world="world", **{"from": {"x": 68, "y": 4, "z": z}, "to": {"x": 73, "y": 4, "z": z}}, block="minecraft:glass")
 
 def play(jobs, seconds):
     errors = []
@@ -218,7 +231,7 @@ for b in bots: b.back = b.hurt = 0
 start = len(open(LOG, encoding="utf-8", errors="replace").read())
 def by_name(b):
     return {flying: flyer, speeding: speeder, puncher: still_hitter, far: far_hitter, blindman: blind, heavy: stand, dummy: homely,
-            timing: runner, fair[0]: runner, fair[1]: runner}.get(b, fighter)
+            timing: runner, fair[0]: runner, fair[1]: runner, fair[6]: hopper}.get(b, fighter)
 play([(b, by_name(b), 26.0 if b is timing else 20.0) for b in bots], SECONDS)
 n = len(admin.received); command("/tps", 0.6)
 print("  info ", [d[4:].decode("utf-8", "replace") for p, d in admin.received[n:] if p == 0x09][-1:])
@@ -226,7 +239,8 @@ f = flags(start)
 print("  info  flagged:", {k: sorted(v) for k, v in f.items()}, flush=True)
 for b in fair + [puncher, dummy]:
     check(b.name not in f, f"{b.name} plays fair and is not flagged ({b.hurt} pushes)")
-check(min(b.hurt for b in fair[2:]) >= 5, "the fair fighters really hit each other")
+check(fair[6].left >= 2, f"{fair[6].name} left the edge as it landed {fair[6].left} times")
+check(min(b.hurt for b in fair[2:6]) >= 5, "the fair fighters really hit each other")
 for b, what in ((flying, "fly"), (speeding, "speed"), (timing, "timer"), (heavy, "velocity"), (far, "reach"), (blindman, "aura")):
     check(what in f.get(b.name, ()), f"{b.name} is flagged for {what}")
 check(all(b.back == 0 for b in bots), f"alert mode moves nobody {[(b.name, b.back) for b in bots if b.back]}")

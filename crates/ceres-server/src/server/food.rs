@@ -308,6 +308,9 @@ impl Server {
             p.exhaustion = 0.0;
             p.hunger = 20.0;
         }
+        if !rules.exhaustion && !p.effects.contains_key(&effects::effect::HUNGER) {
+            p.exhaustion = 0.0;
+        }
         let before = (p.hunger, p.saturation, p.health);
         if difficulty == 0 && p.hunger < 20.0 && ticks % 20 == 0 {
             p.hunger += 1.0;
@@ -324,7 +327,7 @@ impl Server {
         let (mut starve, mut regen) = (false, false);
         if !rules.natural_regen {
             // only plugins, potions and food effects heal
-        } else if p.health < p.ext.max_health && rules.hunger && p.saturation > 0.0 && p.hunger >= 20.0 {
+        } else if p.health < p.ext.max_health && rules.hunger && rules.exhaustion && p.saturation > 0.0 && p.hunger >= 20.0 {
             // the quick healing costs food: without hunger only the slow one is left
             if p.food_timer >= 10 {
                 p.food_timer = 0;
