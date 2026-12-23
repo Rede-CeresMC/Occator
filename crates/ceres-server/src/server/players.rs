@@ -291,15 +291,14 @@ impl Server {
         if let Some(t) = p.teleport_to {
             let d2: f32 = (0..3).map(|i| (pos[i] - t[i]).powi(2)).sum();
             if d2 > 1.0 {
-                return Ok(()); // still moving from before the teleport
+                self.keys_only(sid, r); // still moving from before the teleport
+                return Ok(());
             }
             p.teleport_to = None;
             p.ext.guard.arrived(t);
         }
-        if !self.guard_input(sid, pos, pitch) {
-            return Ok(());
-        }
-        if !self.move_allowed(sid, pos) {
+        if !self.guard_input(sid, pos, pitch) || !self.move_allowed(sid, pos) {
+            self.keys_only(sid, r);
             return Ok(());
         }
         let Some(p) = self.players.get_mut(&sid) else { return Ok(()) };
@@ -322,8 +321,7 @@ impl Server {
         if !spawned {
             return Ok(());
         }
-        let legacy = self.players.get(&sid).is_some_and(|p| p.protocol == protocol::compat::PROTOCOL_2193);
-        match protocol::read_auth_input_tail(r, legacy) {
+        match self.read_tail(sid, r) {
             Ok(tail) => {
                 self.apply_input_flags(sid, &tail);
                 if seat.is_some() {
@@ -348,6 +346,21 @@ impl Server {
             }
         }
         Ok(())
+    }
+
+    fn read_tail(&self, sid: SessionId, r: &mut R) -> Res<protocol::AuthInputTail> {
+        let legacy = self.players.get(&sid).is_some_and(|p| p.protocol == protocol::compat::PROTOCOL_2193);
+        protocol::read_auth_input_tail(r, legacy)
+    }
+
+    /// An input whose position does not count. The game tells only once that a key was pressed or let
+    /// go: without this, whoever stops sneaking during a teleport stays sneaking.
+    fn keys_only(&mut self, sid: SessionId, r: &mut R) {
+        if self.players.get(&sid).is_some_and(|p| p.state == State::Spawned)
+            && let Ok(tail) = self.read_tail(sid, r)
+        {
+            self.apply_input_flags(sid, &tail);
+        }
     }
 
     fn apply_input_flags(&mut self, sid: SessionId, tail: &protocol::AuthInputTail) {
