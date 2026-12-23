@@ -24,6 +24,7 @@
   <tr><td><code>.fill_mix(from, to, &amp;[("stone", 80.0), ("coal_ore", 20.0)])</code></td><td>fills a box drawing each block by weight (a mine)</td></tr>
   <tr><td><code>.set_blocks(&amp;[([x, y, z], "stone")])</code></td><td>many blocks at once</td></tr>
   <tr><td><code>.ray(from, direction, max, solid)</code></td><td>the first thing on a line of up to 256 blocks (<a href="#ray">below</a>)</td></tr>
+  <tr><td><code>.ray_blocks(from, direction, max, solid)</code></td><td>the same, through players and entities: only blocks stop the line (to move a vehicle with people on it)</td></tr>
   <tr><td><code>.can_see(from, to)</code></td><td>nothing solid between two places</td></tr>
   <tr><td><code>.save_area(from, to, "house.mcstructure")</code>, <code>.place_area(file, at, turn, air)</code></td><td>keeps a piece of the world and puts it somewhere else (<a href="#areas">below</a>)</td></tr>
   <tr><td><code>.container(x, y, z)</code>, <code>.set_container(x, y, z, &amp;items)</code>, <code>.set_container_slot(...)</code></td><td>what a chest, barrel, furnace… holds. Whoever has it open sees the change. A double chest is two blocks of 27</td></tr>

@@ -24,6 +24,7 @@
   <tr><td><code>.fill_mix(from, to, &amp;[("stone", 80.0), ("coal_ore", 20.0)])</code></td><td>preenche sorteando cada bloco pelo peso (uma mina)</td></tr>
   <tr><td><code>.set_blocks(&amp;[([x, y, z], "stone")])</code></td><td>muitos blocos de uma vez</td></tr>
   <tr><td><code>.ray(from, direction, max, solid)</code></td><td>a primeira coisa numa linha de até 256 blocos (<a href="#ray">abaixo</a>)</td></tr>
+  <tr><td><code>.ray_blocks(from, direction, max, solid)</code></td><td>o mesmo, atravessando jogadores e entidades: só blocos param a linha (serve para mover um veículo com gente em cima)</td></tr>
   <tr><td><code>.can_see(from, to)</code></td><td>nada sólido entre dois lugares</td></tr>
   <tr><td><code>.save_area(from, to, "casa.mcstructure")</code>, <code>.place_area(file, at, turn, air)</code></td><td>guarda um pedaço do mundo e põe em outro lugar (<a href="#areas">abaixo</a>)</td></tr>
   <tr><td><code>.container(x, y, z)</code>, <code>.set_container(x, y, z, &amp;items)</code>, <code>.set_container_slot(...)</code></td><td>o que um baú, barril, fornalha… guarda. Quem está com ele aberto vê a mudança. Um baú duplo são dois blocos de 27</td></tr>

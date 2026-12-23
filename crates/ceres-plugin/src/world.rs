@@ -232,6 +232,12 @@ impl World {
         self.ask("block.ray", json!({"x": from[0], "y": from[1], "z": from[2], "dir": direction, "max": max, "solid": solid})).map(|v| Ray::read(&v))
     }
 
+    /// [`World::ray`] through players and entities: only blocks stop it. For what moves around with
+    /// people on it.
+    pub fn ray_blocks(&self, from: [f64; 3], direction: [f64; 3], max: f64, solid: bool) -> Result<Ray, String> {
+        self.ask("block.ray", json!({"x": from[0], "y": from[1], "z": from[2], "dir": direction, "max": max, "solid": solid, "blocks_only": true})).map(|v| Ray::read(&v))
+    }
+
     /// Whether nothing solid is between two places (players and entities do not count).
     pub fn can_see(&self, from: [f64; 3], to: [f64; 3]) -> bool {
         let d = [to[0] - from[0], to[1] - from[1], to[2] - from[2]];
