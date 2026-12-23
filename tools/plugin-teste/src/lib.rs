@@ -23,7 +23,7 @@ impl Teste {
 
 impl Plugin for Teste {
     fn on_enable(&mut self) {
-        listen(&["pickup", "move", "toggle", "held_item", "swing", "inventory", "heal", "effect", "block_change", "drive"]);
+        listen(&["mob_spawn", "mob_hurt", "mob_death", "xp", "smelt", "brew", "pickup", "move", "toggle", "held_item", "swing", "inventory", "heal", "effect", "block_change", "drive"]);
         register_command("formteste", "Teste de formulário");
         register_command("formcampos", "Teste de formulário com campos");
         register_command("placar", "Teste de scoreboard e bossbar");
@@ -230,6 +230,63 @@ impl Plugin for Teste {
         if self.mode == "arena" {
             player.add_item(&Item::new("golden_apple"));
         }
+    }
+
+    fn on_mob_spawn(&mut self, mob: &Mob) -> bool {
+        if self.watching() {
+            broadcast(&format!("nasce {} em {}", mob.kind, mob.world));
+        }
+        self.mode != "tranca"
+    }
+
+    fn on_mob_hurt(&mut self, event: &mut MobHurtEvent) {
+        if self.watching() {
+            let by = event.attacker.as_ref().map_or("ninguém", |p| &p.name);
+            broadcast(&format!("machuca {} {} {} por {by}", event.mob.entity.id(), event.cause, event.amount));
+        }
+        match self.mode.as_str() {
+            "tranca" => event.cancel(),
+            "mata" => event.amount = 1000.0,
+            _ => {}
+        }
+    }
+
+    fn on_mob_death(&mut self, event: &mut MobDeathEvent) {
+        if self.mode == "mata" {
+            broadcast(&format!("morre {} por {}", event.mob.kind, event.killer.as_ref().map_or("ninguém", |p| &p.name)));
+            event.drops = vec![Item::new("minecraft:emerald").count(7)];
+            event.xp = 33;
+        }
+    }
+
+    fn on_xp(&mut self, event: &mut XpEvent) {
+        match self.mode.as_str() {
+            "tranca" => event.cancel(),
+            "mata" => event.amount *= 2,
+            _ => {}
+        }
+    }
+
+    fn on_enchant(&mut self, player: &Player, item: &Item, level: u32) -> bool {
+        self.watch(player, &format!("encanta {} {} {level}", item.id, item.enchants.len()))
+    }
+
+    fn on_bed(&mut self, player: &Player, block: &Block) -> bool {
+        self.watch(player, &format!("deita {}", block.name))
+    }
+
+    fn on_smelt(&mut self, block: &Block, item: &Item, result: &Item) -> bool {
+        if self.watching() {
+            broadcast(&format!("funde {} {} em {}", block.x, item.id, result.id));
+        }
+        self.mode != "tranca"
+    }
+
+    fn on_brew(&mut self, _block: &Block, ingredient: &Item, bottles: &[Item]) -> bool {
+        if self.watching() {
+            broadcast(&format!("prepara {} em {}", ingredient.id, bottles.len()));
+        }
+        true
     }
 
     fn on_entity_arrive(&mut self, entity: Entity, reached: bool) {

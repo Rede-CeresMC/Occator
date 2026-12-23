@@ -181,6 +181,7 @@ impl Server {
         if points > 0 && matches!(cause, "entity_attack" | "projectile" | "entity_explosion" | "block_explosion") {
             amount *= 1.0 - (points.min(20) as f32 * 0.04);
         }
+        let Some(amount) = self.mob_hurt_allowed(m, amount, cause, attacker) else { return false };
         let now = self.ticks;
         m.health -= amount;
         m.hurt_cooldown = 10;
@@ -259,6 +260,7 @@ impl Server {
             Ent::Player(_) => Some("minecraft:player".into()),
         });
         let center = [m.pos[0], m.pos[1] + 0.5, m.pos[2]];
+        let mut dropped: Vec<ItemDesc> = Vec::new();
         let exploded_self = cause == "self_explosion";
         if m.def.is_vehicle() {
             self.vehicle_drop(m, attacker);
@@ -278,10 +280,7 @@ impl Server {
                     difficulty: self.cfg.difficulty,
                     luck: 0.0,
                 };
-                let drops = self.roll_loot(&table, &cx);
-                for it in drops {
-                    self.drop_at(m.world, center, it);
-                }
+                dropped.extend(self.roll_loot(&table, &cx));
             }
             // equipment: picked-up items always, spawn gear sometimes (more with looting)
             let gear: Vec<(ItemDesc, f32)> = [(m.equip.hand.clone(), m.equip.drop_chance[0]), (m.equip.offhand.clone(), m.equip.drop_chance[1])]
@@ -290,13 +289,13 @@ impl Server {
                 .collect();
             for (it, ch) in gear {
                 if !it.is_empty() && by_player && chance(ch + 0.01 * looting as f32) {
-                    self.drop_at(m.world, center, it);
+                    dropped.push(it);
                 }
             }
             if let Some(b) = m.carried_block.take() {
                 if let Some(ce) = self.gd.block_to_item.get(&b).cloned() {
                     if let Some(it) = self.simple_item(&ce.name, 1) {
-                        self.drop_at(m.world, center, it);
+                        dropped.push(it);
                     }
                 }
             }
@@ -306,8 +305,13 @@ impl Server {
             Some(x) => molang::value(x.get("on_death"), 0.0, &q),
             None => 0.0,
         };
-        if xp >= 1.0 && (by_player || pet) {
-            self.spawn_xp(m.world, center, xp as u32);
+        let mut xp = if xp >= 1.0 && (by_player || pet) { xp as u32 } else { 0 };
+        self.mob_died(m, cause, attacker, &mut dropped, &mut xp);
+        for it in dropped {
+            self.drop_at(m.world, center, it);
+        }
+        if xp > 0 {
+            self.spawn_xp(m.world, center, xp);
         }
     }
 

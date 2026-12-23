@@ -1,6 +1,6 @@
 //! Worlds: making, copying, resetting, their rules and their blocks.
 
-use crate::{Item, Player, Value, call, json, try_call};
+use crate::{Entity, Item, Player, Value, call, json, try_call};
 
 /// A world, by folder name. Making one of these does not load it: see [`World::load`].
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -230,6 +230,13 @@ impl World {
     /// the blocks that hold a player count, not plants or water.
     pub fn ray(&self, from: [f64; 3], direction: [f64; 3], max: f64, solid: bool) -> Result<Ray, String> {
         self.ask("block.ray", json!({"x": from[0], "y": from[1], "z": from[2], "dir": direction, "max": max, "solid": solid})).map(|v| Ray::read(&v))
+    }
+
+    /// Brings a real animal or monster to life ("minecraft:zombie"), with everything it does in the
+    /// game. [`Entity::remove`] takes it away without drops.
+    pub fn summon(&self, kind: &str, pos: [f64; 3]) -> Result<Entity, String> {
+        let v = self.ask("world.summon", json!({"type": kind, "x": pos[0], "y": pos[1], "z": pos[2]}))?;
+        v["entity"].as_i64().map(Entity::from_id).ok_or_else(|| "no such mob".into())
     }
 
     /// [`World::ray`] through players and entities: only blocks stop it. For what moves around with

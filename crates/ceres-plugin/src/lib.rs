@@ -45,7 +45,7 @@ mod world;
 pub use command::{Command, Param};
 pub use entity::{Entity, EntityBuilder};
 pub use event::{
-    AttackEvent, BreakEvent, CraftEvent, DamageEvent, DeathEvent, ExplodeEvent, HealEvent, InventoryMove, LoginEvent, Place, ProjectileHitEvent, RespawnEvent, SignEvent,
+    AttackEvent, BreakEvent, CraftEvent, DamageEvent, DeathEvent, ExplodeEvent, HealEvent, InventoryMove, LoginEvent, Mob, MobDeathEvent, MobHurtEvent, Place, ProjectileHitEvent, RespawnEvent, SignEvent, XpEvent,
     TeleportEvent,
 };
 pub use general::{call_plugin, chance, emit, now, random, random_f64, shuffle};
@@ -489,6 +489,36 @@ pub trait Plugin {
     fn on_explode(&mut self, event: &mut ExplodeEvent) {}
     /// A player's projectile hit something. Cancelling removes it with no effect.
     fn on_projectile_hit(&mut self, event: &mut ProjectileHitEvent) {}
+    /// A mob is about to appear: by itself, from an egg, a spawner or a command (its entity does not
+    /// exist yet); only after `listen(&["mob_spawn"])`. Return false to refuse it.
+    fn on_mob_spawn(&mut self, mob: &Mob) -> bool {
+        true
+    }
+    /// Only after `listen(&["mob_hurt"])`.
+    fn on_mob_hurt(&mut self, event: &mut MobHurtEvent) {}
+    /// Only after `listen(&["mob_death"])`.
+    fn on_mob_death(&mut self, event: &mut MobDeathEvent) {}
+    /// A player is about to gain experience; only after `listen(&["xp"])`.
+    fn on_xp(&mut self, event: &mut XpEvent) {}
+    /// A player picked an option of the enchanting table; `item` is how it will come out. Return
+    /// false to refuse it.
+    fn on_enchant(&mut self, player: &Player, item: &Item, level: u32) -> bool {
+        true
+    }
+    /// A player is about to lie down. Return false to keep them up.
+    fn on_bed(&mut self, player: &Player, block: &Block) -> bool {
+        true
+    }
+    /// A furnace is about to finish an item; only after `listen(&["smelt"])`. Return false and it
+    /// starts over.
+    fn on_smelt(&mut self, block: &Block, item: &Item, result: &Item) -> bool {
+        true
+    }
+    /// A brewing stand is about to finish its bottles; only after `listen(&["brew"])`. Return false
+    /// and it starts over.
+    fn on_brew(&mut self, block: &Block, ingredient: &Item, bottles: &[Item]) -> bool {
+        true
+    }
     /// An entity of this plugin sent with `walk_to` or `follow` got there (`reached`), or gave up.
     fn on_entity_arrive(&mut self, entity: Entity, reached: bool) {}
     /// A player pulls their fishing rod in. `target` is the player on the hook, `fish` when something
@@ -874,6 +904,37 @@ pub fn dispatch(plugin: &mut dyn Plugin, event: &[u8]) {
                     plugin.on_book(&player(), &pages, e["title"].as_str())
                 }
                 _ => plugin.on_effect(&player(), text("effect"), e["level"].as_u64().unwrap_or(1) as u32, e["seconds"].as_u64().map(|s| s as u32)),
+            };
+            if !allowed {
+                call(json!({"op": "cancel"}));
+            }
+        }
+        "mob_hurt" => {
+            let mut ev = MobHurtEvent::read(&e);
+            plugin.on_mob_hurt(&mut ev);
+            ev.finish();
+        }
+        "mob_death" => {
+            let mut ev = MobDeathEvent::read(&e);
+            plugin.on_mob_death(&mut ev);
+            ev.finish();
+        }
+        "xp" => {
+            let mut ev = XpEvent::read(&e);
+            plugin.on_xp(&mut ev);
+            ev.finish();
+        }
+        "mob_spawn" | "enchant" | "bed" | "smelt" | "brew" => {
+            let item = |k: &str| Item::read(&e[k]);
+            let allowed = match e["event"].as_str().unwrap_or_default() {
+                "mob_spawn" => plugin.on_mob_spawn(&Mob::read(&e)),
+                "bed" => plugin.on_bed(&player(), &block_of(&e)),
+                "enchant" => item("item").is_none_or(|i| plugin.on_enchant(&player(), &i, e["level"].as_u64().unwrap_or(0) as u32)),
+                "smelt" => item("item").zip(item("result")).is_none_or(|(i, r)| plugin.on_smelt(&block_of(&e), &i, &r)),
+                _ => {
+                    let bottles: Vec<Item> = e["bottles"].as_array().into_iter().flatten().filter_map(Item::read).collect();
+                    item("item").is_none_or(|i| plugin.on_brew(&block_of(&e), &i, &bottles))
+                }
             };
             if !allowed {
                 call(json!({"op": "cancel"}));

@@ -352,8 +352,19 @@ impl Server {
         }
         let mut m = std::mem::take(&mut self.mobs[i]);
         let r = f(self, &mut m);
-        self.mobs[i] = m;
+        self.put_mob_back(i, m);
         Some(r)
+    }
+
+    /// Ends what `mem::take` began. A plugin that ran meanwhile may have closed a world, and with it
+    /// moved the list.
+    fn put_mob_back(&mut self, i: usize, m: Mob) {
+        let free = |o: &Mob| o.entity_id == 0;
+        let at = if self.mobs.get(i).is_some_and(free) { Some(i) } else { self.mobs.iter().position(free) };
+        if let Some(at) = at {
+            self.mobsys.index.insert(m.entity_id, at);
+            self.mobs[at] = m;
+        }
     }
 
     pub(crate) fn is_day(&self, world: usize) -> bool {
@@ -412,7 +423,7 @@ impl Server {
             return None;
         }
         let def = self.mobsys.reg.entity(id)?.clone();
-        if !def.is_mob() {
+        if !def.is_mob() || !self.mob_spawn_allowed(world, &def.id, pos) {
             return None;
         }
         let eid = self.next_entity_id;
@@ -700,12 +711,12 @@ impl Server {
         self.mobsys.villager_attacks.retain(|v| v.3 > cutoff);
         let n = self.mobs.len();
         for i in 0..n {
-            if self.mobs[i].entity_id == 0 || self.mobs[i].gone {
+            if self.mobs.get(i).is_none_or(|m| m.entity_id == 0 || m.gone) {
                 continue;
             }
             let mut m = std::mem::take(&mut self.mobs[i]);
             self.tick_mob(&mut m);
-            self.mobs[i] = m;
+            self.put_mob_back(i, m);
         }
         // events aimed at other mobs (triggers with a target, anger spreading...)
         let mut rounds = 0;

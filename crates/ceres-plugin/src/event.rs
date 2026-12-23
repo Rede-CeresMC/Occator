@@ -41,7 +41,7 @@ macro_rules! cancellable {
         }
     )*};
 }
-cancellable!(BreakEvent, CraftEvent, DamageEvent, AttackEvent, DeathEvent, ExplodeEvent, ProjectileHitEvent, SignEvent, HealEvent);
+cancellable!(BreakEvent, CraftEvent, DamageEvent, AttackEvent, DeathEvent, ExplodeEvent, ProjectileHitEvent, SignEvent, HealEvent, MobHurtEvent, XpEvent);
 
 /// Someone is logging in: not in the game yet, so nothing can be sent to them.
 #[derive(Debug, Clone)]
@@ -95,6 +95,106 @@ impl HealEvent {
     pub(crate) fn read(e: &Value) -> Self {
         let amount = number(&e["amount"]);
         HealEvent { player: Player::new(text(&e["player"])), amount, cause: text(&e["cause"]), before: amount, cancelled: false }
+    }
+
+    pub(crate) fn finish(self) {
+        let changes = if self.amount != self.before { vec![("amount", json!(self.amount))] } else { vec![] };
+        answer(self.cancelled, changes);
+    }
+}
+
+/// An animal or a monster: what [`crate::Plugin::on_mob_spawn`] and the events below are about.
+/// (The entities a plugin makes with [`Entity::of_type`] are not mobs: nothing hurts them.)
+#[derive(Debug, Clone, PartialEq)]
+pub struct Mob {
+    pub entity: Entity,
+    /// "minecraft:zombie"
+    pub kind: String,
+    pub world: String,
+    pub pos: [f64; 3],
+}
+
+impl Mob {
+    pub(crate) fn read(e: &Value) -> Self {
+        Mob { entity: Entity::from_id(e["entity"].as_i64().unwrap_or(0)), kind: text(&e["type"]), world: text(&e["world"]), pos: place(e) }
+    }
+}
+
+/// Something is about to hurt a mob.
+#[derive(Debug, Clone)]
+pub struct MobHurtEvent {
+    pub mob: Mob,
+    /// after armor (changeable)
+    pub amount: f32,
+    /// what it has now
+    pub health: f32,
+    /// "entity_attack", "projectile", "fall", "fire", "lava", "drowning", "entity_explosion"...
+    pub cause: String,
+    pub attacker: Option<Player>,
+    before: f32,
+    cancelled: bool,
+}
+
+impl MobHurtEvent {
+    pub(crate) fn read(e: &Value) -> Self {
+        let amount = number(&e["amount"]);
+        MobHurtEvent { mob: Mob::read(e), amount, health: number(&e["health"]), cause: text(&e["cause"]), attacker: player(&e["player"]), before: amount, cancelled: false }
+    }
+
+    pub(crate) fn finish(self) {
+        let changes = if self.amount != self.before { vec![("amount", json!(self.amount))] } else { vec![] };
+        answer(self.cancelled, changes);
+    }
+}
+
+/// A mob died.
+#[derive(Debug, Clone)]
+pub struct MobDeathEvent {
+    pub mob: Mob,
+    pub cause: String,
+    pub killer: Option<Player>,
+    /// what falls on the ground (changeable)
+    pub drops: Vec<Item>,
+    /// (changeable)
+    pub xp: u32,
+    before: (Value, u32),
+}
+
+impl MobDeathEvent {
+    pub(crate) fn read(e: &Value) -> Self {
+        let drops: Vec<Item> = e["drops"].as_array().into_iter().flatten().filter_map(Item::read).collect();
+        let xp = e["xp"].as_u64().unwrap_or(0) as u32;
+        let before = (drops.iter().map(Item::to_value).collect(), xp);
+        MobDeathEvent { mob: Mob::read(e), cause: text(&e["cause"]), killer: player(&e["player"]), drops, xp, before }
+    }
+
+    pub(crate) fn finish(self) {
+        let drops: Value = self.drops.iter().map(Item::to_value).collect();
+        let mut changes = Vec::new();
+        if drops != self.before.0 {
+            changes.push(("drops", drops));
+        }
+        if self.xp != self.before.1 {
+            changes.push(("xp", json!(self.xp)));
+        }
+        answer(false, changes);
+    }
+}
+
+/// A player is about to gain experience points.
+#[derive(Debug, Clone)]
+pub struct XpEvent {
+    pub player: Player,
+    /// (changeable)
+    pub amount: u32,
+    before: u32,
+    cancelled: bool,
+}
+
+impl XpEvent {
+    pub(crate) fn read(e: &Value) -> Self {
+        let amount = e["amount"].as_u64().unwrap_or(0) as u32;
+        XpEvent { player: Player::new(text(&e["player"])), amount, before: amount, cancelled: false }
     }
 
     pub(crate) fn finish(self) {

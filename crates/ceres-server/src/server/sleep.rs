@@ -69,6 +69,9 @@ impl Server {
             }
             return true;
         }
+        if !self.bed_allowed(sid, world, pos, id) {
+            return true;
+        }
         let ticks = self.ticks;
         if let Some(p) = self.players.get_mut(&sid) {
             p.actor_state.sleeping = Some(pos);

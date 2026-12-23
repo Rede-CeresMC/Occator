@@ -264,6 +264,10 @@ impl Server {
                 if f.cook_time >= cook_ticks {
                     f.cook_time = 0;
                     let out = result.unwrap();
+                    if !self.smelt_allowed(world, pos, &f.items[0], &out) {
+                        self.furnaces.insert((world, pos), f.clone());
+                        continue;
+                    }
                     f.items[0].count -= 1;
                     if f.items[0].count == 0 {
                         f.items[0] = ItemDesc::default();

@@ -84,6 +84,9 @@ data = set_data(c, n)
 check(any(p == 0 and 0 < v < 400 for p, v in data), f"the brew starts (progress counting down)")
 check(any(p == 1 and v == 19 for p, v in data), "the blaze powder became 20 brews of fuel (one used)")
 
+command(c, "/modo olha"); n = len(c.received); c.pump(22, lambda: any(b"prepara " in d for _, d in c.received[n:]))
+check(any(b"prepara minecraft:nether_wart em 1" in d for _, d in c.received[n:]), "the plugin hears that it is done"); command(c, "/modo nada")
+
 c.close()
 print("PASS" if ok else "FAILED")
 sys.exit(0 if ok else 1)

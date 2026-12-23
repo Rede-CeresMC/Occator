@@ -100,6 +100,13 @@ items = contents(c, win, n)
 check(items is not None and items[2][1] == 1 and items[0][1] == 0, f"after 5 s the iron is smelted ({items})")
 check(request(c, [take(1, slot(RESULT, 2), slot(HOTBAR, 2))]), "the ingot can be taken out")
 
+c.send(uvarint(0x2f) + bytes([win, 0, 0])); c.pump(.3); command(c, "/clear"); give(c, "raw_iron 1"); give(c, "coal 1"); n = len(c.received)
+c.place_block(POS, 1, 0); c.pump(1); opens = [d for p, d in c.received[n:] if p == 0x2e]; win = opens[-1][0] if opens else win
+check(request(c, [take(1, slot(HOTBAR, 0), slot(INPUT, 0))]), "raw iron goes in again"); command(c, "/modo tranca"); request(c, [take(1, slot(HOTBAR, 1), slot(FUEL, 1))])
+c.pump(6.5); items = contents(c, win, n)
+check(any(f"funde {POS[0]} minecraft:raw_iron em minecraft:iron_ingot".encode() in d for _, d in c.received[n:]), "the plugin hears about the ingot")
+check(not items or items[2][1] == 0, f"and refuses it ({items})"); command(c, "/modo nada")
+
 c.close()
 print("PASS" if ok else "FAILED")
 sys.exit(0 if ok else 1)

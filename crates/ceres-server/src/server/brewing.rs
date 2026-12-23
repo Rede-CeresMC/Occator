@@ -126,7 +126,7 @@ impl Server {
                     b.brew_time = 0; // reagent or bottles taken away: the brew stops
                 } else {
                     b.brew_time -= 1;
-                    if b.brew_time == 0 {
+                    if b.brew_time == 0 && self.brew_allowed(world, pos, &reagent, &b.items[1..=3]) {
                         for i in 1..=3 {
                             if let Some(out) = self.brew_result(&b.items[i], &reagent) {
                                 b.items[i] = out;

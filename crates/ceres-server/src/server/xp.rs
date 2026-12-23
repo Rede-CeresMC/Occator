@@ -79,6 +79,7 @@ impl Server {
 
     /// Adds (or with a negative amount removes) experience points.
     pub(crate) fn add_xp(&mut self, sid: SessionId, amount: i64) {
+        let Some(amount) = self.xp_allowed(sid, amount) else { return };
         let Some(p) = self.players.get_mut(&sid) else { return };
         let old_level = p.xp_level;
         let total = (total_points(p.xp_level, p.xp_points) as i64 + amount).clamp(0, i32::MAX as i64) as u32;

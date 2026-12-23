@@ -165,6 +165,9 @@ impl Server {
                 self.broadcast(&protocol::remove_actor(eid), |_, q| q.world == pr.world);
                 return Ok(json!({"ok": true}));
             }
+            if self.with_mob(eid, |_, m| m.gone = true).is_some() {
+                return Ok(json!({"ok": true}));
+            }
         }
         let i = self.puppet_index(plugin, eid).ok_or("that entity is gone")?;
         match op {

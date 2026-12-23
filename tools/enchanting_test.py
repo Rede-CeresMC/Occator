@@ -116,11 +116,14 @@ opts = options(c, n)
 check(opts is not None and len(opts) == 3, f"three enchanting options are offered ({opts})")
 if opts:
     cost, ench, net = opts[0]
+    buy = [(10, svarint(net) + bytes([1])), (5, bytes([1]) + slot(22, 14)), (5, bytes([1]) + slot(23, 15)), take(1, slot(60, 50), slot(HOTBAR, 2))]
+    command(c, "/modo nega"); check(not request(c, buy), "a plugin refuses an enchantment"); command(c, "/modo vigia"); said = len(c.received)
     n = len(c.received)
     bought = request(c, [(10, svarint(net) + bytes([1])), (5, bytes([1]) + slot(22, 14)), (5, bytes([1]) + slot(23, 15)),
                          take(1, slot(60, 50), slot(HOTBAR, 2))])
     check(bought, f"buying the first option is accepted ({ench})")
     c.pump(1.0)
+    check(any(f"encanta minecraft:iron_sword {len(ench)} {cost}".encode() in d for _, d in c.received[said:]), "and hears about it with the item it gives"); command(c, "/modo nada")
     check(level(c, n) == 29, f"it costs 1 level ({level(c, n)})")
     check(not request(c, [(10, svarint(net) + bytes([1])), take(1, slot(60, 50), slot(HOTBAR, 3))]),
           "the same option cannot be bought again without an item")

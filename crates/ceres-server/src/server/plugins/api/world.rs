@@ -363,6 +363,12 @@ impl Server {
                 };
                 self.explode_with(world, pos()?, &blast);
             }
+            "world.summon" => {
+                let kind = a["type"].as_str().ok_or("no type")?;
+                let kind = if kind.contains(':') { kind.to_string() } else { format!("minecraft:{kind}") };
+                let eid = self.spawn_entity(world, &kind, pos()?, None).ok_or("no such mob, too many of them, or a plugin refused it")?;
+                return Ok(json!({"entity": eid}));
+            }
             "world.drop_item" => {
                 let item = self.item_or_empty(&a["item"])?;
                 let motion = combat::json_vec3(&a["motion"]).unwrap_or_default();

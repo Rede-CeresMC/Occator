@@ -4,6 +4,7 @@
 use super::*;
 use super::api::lock_of;
 use crate::server::inventory::Place;
+use crate::server::mobs::{Ent, Mob};
 use ceres_protocol::{StackAction, StackRequest};
 
 impl Server {
@@ -76,10 +77,18 @@ impl Server {
                 }
             }
         }
-        if self.any_listener("craft") {
+        if self.any_listener("craft") || self.any_listener("enchant") {
             for a in &req.actions {
                 let StackAction::CraftRecipe { net_id, reps, .. } = a else { continue };
                 let Some(p) = self.players.get(&sid) else { return false };
+                if let Some(offer) = p.inventory.enchant_offers.iter().find(|o| o.net_id == *net_id) {
+                    let item = super::super::enchanting::enchanted(&offer.input, offer, &self.gd);
+                    let ev = json!({"event": "enchant", "player": name, "item": self.item_view(&item), "level": offer.cost});
+                    if !self.plugins_allow(ev) {
+                        return false;
+                    }
+                    continue;
+                }
                 let Some(mut item) = p.inventory.recipe_result(*net_id, &self.gd) else { continue };
                 item.count = item.count.saturating_mul((*reps).max(1) as u16);
                 let grid: Vec<Value> = p.inventory.craft_grid.iter().filter(|i| i.count > 0).map(|i| self.item_view(i)).collect();
@@ -211,6 +220,93 @@ impl Server {
             p.out.push(protocol::inventory_content(protocol::window::INVENTORY as u32, &p.inventory.main));
         }
         allowed
+    }
+
+    /// A mob is about to appear, by itself, from an egg, a spawner or a command.
+    pub(crate) fn mob_spawn_allowed(&mut self, world: usize, kind: &str, pos: [f32; 3]) -> bool {
+        if !self.any_listener("mob_spawn") {
+            return true;
+        }
+        self.plugins_allow(json!({"event": "mob_spawn", "type": kind, "world": self.worlds.worlds[world].folder, "x": pos[0], "y": pos[1], "z": pos[2]}))
+    }
+
+    fn mob_event_json(&self, kind: &str, m: &Mob, cause: &str, attacker: Option<Ent>) -> Value {
+        let player = match attacker {
+            Some(Ent::Player(s)) => self.players.get(&s).map(|p| p.name.clone()),
+            _ => None,
+        };
+        json!({
+            "event": kind, "entity": m.entity_id, "type": m.def.id, "world": self.worlds.worlds[m.world].folder,
+            "x": m.pos[0], "y": m.pos[1], "z": m.pos[2], "cause": cause, "player": player,
+        })
+    }
+
+    /// How much a hit takes from a mob; None: a plugin refused it.
+    pub(crate) fn mob_hurt_allowed(&mut self, m: &Mob, amount: f32, cause: &str, attacker: Option<Ent>) -> Option<f32> {
+        if !self.any_listener("mob_hurt") {
+            return Some(amount);
+        }
+        let mut ev = self.mob_event_json("mob_hurt", m, cause, attacker);
+        ev["amount"] = json!(amount);
+        ev["health"] = json!(m.health);
+        let set = self.plugins_ask(ev)?;
+        let amount = set.get("amount").and_then(Value::as_f64).filter(|v| v.is_finite()).map_or(amount, |v| v as f32);
+        (amount > 0.0).then_some(amount)
+    }
+
+    /// A mob died: plugins may change what it leaves.
+    pub(crate) fn mob_died(&mut self, m: &Mob, cause: &str, attacker: Option<Ent>, drops: &mut Vec<ItemDesc>, xp: &mut u32) {
+        if !self.any_listener("mob_death") {
+            return;
+        }
+        let mut ev = self.mob_event_json("mob_death", m, cause, attacker);
+        ev["drops"] = drops.iter().map(|it| self.item_view(it)).collect();
+        ev["xp"] = json!(*xp);
+        let Some(set) = self.plugins_ask(ev) else { return };
+        if let Some(list) = set.get("drops").and_then(Value::as_array) {
+            *drops = list.iter().filter_map(|v| self.menu_item(v)).collect();
+        }
+        if let Some(v) = set.get("xp").and_then(Value::as_u64) {
+            *xp = v.min(10_000) as u32;
+        }
+    }
+
+    /// Experience points about to be gained; None: a plugin refused them.
+    pub(crate) fn xp_allowed(&mut self, sid: SessionId, amount: i64) -> Option<i64> {
+        if amount <= 0 || !self.any_listener("xp") {
+            return Some(amount);
+        }
+        let name = self.players.get(&sid)?.name.clone();
+        let set = self.plugins_ask(json!({"event": "xp", "player": name, "amount": amount}))?;
+        Some(set.get("amount").and_then(Value::as_i64).map_or(amount, |v| v.clamp(0, i32::MAX as i64)))
+    }
+
+    pub(crate) fn bed_allowed(&mut self, sid: SessionId, world: usize, pos: [i32; 3], id: i32) -> bool {
+        let ev = self.block_event_json("bed", sid, world, pos, id);
+        self.plugins_allow(ev)
+    }
+
+    pub(crate) fn smelt_allowed(&mut self, world: usize, pos: [i32; 3], input: &ItemDesc, result: &ItemDesc) -> bool {
+        if !self.any_listener("smelt") {
+            return true;
+        }
+        let mut one = result.clone();
+        one.count = one.count.max(1);
+        self.plugins_allow(json!({
+            "event": "smelt", "world": self.worlds.worlds[world].folder, "x": pos[0], "y": pos[1], "z": pos[2],
+            "item": self.item_view(input), "result": self.item_view(&one),
+        }))
+    }
+
+    pub(crate) fn brew_allowed(&mut self, world: usize, pos: [i32; 3], reagent: &ItemDesc, bottles: &[ItemDesc]) -> bool {
+        if !self.any_listener("brew") {
+            return true;
+        }
+        let bottles: Vec<Value> = bottles.iter().filter(|b| !b.is_empty()).map(|b| self.item_view(b)).collect();
+        self.plugins_allow(json!({
+            "event": "brew", "world": self.worlds.worlds[world].folder, "x": pos[0], "y": pos[1], "z": pos[2],
+            "item": self.item_view(reagent), "bottles": bottles,
+        }))
     }
 
     /// Gives health back, unless a plugin refuses. `cause`: "food", "regeneration" or "potion".

@@ -198,6 +198,8 @@
   <tr><td><code>on_container_open(player, block)</code></td><td>um baú, fornalha, bancada… vai abrir</td></tr>
   <tr><td><code>on_container_close(player, block)</code></td><td>aviso: foi fechado</td></tr>
   <tr><td><code>on_launch(player, projectile)</code></td><td>vai atirar ou jogar (<code>arrow</code>, <code>snowball</code>, <code>ender_pearl</code>, <code>trident</code>, <code>firework_rocket</code>…). Recusado: o item não é gasto</td></tr>
+  <tr><td><code>on_enchant(player, item, level)</code></td><td>escolheu uma opção da mesa de encantar; <code>item</code> já vem como vai ficar</td></tr>
+  <tr><td><code>on_bed(player, block)</code></td><td>vai deitar na cama</td></tr>
   <tr><td><code>on_emote(player, emote)</code></td><td>alguém faz um emote (o UUID dele). Recusado: os outros não veem</td></tr>
   <tr><td><code>on_stand_up(player, entity)</code></td><td>aviso: o jogador desceu de uma entidade do plugin</td></tr>
   <tr><td><code>on_reel(player, target, fish)</code></td><td>vai puxar a vara: <code>target</code> é o jogador preso no anzol, <code>fish</code> quando algo mordeu. Recusado: o anzol só volta</td></tr>
@@ -222,6 +224,12 @@
   <tr><td><code>pickup</code></td><td><code>on_pickup</code></td><td>vai pegar um item do chão</td></tr>
   <tr><td><code>inventory</code></td><td><code>on_inventory_move</code></td><td>move um item no inventário ou em um recipiente aberto: <code>item</code>, <code>count</code>, <code>from</code>, <code>to</code>, <code>replaced</code>, <code>container</code></td></tr>
   <tr><td><code>heal</code></td><td><code>on_heal</code></td><td>vai recuperar vida: <code>amount</code> pode mudar, <code>cause</code> é <code>food</code>, <code>regeneration</code> ou <code>potion</code>, e <code>event.cancel()</code> recusa</td></tr>
+  <tr><td><code>mob_spawn</code></td><td><code>on_mob_spawn</code></td><td>um animal ou monstro vai nascer, sozinho, de ovo, gerador ou comando. <code>false</code> recusa</td></tr>
+  <tr><td><code>mob_hurt</code></td><td><code>on_mob_hurt</code></td><td>algo vai machucar um deles: <code>mob</code>, <code>cause</code>, <code>attacker</code>, <code>health</code>; <code>amount</code> pode mudar, e <code>event.cancel()</code> recusa</td></tr>
+  <tr><td><code>mob_death</code></td><td><code>on_mob_death</code></td><td>um deles morreu: <code>killer</code>, <code>cause</code>; <code>drops</code> e <code>xp</code> podem mudar (moedas por abate, drops próprios)</td></tr>
+  <tr><td><code>xp</code></td><td><code>on_xp</code></td><td>vai ganhar experiência: <code>amount</code> pode mudar</td></tr>
+  <tr><td><code>smelt</code></td><td><code>on_smelt</code></td><td>uma fornalha vai terminar um item. Recusado: começa de novo</td></tr>
+  <tr><td><code>brew</code></td><td><code>on_brew</code></td><td>um suporte vai terminar as poções. Recusado: começa de novo</td></tr>
   <tr><td><code>effect</code></td><td><code>on_effect</code>, <code>on_effect_end</code></td><td>vai ganhar um efeito: nome, nível e segundos (<code>None</code>: não acaba). O segundo avisa quando ele termina ou é tirado</td></tr>
   <tr><td><code>drive</code></td><td><code>on_drive</code></td><td>o que o motorista de uma entidade do plugin aperta, 20 vezes por segundo: <code>side</code>, <code>forward</code>, <code>jump</code>, <code>sprint</code>, <code>yaw</code>, <code>pitch</code>. Não dá para recusar</td></tr>
   <tr><td><code>block_change</code></td><td><code>on_block_change</code></td><td>um bloco vai mudar sozinho: <code>cause</code> é <code>liquid</code> (água e lava correndo, secando ou virando pedra), <code>growth</code> (plantas, folhas, fogo apagando, cobre) ou <code>fall</code> (areia). Recusado: fica como está. É assim que a água para na borda de um terreno</td></tr>
