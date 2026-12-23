@@ -34,3 +34,4 @@ O lobby de uma rede de modos: um NPC por modo, impulso, rankings flutuantes, bú
 - No BedWars, use `"lobby_items": false` no `config.json`.
 
 Teste: `tools/run_lobby.sh <pasta do servidor>`.
+- `play_command`: o comando que a bússola roda, se outro plugin desenha o menu de jogos (sem ele, abre a lista dos NPCs).

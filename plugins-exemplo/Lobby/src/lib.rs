@@ -312,6 +312,10 @@ impl Lobby {
     }
 
     fn choose(&self, player: &Player) {
+        // another plugin may draw this menu
+        if let Some(command) = self.config["play_command"].as_str().filter(|c| !c.is_empty()) {
+            return player.run_command(command);
+        }
         let form = self.npcs.iter().fold(Form::simple("Escolher Jogo", ""), |f, n| {
             f.button(&match online(&n.mode) {
                 Some(count) => format!("{}\n§r§8Jogando: {count}", n.title),
