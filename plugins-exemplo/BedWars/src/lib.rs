@@ -372,11 +372,12 @@ impl Plugin for BedWars {
         self.lobby(player);
     }
 
-    /// `online`: how many are in matches. `top` (`stat`, `count`): the best of a statistic
+    /// `online`: how many are in matches. `matches`: the ones being played ([`Game::map`]). `top` (`stat`, `count`): the best of a statistic
     /// (`kills`, `deaths`, `wins`, `finals`, `beds`), as `[[name, number]]`.
     fn on_request(&mut self, _from: &str, name: &str, data: &Value) -> Result<Value, String> {
         match name {
             "online" => Ok(json!(self.games.iter().map(Game::players).sum::<usize>())),
+            "matches" => Ok(json!(self.games.iter().filter_map(Game::map).collect::<Vec<_>>())),
             "top" => {
                 let stat = data["stat"].as_str().unwrap_or("wins");
                 let mut all: Vec<(&String, u64)> = self.stats.iter().filter_map(|(n, s)| Some((n, *s.get(stat)?))).filter(|(_, v)| *v > 0).collect();

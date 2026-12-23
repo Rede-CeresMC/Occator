@@ -281,6 +281,19 @@ impl Game {
         self.members.len()
     }
 
+    /// A match being played, for other plugins: where it is, who is alive and the places that matter
+    /// (diamonds, emeralds, forges and beds of the teams playing), at ground level.
+    pub fn map(&self) -> Option<Value> {
+        if self.phase != Phase::Running {
+            return None;
+        }
+        let plays = |t: usize| self.teams.get(t).is_some_and(|t| t.playing);
+        let generators = self.arena.generators.iter().filter(|g| g.team.is_none_or(plays)).map(|g| g.pos);
+        let beds = self.arena.teams.iter().enumerate().filter(|(i, _)| plays(*i)).map(|(_, t)| t.bed.map(|v| v as f64 + 0.5)).map(|p| [p[0], p[1] - 0.5, p[2]]);
+        let alive: Vec<&str> = self.members.iter().filter(|m| matches!(m.life, Life::Alive)).map(|m| m.player.name.as_str()).collect();
+        Some(json!({"world": self.arena.world, "players": alive, "places": generators.chain(beds).collect::<Vec<_>>()}))
+    }
+
     pub fn has_room(&self) -> bool {
         matches!(self.phase, Phase::Waiting(_)) && self.members.len() < self.arena.max_players()
     }
