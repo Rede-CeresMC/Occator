@@ -24,6 +24,8 @@ struct BedWars {
     turn: usize,
     /// mode each player is choosing a map of
     choosing: BTreeMap<String, Mode>,
+    /// the world players are born in: outside of it, whoever is not in a match is not ours
+    home: String,
 }
 
 struct Config {
@@ -32,11 +34,13 @@ struct Config {
     lobby_items: bool,
     rules: Value,
     board: Value,
+    /// a plugin that takes care of the players: asked for `party`, `chat` and `display`
+    core: String,
 }
 
 impl Default for Config {
     fn default() -> Self {
-        Config { min_players: Some(2), countdown: 20, lobby_items: true, rules: Value::Null, board: Value::Null }
+        Config { min_players: Some(2), countdown: 20, lobby_items: true, rules: Value::Null, board: Value::Null, core: String::new() }
     }
 }
 
@@ -59,6 +63,7 @@ impl BedWars {
                 lobby_items: c["lobby_items"] != false,
                 rules: c["rules"].clone(),
                 board: c["board"].clone(),
+                core: c["core"].as_str().unwrap_or_default().to_string(),
             };
         }
         self.arenas.clear();
@@ -76,8 +81,38 @@ impl BedWars {
         self.arenas.iter().filter(|a| a.mode == mode).collect()
     }
 
-    /// Puts the player in the fullest match still waiting, or opens a new one.
+    /// Asks the plugin that takes care of the players, when there is one.
+    fn ask_core(&self, request: &str, data: Value) -> Option<Value> {
+        if self.config.core.is_empty() { None } else { call_plugin(&self.config.core, request, data).ok() }
+    }
+
+    /// Not in a match, and in the lobby.
+    fn is_ours(&self, player: &Player) -> bool {
+        player.info().is_some_and(|p| p.world == self.home)
+    }
+
+    /// The leader of a party takes everyone along; the others wait for the leader.
     fn play(&mut self, player: &Player, mode: Mode, map: Option<&str>) {
+        let party = self.ask_core("party", json!({"player": player.name})).unwrap_or_default();
+        let members: Vec<Player> = party["members"].as_array().into_iter().flatten().filter_map(|m| m.as_str().map(Player::new)).collect();
+        if members.len() < 2 {
+            return self.play_alone(player, mode, map, None);
+        }
+        if party["leader"] != player.name.as_str() {
+            return player.send_message("§cSó o líder da party pode entrar em partidas.");
+        }
+        self.play_alone(player, mode, map, None);
+        for m in members.into_iter().filter(|m| m != player && m.is_online()) {
+            if self.game_of(&m).is_some_and(|g| !g.is_out(&m)) {
+                player.send_message(&format!("§e{}§c já está em outra partida.", m.name));
+            } else if self.game_of(player).is_some() {
+                self.play_alone(&m, mode, map, Some(player));
+            }
+        }
+    }
+
+    /// Puts the player in the fullest match still waiting (or the one of `with`), or opens a new one.
+    fn play_alone(&mut self, player: &Player, mode: Mode, map: Option<&str>, with: Option<&Player>) {
         if let Some(g) = self.game_of(player) {
             if !g.is_out(player) {
                 return player.send_message("§cVocê já está em uma partida. Use §f/bw sair§c para deixá-la.");
@@ -86,7 +121,8 @@ impl BedWars {
         }
         let fits = |a: &Arena| a.mode == mode && map.is_none_or(|m| m.eq_ignore_ascii_case(&a.name));
         let waiting = (0..self.games.len()).filter(|g| self.games[*g].has_room() && fits(&self.games[*g].arena));
-        let game = match waiting.max_by_key(|g| self.games[*g].players()) {
+        let friend = with.and_then(|w| self.games.iter().position(|g| g.has_room() && g.contains(w)));
+        let game = match friend.or_else(|| waiting.max_by_key(|g| self.games[*g].players())) {
             Some(g) => g,
             None => {
                 let busy = |a: &Arena| self.games.iter().any(|g| g.arena.world == a.world);
@@ -116,7 +152,10 @@ impl BedWars {
                 self.games.len() - 1
             }
         };
-        if !self.games[game].join(player, None) {
+        let shown = self.ask_core("display", json!({"player": player.name})).and_then(|d| d["name"].as_str().map(String::from));
+        let team = with.and_then(|w| self.games[game].team_with_room(&w.name));
+        emit("enter", json!({"player": player.name, "mode": "BedWars"}));
+        if !self.games[game].join(player, shown.as_deref().unwrap_or(&player.name), team, false) {
             player.send_message("§cA partida acabou de encher. Tente de novo.");
             self.lobby(player);
         }
@@ -241,6 +280,7 @@ const OURS: [&str; 8] = [
 
 impl Plugin for BedWars {
     fn on_enable(&mut self) {
+        self.home = World::loaded().first().map(|w| w.name.clone()).unwrap_or_default();
         self.load();
         let maps = Param::message("mapa").optional();
         let commands = [
@@ -413,6 +453,16 @@ impl Plugin for BedWars {
     }
 
     fn on_consume(&mut self, player: &Player, item: &Item) -> bool {
+        let apple = match item.id.as_str() {
+            "minecraft:golden_apple" => "item_golden_apple",
+            "minecraft:enchanted_golden_apple" => "item_enchanted_apple",
+            _ => "",
+        };
+        if !apple.is_empty() {
+            if let Some(g) = self.game_of(player) {
+                g.deeds.push((player.name.clone(), apple.into()));
+            }
+        }
         let Some(key) = item.tag["bw"].as_str() else { return true };
         !self.game_of(player).is_some_and(|g| g.drink(player, key))
     }
@@ -420,40 +470,40 @@ impl Plugin for BedWars {
     fn on_item_drop(&mut self, player: &Player, item: &str) -> bool {
         match self.game_of(player) {
             Some(g) => g.may_drop(player, item),
-            None => is_builder(player),
+            None => !self.is_ours(player) || is_builder(player),
         }
     }
 
     fn on_block_place(&mut self, player: &Player, block: &Block) -> bool {
         match self.game_of(player) {
             Some(g) => g.on_place(player, block),
-            None => is_builder(player),
+            None => !self.is_ours(player) || is_builder(player),
         }
     }
 
     fn on_block_break(&mut self, player: &Player, block: &Block) -> bool {
         match self.game_of(player) {
             Some(g) => g.on_break(player, block),
-            None => is_builder(player),
+            None => !self.is_ours(player) || is_builder(player),
         }
     }
 
     fn on_block_interact(&mut self, player: &Player, block: &Block) -> bool {
         match self.game_of(player) {
             Some(g) => g.on_interact(player, block),
-            None => is_builder(player),
+            None => !self.is_ours(player) || is_builder(player),
         }
     }
 
     fn on_damage_event(&mut self, event: &mut DamageEvent) {
         let player = event.player.clone();
-        match self.game_of(&player) {
-            Some(g) => g.on_damage(event),
-            None => {
-                event.cancel();
-                if event.cause == "void" {
-                    player.teleport_to_spawn();
-                }
+        if let Some(g) = self.game_of(&player) {
+            return g.on_damage(event);
+        }
+        if self.is_ours(&player) {
+            event.cancel();
+            if event.cause == "void" {
+                player.teleport_to_spawn();
             }
         }
     }
@@ -461,11 +511,14 @@ impl Plugin for BedWars {
     fn on_death(&mut self, event: &mut DeathEvent) {
         // only by other ways than damage (/kill)
         let player = event.player.clone();
-        event.cancel();
-        match self.game_of(&player) {
-            Some(g) => g.kill(&player, &event.cause),
-            None => player.teleport_to_spawn(),
+        if let Some(g) = self.game_of(&player) {
+            g.kill(&player, &event.cause);
+        } else if self.is_ours(&player) {
+            player.teleport_to_spawn();
+        } else {
+            return;
         }
+        event.cancel();
     }
 
     fn on_projectile_hit(&mut self, event: &mut ProjectileHitEvent) {
@@ -476,20 +529,47 @@ impl Plugin for BedWars {
     }
 
     fn on_chat(&mut self, player: &Player, message: &str) -> bool {
-        match self.game_of(player) {
-            Some(g) => {
-                g.chat(player, message);
-                false
-            }
-            None => true,
+        if self.game_of(player).is_none() {
+            return true;
         }
+        let (mut name, mut text) = (player.name.clone(), message.to_string());
+        if let Some(said) = self.ask_core("chat", json!({"player": player.name, "message": message})) {
+            // null: muted, or it went to another channel
+            let (Some(n), Some(t)) = (said["name"].as_str(), said["text"].as_str()) else { return false };
+            (name, text) = (n.to_string(), t.to_string());
+        }
+        if let Some(g) = self.game_of(player) {
+            g.chat(player, &name, &text);
+        }
+        false
     }
 
     fn on_task(&mut self, _task: u32) {
         self.ticks += STEP;
         for i in 0..self.games.len() {
             self.games[i].tick();
+            for (player, what) in std::mem::take(&mut self.games[i].deeds) {
+                emit("metric", json!({"game": "bedwars", "player": player, "metric": format!("bedwars_{what}")}));
+            }
             for (name, what) in std::mem::take(&mut self.games[i].results) {
+                let event = match what {
+                    "kills" => "kill",
+                    "deaths" => "death",
+                    "wins" => "win",
+                    "games" => "played",
+                    _ => "stat",
+                };
+                emit(event, json!({"game": "bedwars", "player": name, "stat": what}));
+                let metric = match what {
+                    "kills" => "kill",
+                    "finals" => "final_kill",
+                    "beds" => "bed_break",
+                    "wins" => "win",
+                    _ => "",
+                };
+                if !metric.is_empty() {
+                    emit("metric", json!({"game": "bedwars", "player": name, "metric": format!("bedwars_{metric}")}));
+                }
                 *self.stats.entry(name).or_default().entry(what.into()).or_default() += 1;
                 self.stats_changed = true;
             }

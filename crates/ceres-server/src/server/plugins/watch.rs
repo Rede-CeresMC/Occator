@@ -82,7 +82,8 @@ impl Server {
                 let Some(p) = self.players.get(&sid) else { return false };
                 let Some(mut item) = p.inventory.recipe_result(*net_id, &self.gd) else { continue };
                 item.count = item.count.saturating_mul((*reps).max(1) as u16);
-                let ev = json!({"event": "craft", "player": name, "item": self.item_view(&item)});
+                let grid: Vec<Value> = p.inventory.craft_grid.iter().filter(|i| i.count > 0).map(|i| self.item_view(i)).collect();
+                let ev = json!({"event": "craft", "player": name, "item": self.item_view(&item), "grid": grid});
                 if !self.plugins_allow(ev) {
                     return false;
                 }

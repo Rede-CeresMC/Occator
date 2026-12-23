@@ -7,7 +7,18 @@ PORT=${CERES_PORT:-19241}; RUN=target/lobby-run
 rm -rf "$RUN"; mkdir -p "$RUN/worlds" "$RUN/plugins/Teste"
 cp -r "$FROM"/{plugins,mods,plugin_data,resource_packs,data} "$RUN/"
 cp "${CERES_BUILD:-$FROM}/occator" "$RUN/"
-if [ -n "${CERES_BUILD:-}" ]; then cp target/plugin-build/wasm32-unknown-unknown/release/lobby.wasm "$RUN/plugins/Lobby/plugin.wasm"; fi
+if [ -n "${CERES_BUILD:-}" ]; then cp target/plugin-build/wasm32-unknown-unknown/release/lobby.wasm "$RUN/plugins/Lobby/plugin.wasm"; cp target/plugin-build/wasm32-unknown-unknown/release/bedwars.wasm "$RUN/plugins/BedWars/plugin.wasm"; fi
+# only the two example plugins, on their own: no `core` plugin behind them
+for p in "$RUN"/plugins/*/; do case $(basename "$p") in Lobby|BedWars|Teste) ;; *) rm -r "$p" ;; esac; done
+python3 -I - "$RUN" <<'EOF'
+import json, sys
+for name in ("Lobby", "BedWars"):
+    path = f"{sys.argv[1]}/plugin_data/{name}/config.json"; c = json.load(open(path)); c.pop("core", None)
+    for t in c.get("tops", []):
+        if t["stat"].startswith("bedwars:"): t.update(mode="BedWars", stat=t["stat"][8:])
+        elif ":" in t["stat"]: t.update(mode="HG", stat=t["stat"].split(":")[1])
+    json.dump(c, open(path, "w"))
+EOF
 rm -f "$RUN/plugin_data/BedWars/stats.json"
 for w in Lobby Cubes; do cp -r "$FROM/worlds/$w" "$RUN/worlds/"; done
 CARGO_TARGET_DIR=target/plugin-build cargo build -q --release --target wasm32-unknown-unknown --manifest-path tools/plugin-teste/Cargo.toml

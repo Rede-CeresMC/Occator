@@ -7,7 +7,7 @@
 use super::*;
 
 /// events one event may cause in a chain (a menu replaced by another closes the first...)
-const MAX_EVENT_CHAIN: usize = 256;
+const MAX_EVENT_CHAIN: usize = 4096;
 /// questions inside questions (plugin A hurts a player, B answers by hurting another...)
 const MAX_DEPTH: usize = 8;
 /// Frequent events: only for the plugins that asked for them (`listen`).

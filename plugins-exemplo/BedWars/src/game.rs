@@ -105,6 +105,8 @@ enum Life {
 
 struct Member {
     player: Player,
+    /// the name the others see
+    shown: String,
     team: usize,
     /// which of the team's cages
     cage: usize,
@@ -197,6 +199,8 @@ pub struct Game {
     pub training: bool,
     /// statistics to add up: (player, what)
     pub results: Vec<(String, &'static str)>,
+    /// smaller deeds, for missions of other plugins: (player, what)
+    pub deeds: Vec<(String, String)>,
     /// who must go back to the lobby
     pub leaving: Vec<Player>,
 }
@@ -239,6 +243,7 @@ impl Game {
             next_event: 0,
             training: false,
             results: Vec::new(),
+            deeds: Vec::new(),
             leaving: Vec::new(),
             arena: arena.clone(),
         };
@@ -273,7 +278,11 @@ impl Game {
     }
 
     fn label(&self, i: usize) -> String {
-        format!("{}{}", self.color(i).code, self.members[i].player.name)
+        format!("{}{}", self.color(i).code, self.members[i].shown)
+    }
+
+    fn did(&mut self, i: usize, what: &str) {
+        self.deeds.push((self.members[i].player.name.clone(), what.into()));
     }
 
     fn say(&self, text: &str) {
@@ -317,12 +326,18 @@ impl Game {
         if self.team_members(team).count() >= self.arena.mode.team_size() {
             return player.send_message("§cEsse time está cheio.");
         }
-        self.members.remove(i);
-        self.join(player, Some(team));
+        let shown = self.members.remove(i).shown;
+        self.join(player, &shown, Some(team), true);
     }
 
-    /// `wanted`: a team, or the emptiest one.
-    pub fn join(&mut self, player: &Player, wanted: Option<usize>) -> bool {
+    /// Team of someone in the match, while it has room.
+    pub fn team_with_room(&self, name: &str) -> Option<usize> {
+        let team = self.members.iter().find(|m| m.player.name == name)?.team;
+        (self.team_members(team).count() < self.arena.mode.team_size()).then_some(team)
+    }
+
+    /// `shown`: the name the others see. `wanted`: a team, or the emptiest one. `moved`: was already here.
+    pub fn join(&mut self, player: &Player, shown: &str, wanted: Option<usize>, moved: bool) -> bool {
         if !self.has_room() || self.find(player).is_some() {
             return false;
         }
@@ -345,11 +360,12 @@ impl Game {
         player.set_gamemode(GameMode::Adventure);
         player.clear_ender_chest();
         player.teleport_to(&self.world, cage.pos, cage.yaw, cage.pitch);
-        player.set(json!({"immobile": true, "nametag": format!("{}{}", color.code, player.name)}));
+        player.set(json!({"immobile": true, "nametag": format!("{}{shown}", color.code)}));
         player.set_item(Slot::Main(0), Some(&control("team", &color.block("wool"), "§aEscolher Time")));
         player.set_item(Slot::Main(8), Some(&control("leave", "minecraft:bed", "§cSair da Partida")));
         self.members.push(Member {
             player: player.clone(),
+            shown: shown.into(),
             team,
             cage: place,
             life: Life::Alive,
@@ -370,11 +386,11 @@ impl Game {
             warned_at: 0,
             hearts: 0,
         });
-        if wanted.is_some() {
-            self.say(&format!("{}{} §eagora é do time {}{}§e.", color.code, player.name, color.code, color.name));
+        if moved {
+            self.say(&format!("{}{shown} §eagora é do time {}{}§e.", color.code, color.code, color.name));
             return true;
         }
-        self.say(&format!("{}{} §eentrou §7({}/{})", color.code, player.name, self.members.len(), self.arena.max_players()));
+        self.say(&format!("{}{shown} §eentrou §7({}/{})", color.code, self.members.len(), self.arena.max_players()));
         player.send_message(&format!("§fVocê está no time {}{}§f.", color.code, color.name));
         self.draw_board();
         true
@@ -411,7 +427,7 @@ impl Game {
         }
         self.members[i].life = Life::Respawning(RESPAWN_SECONDS);
         self.members[i].hearts = 0;
-        player.set(json!({"nametag": format!("{}{}", self.color(i).code, player.name)}));
+        player.set(json!({"nametag": self.label(i)}));
         for m in &self.members {
             // a new connection sees everyone: hide the dead again
             if m.player != *player && m.life != Life::Alive {
@@ -1076,6 +1092,7 @@ impl Game {
         self.placed.insert(at, block.name.clone());
         if block.name == "minecraft:tnt" {
             self.tnt_placed.push((at, player.name.clone()));
+            self.did(i, "item_tnt");
         }
         self.pads.remove(&at);
         if block.name == "minecraft:diamond_block" && player.held_item().is_some_and(|it| it.tag["bw"] == "launchpad") {
@@ -1117,6 +1134,9 @@ impl Game {
         self.remove_bed(team);
         self.members[i].beds += 1;
         self.results.push((self.members[i].player.name.clone(), "beds"));
+        if self.members[i].milk_until > self.now {
+            self.did(i, "bed_break_with_milk");
+        }
         let c = self.arena.teams[team].color;
         self.say(&format!("§f§lCAMA DESTRUÍDA! §r§7A cama do time {}{} §7foi destruída por {}§7!", c.code, c.name, self.label(i)));
         for m in &self.members {
@@ -1261,6 +1281,13 @@ impl Game {
         let name = self.members[killer].player.name.clone();
         self.members[killer].kills += 1;
         self.results.push((name.clone(), "kills"));
+        let has = |effect: &str| self.members[killer].player.info().is_some_and(|p| p.raw["effects"].to_string().contains(effect));
+        let (jump, speed, hidden) = (has("jump_boost"), has("speed"), self.members[killer].invisible_until > self.now);
+        for (yes, what) in [(jump, "kill_with_jump"), (speed, "kill_with_speed"), (hidden, "kill_with_invis"), (jump && last, "final_kill_with_jump")] {
+            if yes {
+                self.did(killer, what);
+            }
+        }
         if last {
             self.members[killer].finals += 1;
             self.results.push((name, "finals"));
@@ -1395,7 +1422,7 @@ impl Game {
             }
             None => self.say("§6§lFIM DE JOGO! §r§eA partida empatou."),
         }
-        let mut best: Vec<(&str, u32)> = self.members.iter().map(|m| (m.player.name.as_str(), m.kills)).filter(|b| b.1 > 0).collect();
+        let mut best: Vec<(&str, u32)> = self.members.iter().map(|m| (m.shown.as_str(), m.kills)).filter(|b| b.1 > 0).collect();
         best.sort_by_key(|b| std::cmp::Reverse(b.1));
         for (place, (name, kills)) in best.iter().take(3).enumerate() {
             self.say(&format!("§e{}º §f{name} §7- §a{kills} abate{}", place + 1, plural(*kills)));
@@ -1427,7 +1454,8 @@ impl Game {
 
     // ---- chat
 
-    pub fn chat(&self, player: &Player, message: &str) {
+    /// `name`: how the name shows in the chat (group, clan...).
+    pub fn chat(&self, player: &Player, name: &str, message: &str) {
         let Some(i) = self.find(player) else { return };
         let (me, c) = (&self.members[i], self.color(i));
         let out = self.phase == Phase::Running && me.life == Life::Out;
@@ -1443,7 +1471,7 @@ impl Game {
         };
         for m in &self.members {
             if (out && m.life == Life::Out) || (!out && (global || m.team == me.team)) {
-                m.player.send_message(&format!("{tag} §f{}§7: §f{text}", me.player.name));
+                m.player.send_message(&format!("{tag} §f{name}§7: §f{text}"));
             }
         }
     }
@@ -1677,6 +1705,15 @@ impl Game {
         let (name, prices) = upgrade.levels.get(self.teams[team].upgrades[u] as usize).ok_or("Essa melhoria já está no máximo.")?;
         self.pay(i, prices)?;
         self.teams[team].upgrades[u] += 1;
+        self.did(i, "upgrade_any");
+        match u {
+            shop::FORGE => self.did(i, "upgrade_forge"),
+            shop::PROTECTION => self.did(i, "upgrade_protection"),
+            _ => {}
+        }
+        if shop::UPGRADES.iter().zip(&self.teams[team].upgrades).all(|(all, have)| *have as usize >= all.levels.len()) {
+            self.did(i, "upgrade_all_match");
+        }
         let label = self.label(i);
         for m in self.team_members(team) {
             m.player.send_message(&format!("{label} §acomprou §6{name} §apara o time."));
@@ -1715,6 +1752,7 @@ impl Game {
         }
         self.pay(i, &[shop::TRAP_PRICE])?;
         self.teams[team].traps.push(trap);
+        self.did(i, "buy_trap");
         let label = self.label(i);
         for m in self.team_members(team) {
             m.player.send_message(&format!("{label} §aarmou §6{}§a.", shop::TRAPS[trap].name));
@@ -1772,8 +1810,12 @@ impl Game {
                 self.members[i].fly_until = self.now + 3 * SECOND;
                 player.send_message("§6Phantom §f» §bVoando por §e3 segundos§b!");
             }
-            _ => return self.track(i, &info),
+            _ => {
+                self.did(i, "item_tracker");
+                return self.track(i, &info);
+            }
         }
+        self.did(i, &format!("item_{key}"));
         use_one(player);
     }
 
@@ -1787,7 +1829,7 @@ impl Game {
         let turn = (angle - me.yaw).rem_euclid(360.0);
         let arrow = ["⬆", "⬈", "➡", "⬊", "⬇", "⬋", "⬅", "⬉"][((turn + 22.5) / 45.0) as usize % 8];
         let c = self.arena.teams[foe.team].color;
-        player.send_actionbar(&format!("{}{} §e{arrow} §f{} blocos", c.code, foe.player.name, dist(at.pos, me.pos) as u32));
+        player.send_actionbar(&format!("{}{} §e{arrow} §f{} blocos", c.code, foe.shown, dist(at.pos, me.pos) as u32));
     }
 
     /// A special drink was finished. True when it was one of ours.
@@ -1812,6 +1854,12 @@ impl Game {
             }
             _ => return false,
         }
+        self.did(i, match key {
+            "magic_milk" => "item_milk",
+            "checkpoint" => "item_checkpoint",
+            "speed" => "item_speed_potion",
+            _ => "item_potion",
+        });
         use_one(player);
         true
     }
@@ -1831,6 +1879,7 @@ impl Game {
             }
             let flat = look(info.yaw, 0.0);
             self.members[i].player.launch([flat[0] * 1.6, 1.3, flat[2] * 1.6], 100);
+            self.did(i, "item_launchpad");
             self.members[i].no_fall_until = self.now + 5 * SECOND;
             self.members[i].ready_at.insert("pad", self.now + 30);
             self.world.play_sound(info.pos, "mob.blaze.shoot", 1.0, 1.2);

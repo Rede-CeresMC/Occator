@@ -41,7 +41,7 @@ macro_rules! cancellable {
         }
     )*};
 }
-cancellable!(BreakEvent, DamageEvent, AttackEvent, DeathEvent, ExplodeEvent, ProjectileHitEvent, SignEvent, HealEvent);
+cancellable!(BreakEvent, CraftEvent, DamageEvent, AttackEvent, DeathEvent, ExplodeEvent, ProjectileHitEvent, SignEvent, HealEvent);
 
 /// Someone is logging in: not in the game yet, so nothing can be sent to them.
 #[derive(Debug, Clone)]
@@ -230,6 +230,27 @@ impl InventoryMove {
             container: e["container"].as_str().map(|b| (b.to_string(), std::array::from_fn(|i| at[i].as_i64().unwrap_or(0) as i32))),
             menu: e["menu"].as_str().map(String::from),
         }
+    }
+}
+
+/// A player is about to craft something.
+#[derive(Debug, Clone)]
+pub struct CraftEvent {
+    pub player: Player,
+    pub item: Item,
+    /// what lies in the crafting grid, empty cells left out (empty for a stonecutter)
+    pub grid: Vec<Item>,
+    cancelled: bool,
+}
+
+impl CraftEvent {
+    pub(crate) fn read(e: &Value) -> Option<Self> {
+        let grid = e["grid"].as_array().into_iter().flatten().filter_map(Item::read).collect();
+        Some(CraftEvent { player: Player::new(text(&e["player"])), item: Item::read(&e["item"])?, grid, cancelled: false })
+    }
+
+    pub(crate) fn finish(self) {
+        answer(self.cancelled, Vec::new());
     }
 }
 

@@ -136,9 +136,9 @@ impl Lobby {
         }
     }
 
-    /// `{online}`, `{ping}`, `{online:Mode}` and what `players.json` knows of the player (`{coins}`,
-    /// `{group}`...), or the `defaults` of the board.
-    fn fill(&self, line: &str, player: &Player, people: &Value) -> String {
+    /// `{online}`, `{ping}`, `{online:Mode}` and what the plugin in `core` says of the player when asked
+    /// for `profile` (`{coins}`, `{group}`...), or the `defaults` of the board.
+    fn fill(&self, line: &str, player: &Player, profile: &Value) -> String {
         let mut out = String::new();
         let mut rest = line;
         while let Some((before, after)) = rest.split_once('{') {
@@ -154,7 +154,7 @@ impl Lobby {
                 "ping" => player.info().and_then(|i| i.ping).unwrap_or(0).to_string(),
                 _ if key.starts_with("online:") => online(&key[7..]).unwrap_or(0).to_string(),
                 _ => {
-                    let own = &people[player.name.as_str()][key];
+                    let own = &profile[key];
                     let v = if own.is_null() { &self.config["board"]["defaults"][key] } else { own };
                     v.as_str().map(String::from).unwrap_or_else(|| if v.is_null() { "0".into() } else { v.to_string() })
                 }
@@ -169,11 +169,12 @@ impl Lobby {
         if here.is_empty() {
             return;
         }
-        let people = Storage::read_json("players.json");
+        let core = text(&self.config["core"]);
         for p in here {
+            let profile = if core.is_empty() { Value::Null } else { call_plugin(&core, "profile", json!({"player": p.name})).unwrap_or_default() };
             let mut lines: Vec<String> = Vec::new();
             for l in self.config["board"]["lines"].as_array().into_iter().flatten() {
-                let mut l = self.fill(l.as_str().unwrap_or_default(), &p, &people);
+                let mut l = self.fill(l.as_str().unwrap_or_default(), &p, &profile);
                 // the game joins equal lines
                 while lines.contains(&l) {
                     l += "§r";

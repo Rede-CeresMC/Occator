@@ -44,7 +44,7 @@ mod world;
 pub use command::{Command, Param};
 pub use entity::{Entity, EntityBuilder};
 pub use event::{
-    AttackEvent, BreakEvent, DamageEvent, DeathEvent, ExplodeEvent, HealEvent, InventoryMove, LoginEvent, Place, ProjectileHitEvent, RespawnEvent, SignEvent,
+    AttackEvent, BreakEvent, CraftEvent, DamageEvent, DeathEvent, ExplodeEvent, HealEvent, InventoryMove, LoginEvent, Place, ProjectileHitEvent, RespawnEvent, SignEvent,
     TeleportEvent,
 };
 pub use general::{call_plugin, chance, emit, now, random, random_f64, shuffle};
@@ -539,6 +539,12 @@ pub trait Plugin {
     fn on_craft(&mut self, player: &Player, item: &Item) -> bool {
         true
     }
+    /// The same, with what lies in the crafting grid. Uses [`Plugin::on_craft`] when not written.
+    fn on_craft_event(&mut self, event: &mut CraftEvent) {
+        if !self.on_craft(&event.player, &event.item) {
+            event.cancel();
+        }
+    }
     /// A player finished writing a sign: the text can be changed, or the whole change cancelled.
     fn on_sign(&mut self, event: &mut SignEvent) {}
     /// A player is about to be teleported by a pearl, a chorus fruit, a command or another plugin.
@@ -788,15 +794,20 @@ pub fn dispatch(plugin: &mut dyn Plugin, event: &[u8]) {
             ev.finish();
         }
         "swing" => plugin.on_swing(&player()),
-        "move" | "toggle" | "held_item" | "inventory" | "craft" => {
+        "craft" => {
+            if let Some(mut ev) = CraftEvent::read(&e) {
+                plugin.on_craft_event(&mut ev);
+                ev.finish();
+            }
+        }
+        "move" | "toggle" | "held_item" | "inventory" => {
             let place = |v: &Value| -> [f64; 3] { std::array::from_fn(|i| v[i].as_f64().unwrap_or(0.0)) };
             let item = || Item::read(&e["item"]);
             let allowed = match e["event"].as_str().unwrap_or_default() {
                 "move" => plugin.on_move(&player(), place(&e["from"]), place(&e["to"])),
                 "toggle" => plugin.on_toggle(&player(), e["action"].as_str().unwrap_or_default(), e["on"] == true),
                 "held_item" => plugin.on_held_item(&player(), e["slot"].as_u64().unwrap_or(0) as u32, item().as_ref()),
-                "inventory" => plugin.on_inventory_move(&InventoryMove::read(&e)),
-                _ => item().is_none_or(|i| plugin.on_craft(&player(), &i)),
+                _ => plugin.on_inventory_move(&InventoryMove::read(&e)),
             };
             if !allowed {
                 call(json!({"op": "cancel"}));

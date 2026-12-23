@@ -32,3 +32,13 @@ Quem cai do servidor com a cama de pé tem 60 segundos para voltar à partida; s
 ## Testar
 
 `tools/run_bedwars.sh` faz dois bots jogarem uma partida inteira.
+
+## Dentro de um servidor com vários modos
+
+Com `"core": "Plugin"` no `config.json`, o BedWars pergunta a esse plugin (com `call_plugin`) o que é do servidor inteiro. Nada disso é obrigatório; sem resposta, ele segue sozinho.
+
+- `party` (`{player}`) devolve `{leader, members}`: o líder leva todos para a mesma partida e o mesmo time.
+- `display` (`{player}`) devolve `{name}`: o nome que os outros veem.
+- `chat` (`{player, message}`) devolve `{name, text}`, ou null para a mensagem não sair (silenciado).
+
+E avisa a todos (com `emit`): `enter` e `lobby` quando alguém entra e sai, `played`, `kill`, `death`, `win` e `stat` (`{game: "bedwars", player, stat}`), e `metric` (`{game, player, metric}`) para missões.

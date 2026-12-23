@@ -231,6 +231,7 @@ fn on_toggle(&amp;mut self, player: &amp;Player, action: &amp;str, on: bool) -&g
     true
 }</code></pre>
 <p><code>on_craft</code> e <code>on_consume</code> (terminou de comer ou beber) não precisam de <code>listen</code>. <code>on_cheat</code> está na página do <a href="anticheat.html">anti-cheat</a>, <code>on_entity_click</code> na de <a href="entities.html">entidades</a>.</p>
+<p><code>on_craft_event</code> é o mesmo com um <code>CraftEvent</code>: <code>player</code>, <code>item</code>, <code>grid</code> (o que está na grade, para separar duas receitas do mesmo item) e <code>cancel()</code>.</p>
 
 <h2 id="block">O tipo <code>Block</code></h2>
 <pre><code class="language-rust">pub struct Block {
