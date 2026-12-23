@@ -61,7 +61,7 @@ for (turn, at) in [[100, 64, 0], [0, 64, 100], [-100, 64, 0], [0, 64, -100]].int
 }</code></pre>
 
 <h2 id="pictures">Imagens em mapas e molduras</h2>
-<p><code>Item::picture(name, &amp;image)</code> dá um mapa com uma imagem (<code>Image::read_png</code> lê uma da pasta do plugin). Usar o mesmo nome de novo troca a imagem dos mapas que já existem: serve para um quadro que se atualiza. <code>world.hang_picture</code> pendura uma imagem de vários blocos numa parede, em molduras, e <code>world.set_frame</code> põe qualquer item numa moldura.</p>
+<p><code>Item::picture(name, &amp;image)</code> dá um mapa com uma imagem (<code>Image::read_png</code> lê uma da pasta do plugin). Usar o mesmo nome de novo troca a imagem dos mapas que já existem: serve para um quadro que se atualiza. <code>world.hang_picture</code> pendura uma imagem de vários blocos numa parede, em molduras, e <code>world.set_frame</code> põe qualquer item numa moldura. Com <code>player.own_picture(name, Some(&amp;image))</code> só aquele jogador vê outra imagem no mapa <code>name</code> (a colocação dele num ranking, por exemplo); os pedaços de <code>hang_picture</code> se chamam <code>"season 0 0"</code>: nome, coluna e fileira.</p>
 <pre><code class="language-rust">let image = Image::read_png("season.png")?;
 // 4 por 2 blocos, olhando para o sul; o canto é o de cima, à esquerda de quem olha
 World::new("Lobby").hang_picture("season", &amp;image, [10, 75, 20], Facing::South, [4, 2])?;</code></pre>

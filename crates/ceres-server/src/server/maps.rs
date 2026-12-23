@@ -13,7 +13,8 @@
 use super::*;
 use ceres_codec::nbt::Tag;
 use ceres_protocol::ItemDesc;
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap, HashSet};
+use std::io::{Read, Write};
 
 const SIZE: usize = 128;
 pub(crate) const PICTURE_SIDE: usize = SIZE;
@@ -39,6 +40,39 @@ const FILE_NO_PLAYERS: u8 = 0x20;
 #[derive(Default)]
 pub(crate) struct Maps {
     pub maps: HashMap<i64, MapData>,
+    /// pictures only one player sees in place of the common one (deflated pixels)
+    own: HashMap<(SessionId, i64), Vec<u8>>,
+    /// pictures each player's game has already got: it never asks for them again
+    known: HashSet<(SessionId, i64)>,
+    /// known pictures that changed: sent when the player is near one
+    waiting: BTreeSet<(SessionId, i64)>,
+}
+
+/// pictures sent to each player per pass (four passes a second)
+const PICTURES_A_PASS: usize = 12;
+
+fn deflated(pixels: &[u8]) -> Vec<u8> {
+    let mut z = flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::fast());
+    let _ = z.write_all(pixels);
+    z.finish().unwrap_or_default()
+}
+
+fn inflated(z: &[u8]) -> Vec<[u8; 4]> {
+    let mut out = Vec::with_capacity(SIZE * SIZE * 4);
+    let _ = flate2::read::DeflateDecoder::new(z).read_to_end(&mut out);
+    out.resize(SIZE * SIZE * 4, 0);
+    colours(&out)
+}
+
+fn colours(rgba: &[u8]) -> Vec<[u8; 4]> {
+    rgba.chunks_exact(4).map(|c| [c[0], c[1], c[2], c[3]]).collect()
+}
+
+/// The number of a picture: always the same for the same name (FNV-1a), away from the numbers of
+/// drawn maps.
+fn picture_id(plugin: &str, name: &str) -> i64 {
+    let hash = plugin.bytes().chain([0]).chain(name.bytes()).fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ b as u64).wrapping_mul(0x100_0000_01b3));
+    (hash >> 2) as i64 | 1 << 60
 }
 
 /// Vanilla base map colours (index = map colour id).
@@ -327,22 +361,14 @@ impl Server {
     /// The map of a plugin's picture (RGBA, line by line). A picture is a locked map far from
     /// everything: nothing draws over it, and it is kept on disk like the others.
     pub(crate) fn picture_map(&mut self, plugin: &str, name: &str, pixels: &[u8]) -> Option<ItemDesc> {
-        // always the same number for the same name (FNV-1a), away from the numbers of drawn maps
-        let hash = plugin.bytes().chain([0]).chain(name.bytes()).fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ b as u64).wrapping_mul(0x100_0000_01b3));
-        let id = (hash >> 2) as i64 | 1 << 60;
-        let pixels: Vec<[u8; 4]> = pixels.chunks_exact(4).map(|c| [c[0], c[1], c[2], c[3]]).collect();
-        let known = self.load_map(id);
-        if !known || self.maps.maps[&id].pixels != pixels {
+        let id = picture_id(plugin, name);
+        let pixels = colours(pixels);
+        if !self.load_map(id) || self.maps.maps[&id].pixels != pixels {
             let far = 29_999_872;
             self.maps.maps.insert(id, MapData { world: 0, corner: [far, far], scale: 0, pixels, locked: true, players: false, dirty: true });
-            // who has the old one on the screen gets the new one
-            if let Some(pk) = self.map_packet(id).filter(|_| known) {
-                let seeing: Vec<SessionId> =
-                    self.players.iter().filter(|(_, p)| p.state == State::Spawned && (carries_map(p, id) || self.map_in_frame_near(p.world, p.pos, id))).map(|(s, _)| *s).collect();
-                for sid in seeing {
-                    self.players.get_mut(&sid).unwrap().out.push(pk.clone());
-                }
-            }
+            // who has the old one gets the new one
+            let old: Vec<_> = self.maps.known.iter().filter(|k| k.1 == id && !self.maps.own.contains_key(k)).copied().collect();
+            self.maps.waiting.extend(old);
         }
         let mut item = self.simple_item("minecraft:filled_map", 1)?;
         for (key, tag) in [
@@ -351,6 +377,73 @@ impl Server {
             durability::set_item_field(&mut item, key, Some(tag));
         }
         Some(item)
+    }
+
+    /// This player sees other pixels in the picture (None: the same as everybody again).
+    pub(crate) fn own_picture(&mut self, sid: SessionId, plugin: &str, name: &str, pixels: Option<&[u8]>) {
+        let key = (sid, picture_id(plugin, name));
+        let new = pixels.map(deflated);
+        if self.maps.own.get(&key) == new.as_ref() {
+            return;
+        }
+        match new {
+            Some(z) => self.maps.own.insert(key, z),
+            None => self.maps.own.remove(&key),
+        };
+        if self.maps.known.contains(&key) {
+            self.maps.waiting.insert(key);
+        }
+    }
+
+    pub(crate) fn forget_pictures(&mut self, sid: SessionId) {
+        self.maps.own.retain(|k, _| k.0 != sid);
+        self.maps.known.retain(|k| k.0 != sid);
+        self.maps.waiting.retain(|k| k.0 != sid);
+    }
+
+    /// Sends the pictures that changed to who is near them or carries them.
+    fn send_changed_pictures(&mut self) {
+        if self.maps.waiting.is_empty() {
+            return;
+        }
+        let waiting: Vec<_> = self.maps.waiting.iter().copied().collect();
+        let mut hung: HashMap<usize, Vec<([i32; 3], i64)>> = HashMap::new();
+        for of_one in waiting.chunk_by(|a, b| a.0 == b.0) {
+            let sid = of_one[0].0;
+            let Some(p) = self.players.get(&sid).filter(|p| p.state == State::Spawned) else { continue };
+            let (world, pos) = (p.world, p.pos);
+            let frames = hung.entry(world).or_insert_with(|| self.hung_maps(world));
+            let p = &self.players[&sid];
+            let seeing: Vec<i64> = of_one
+                .iter()
+                .map(|k| k.1)
+                .filter(|id| frames.iter().any(|(at, i)| i == id && near(*at, pos)) || carries_map(p, *id))
+                .take(PICTURES_A_PASS)
+                .collect();
+            for id in seeing {
+                self.maps.waiting.remove(&(sid, id));
+                if self.load_map(id) {
+                    self.send_map(sid, id);
+                }
+            }
+        }
+    }
+
+    /// The image of a map, as this player sees it.
+    fn send_map(&mut self, sid: SessionId, id: i64) {
+        let pk = match self.maps.own.get(&(sid, id)) {
+            Some(z) => {
+                let Some(m) = self.maps.maps.get(&id) else { return };
+                protocol::map_item_data(id, 0, [m.corner[0] + 64, 0, m.corner[1] + 64], 0, true, &inflated(z))
+            }
+            None => {
+                let Some(pk) = self.map_packet(id) else { return };
+                pk
+            }
+        };
+        if let Some(p) = self.players.get_mut(&sid) {
+            p.out.push(pk);
+        }
     }
 
     /// Writes changed maps to disk.
@@ -469,7 +562,12 @@ impl Server {
                 return;
             }
         }
-        for pk in [self.map_packet(id), self.map_marks_packet(id)].into_iter().flatten() {
+        if id >= 1 << 60 {
+            self.maps.known.insert((sid, id));
+            self.maps.waiting.remove(&(sid, id));
+        }
+        self.send_map(sid, id);
+        if let Some(pk) = self.map_marks_packet(id) {
             if let Some(p) = self.players.get_mut(&sid) {
                 p.out.push(pk);
             }
@@ -478,6 +576,9 @@ impl Server {
 
     /// Players holding a map inside its area see it filled in around them.
     pub(crate) fn tick_maps(&mut self) {
+        if self.ticks % 5 == 0 {
+            self.send_changed_pictures();
+        }
         if self.ticks % 20 != 0 {
             return;
         }
@@ -591,14 +692,21 @@ fn carries_map(p: &Player, id: i64) -> bool {
 
 impl Server {
     fn map_in_frame_near(&self, world: usize, pos: [f32; 3], id: i64) -> bool {
-        let Some(w) = self.worlds.worlds.get(world) else { return false };
-        let in_frame = |t: &Tag| match t.get("Item").and_then(|i| i.get("tag")).and_then(|t| t.get("map_uuid")) {
-            Some(Tag::Long(v)) => *v == id,
-            _ => false,
-        };
-        w.find_block_entities(in_frame).iter().any(|b| {
-            let d = [b[0] as f32 + 0.5 - pos[0], b[1] as f32 + 0.5 - pos[1], b[2] as f32 + 0.5 - pos[2]];
-            d[0] * d[0] + d[1] * d[1] + d[2] * d[2] <= 64.0 * 64.0
-        })
+        self.hung_maps(world).iter().any(|(at, i)| *i == id && near(*at, pos))
     }
+
+    /// The maps in the item frames of the loaded chunks.
+    fn hung_maps(&self, world: usize) -> Vec<([i32; 3], i64)> {
+        let Some(w) = self.worlds.worlds.get(world) else { return Vec::new() };
+        w.block_entities()
+            .filter_map(|(at, t)| match t.get("Item")?.get("tag")?.get("map_uuid")? {
+                Tag::Long(id) => Some((*at, *id)),
+                _ => None,
+            })
+            .collect()
+    }
+}
+
+fn near(at: [i32; 3], pos: [f32; 3]) -> bool {
+    (0..3).map(|i| (at[i] as f32 + 0.5 - pos[i]).powi(2)).sum::<f32>() <= 64.0 * 64.0
 }

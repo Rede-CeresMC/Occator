@@ -290,6 +290,11 @@ impl World {
         self.columns.values().flat_map(|c| c.block_entities.iter()).filter(|(_, t)| pred(t)).map(|(p, _)| *p).collect()
     }
 
+    /// The block entities of the loaded chunks.
+    pub fn block_entities(&self) -> impl Iterator<Item = (&[i32; 3], &ceres_codec::nbt::Tag)> {
+        self.columns.values().flat_map(|c| c.block_entities.iter())
+    }
+
     /// Positions of the block entities with this id in the loaded chunks.
     pub fn block_entities_with_id(&self, id: &str) -> Vec<[i32; 3]> {
         self.columns

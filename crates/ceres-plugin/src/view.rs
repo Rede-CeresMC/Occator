@@ -185,6 +185,16 @@ impl Item {
     }
 }
 
+impl Player {
+    /// This player sees another image in the picture `name` ([`Item::picture`]); `None`, the same as
+    /// everybody again. It lasts until they leave. The pieces of [`World::hang_picture`] are called
+    /// `"{name} {column} {row}"`, from 0.
+    pub fn own_picture(&self, name: &str, image: Option<&Image>) -> Result<(), String> {
+        let pixels = image.map(|i| to_base64(&i.resized(128, 128).pixels));
+        try_call(json!({"op": "map.own_picture", "player": self.name, "name": name, "pixels": pixels})).map(|_| ())
+    }
+}
+
 impl World {
     /// Puts an item frame with this item (or empty) here. `turn`: eighths of a turn.
     pub fn set_frame(&self, pos: [i32; 3], facing: Facing, item: Option<&Item>, turn: u8) -> Result<(), String> {

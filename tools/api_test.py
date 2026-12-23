@@ -346,8 +346,18 @@ RED, BLUE = (base64.b64encode(bytes(x) * 128 * 128).decode() for x in ((255, 0, 
 long_api = lambda op, **f: api(c, op, **f)
 item = long_api("map.picture", name="foto", pixels=RED).get("item"); check(item and item["id"] == "minecraft:filled_map", "a map with a picture")
 check(api(c, "block.frame", world=W, x=323, y=101, z=330, face="south", item=item, turn=2).get("ok") and "facing_direction=3" in state((323, 101, 330)), "in a frame on the wall")
-n = len(c.received); eid = 0; import re
-again = long_api("map.picture", name="foto", pixels=BLUE).get("item"); check(again == item and got(c, n, 0x43), "the same name repaints it for who is near")
+PIC = 0xcbf29ce484222325
+for x in b"Teste" + b"\0foto": PIC = (PIC ^ x) * 0x100000001b3 % 2**64
+PIC = PIC >> 2 | 1 << 60
+def ask_map(who): who.send(uvarint(0x44) + uvarint(PIC << 1) + struct.pack("<I", 0)); c.pump(.3)
+def shown(who, n): return ["red" if d.endswith(bytes((0, 0, 255, 255))) else "blue" if d.endswith(bytes((255, 0, 0, 255))) else "green" if d.endswith(bytes((0, 255, 0, 255))) else "?" for d in got(who, n, 0x43)]
+n = len(c.received); ask_map(c); check(shown(c, n) == ["red"], f"the game asks for the picture {shown(c, n)}")
+n = len(c.received); again = long_api("map.picture", name="foto", pixels=BLUE).get("item"); c.pump(.5); check(again == item and shown(c, n) == ["blue"], "the same name repaints it for who is near")
+GREEN = base64.b64encode(bytes((0, 255, 0, 255)) * 128 * 128).decode(); there = api(c, "player.get", player=ME)
+n = len(c.received); api(c, "map.own_picture", player=ME, name="foto", pixels=GREEN); c.pump(.5); check(shown(c, n) == ["green"], "a picture only one player sees")
+n = len(c.received); long_api("map.picture", name="foto", pixels=RED); c.pump(.5); ask_map(c); check(shown(c, n) == ["green"], "the common one changes: they keep their own")
+api(c, "player.teleport", player=ME, x=there["x"] + 200, y=there["y"], z=there["z"]); c.pump(.5); n = len(c.received); api(c, "map.own_picture", player=ME, name="foto", pixels=None); c.pump(.6); far = shown(c, n)
+api(c, "player.teleport", player=ME, x=there["x"], y=there["y"], z=there["z"]); c.pump(1); check(far == [] and shown(c, n) == ["red"], f"changed while away: sent when they come back {far} {shown(c, n)}")
 check(long_api("map.picture", name="foto", pixels="AAAA").get("error"), "a picture of another size is refused")
 api(c, "block.frame", world=W, x=323, y=101, z=330, face="south", item=None); b.close()
 print("PASS" if ok else "FAILED")

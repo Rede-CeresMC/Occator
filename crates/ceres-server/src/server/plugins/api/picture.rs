@@ -6,19 +6,34 @@ use crate::server::maps::PICTURE_SIDE;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 
+fn picture_name(a: &Value) -> Result<&str, String> {
+    a["name"].as_str().filter(|n| !n.is_empty()).ok_or_else(|| "no name".into())
+}
+
+fn picture_pixels(a: &Value) -> Result<Vec<u8>, String> {
+    let pixels = STANDARD.decode(a["pixels"].as_str().unwrap_or_default()).map_err(|e| e.to_string())?;
+    if pixels.len() != PICTURE_SIDE * PICTURE_SIDE * 4 {
+        return Err(format!("a map is {PICTURE_SIDE}x{PICTURE_SIDE}"));
+    }
+    Ok(pixels)
+}
+
 impl Server {
     pub(super) fn map_api(&mut self, plugin: &str, op: &str, a: &Value) -> Result<Value, String> {
         match op {
             // {"name", "pixels": 128x128 RGBA in base64}: a map with this picture; the same name
             // again changes the picture of the maps already given
             "map.picture" => {
-                let name = a["name"].as_str().filter(|n| !n.is_empty()).ok_or("no name")?;
-                let pixels = STANDARD.decode(a["pixels"].as_str().unwrap_or_default()).map_err(|e| e.to_string())?;
-                if pixels.len() != PICTURE_SIDE * PICTURE_SIDE * 4 {
-                    return Err(format!("a map is {PICTURE_SIDE}x{PICTURE_SIDE}"));
-                }
-                let item = self.picture_map(plugin, name, &pixels).ok_or("no maps on this server")?;
+                let item = self.picture_map(plugin, picture_name(a)?, &picture_pixels(a)?).ok_or("no maps on this server")?;
                 Ok(json!({"item": self.item_view(&item)}))
+            }
+            // {"player", "name", "pixels": as above or null}: only this player sees these pixels
+            // in the picture; null, the common ones again
+            "map.own_picture" => {
+                let sid = self.target_player(a)?;
+                let pixels = if a["pixels"].is_null() { None } else { Some(picture_pixels(a)?) };
+                self.own_picture(sid, plugin, picture_name(a)?, pixels.as_deref());
+                Ok(json!({"ok": true}))
             }
             _ => Err(format!("unknown request {op}")),
         }

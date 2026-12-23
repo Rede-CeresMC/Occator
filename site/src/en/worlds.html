@@ -61,7 +61,7 @@ for (turn, at) in [[100, 64, 0], [0, 64, 100], [-100, 64, 0], [0, 64, -100]].int
 }</code></pre>
 
 <h2 id="pictures">Pictures on maps and frames</h2>
-<p><code>Item::picture(name, &amp;image)</code> gives a map with a picture (<code>Image::read_png</code> reads one from the plugin's folder). The same name again changes the picture of the maps already out there: good for a board that updates itself. <code>world.hang_picture</code> hangs a picture of many blocks on a wall, in frames, and <code>world.set_frame</code> puts any item in a frame.</p>
+<p><code>Item::picture(name, &amp;image)</code> gives a map with a picture (<code>Image::read_png</code> reads one from the plugin's folder). The same name again changes the picture of the maps already out there: good for a board that updates itself. <code>world.hang_picture</code> hangs a picture of many blocks on a wall, in frames, and <code>world.set_frame</code> puts any item in a frame. With <code>player.own_picture(name, Some(&amp;image))</code> only that player sees another image in the map <code>name</code> (their own place in a ranking, for example); the pieces of <code>hang_picture</code> are called <code>"season 0 0"</code>: name, column and row.</p>
 <pre><code class="language-rust">let image = Image::read_png("season.png")?;
 // 4 by 2 blocks, facing south; the corner is the upper left one, for who looks at it
 World::new("Lobby").hang_picture("season", &amp;image, [10, 75, 20], Facing::South, [4, 2])?;</code></pre>
