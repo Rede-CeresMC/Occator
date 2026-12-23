@@ -17,7 +17,43 @@ fn block_pos(v: &Value) -> Result<[i32; 3], String> {
     }
 }
 
+/// Particles one `world.particles` may show.
+const MAX_PARTICLES: usize = 500;
+
+/// The particles of LevelEvent, that take a color or an amount: name and number.
+const SIMPLE_PARTICLES: &[(&str, i32)] = &[
+    ("bubble", 1), ("critical", 3), ("smoke", 5), ("explode", 6), ("evaporation", 7), ("flame", 8), ("candle_flame", 9),
+    ("lava", 10), ("large_smoke", 11), ("redstone", 12), ("snowball", 15), ("huge_explosion", 16), ("huge_explosion_seed", 17),
+    ("mob_flame", 19), ("heart", 20), ("portal", 23), ("splash", 25), ("drip_water", 28), ("drip_lava", 29), ("drip_honey", 30),
+    ("dust", 33), ("spell", 34), ("ink", 37), ("slime", 38), ("rain_splash", 39), ("villager_angry", 40), ("villager_happy", 41),
+    ("enchanting", 42), ("note", 44), ("witch", 45), ("end_rod", 48), ("dragon_breath", 49), ("totem", 51),
+    ("firework_spark", 54), ("sparkler", 58), ("blue_flame", 72), ("soul", 73), ("snowflake", 76), ("wax", 81),
+    ("electric_spark", 82), ("sculk_soul", 84), ("sonic_explosion", 85), ("cherry_leaves", 87), ("white_smoke", 89), ("green_flame", 98),
+];
+
 impl Server {
+    /// One particle: from the packs ("minecraft:totem_particle"), a simple one ("dust", with a color)
+    /// or the pieces of a block.
+    fn particle_packet(&self, v: &Value, at: [f32; 3]) -> Result<Vec<u8>, String> {
+        const PIECES_NO_SOUND: i32 = 2021;
+        const ENDERMAN_TELEPORT: i32 = 2013;
+        const SIMPLE: i32 = 0x4000;
+        if !v["block"].is_null() {
+            return Ok(protocol::level_event(PIECES_NO_SOUND, at, self.block_from(&v["block"])?));
+        }
+        let name = v["name"].as_str().unwrap_or_default();
+        if name.contains(':') {
+            return Ok(protocol::spawn_particle(name, at, None, None));
+        }
+        if name == "enderman_teleport" {
+            return Ok(protocol::level_event(ENDERMAN_TELEPORT, at, 0));
+        }
+        let id = SIMPLE_PARTICLES.iter().find(|p| p.0 == name).ok_or_else(|| format!("unknown particle {name:?}"))?.1;
+        // opaque ARGB
+        let data = v["color"].as_u64().map_or(0, |c| (0xff00_0000 | c as u32 & 0xff_ffff) as i32);
+        Ok(protocol::level_event(SIMPLE | id, at, data))
+    }
+
     fn target_world(&self, a: &Value) -> Result<usize, String> {
         let name = a["world"].as_str().unwrap_or_default();
         self.world_index(name).ok_or_else(|| format!("world {name:?} is not loaded"))
@@ -322,6 +358,24 @@ impl Server {
             "world.particle" => {
                 let pk = protocol::spawn_particle(a["particle"].as_str().unwrap_or_default(), pos()?, None, None);
                 self.broadcast(&pk, |_, p| p.world == world);
+            }
+            // many at once: {"particles": [{"name", "x", "y", "z", "color": 0xRRGGBB, "block"}, ...], "range", "players"}
+            "world.particles" => {
+                let mut list: Vec<([f32; 3], Vec<u8>)> = Vec::new();
+                for v in a["particles"].as_array().into_iter().flatten().take(MAX_PARTICLES) {
+                    let at = combat::json_vec3(&json!([v["x"], v["y"], v["z"]])).ok_or("bad position")?;
+                    list.push((at, self.particle_packet(v, at)?));
+                }
+                let range = a["range"].as_f64().unwrap_or(48.0).clamp(1.0, 256.0) as f32;
+                let only: Option<Vec<&str>> = a["players"].as_array().map(|l| l.iter().filter_map(|n| n.as_str()).collect());
+                for p in self.players.values_mut().filter(|p| p.state == State::Spawned && p.world == world) {
+                    if only.as_ref().is_some_and(|l| !l.contains(&p.name.as_str())) {
+                        continue;
+                    }
+                    let eye = p.pos;
+                    let near = |at: &[f32; 3]| (0..3).map(|i| (at[i] - eye[i]).powi(2)).sum::<f32>() <= range * range;
+                    p.out.extend(list.iter().filter(|(at, _)| near(at)).map(|(_, pk)| pk.clone()));
+                }
             }
             "world.lightning" => self.strike_lightning(world, pos()?),
             _ => return Err(format!("unknown request {op}")),

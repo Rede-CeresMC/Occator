@@ -198,6 +198,11 @@ impl Lobby {
         let mut compass = Item::new("minecraft:compass").name("§r§aEscolher Jogo");
         compass.tag = json!({"lobby": "play"});
         player.set_items(&[(Slot::Main(4), Some(&compass))]);
+        for v in self.config["items"].as_array().into_iter().flatten() {
+            let mut item = Item::new(v["id"].as_str().unwrap_or("minecraft:stone")).name(&format!("§r{}", v["name"].as_str().unwrap_or_default()));
+            item.tag = json!({"lobby": v["command"]});
+            player.set_item(Slot::Main(v["slot"].as_u64().unwrap_or(0).min(8) as u32), Some(&item));
+        }
         self.boards.remove(&player.name);
         self.refresh_boards();
     }
@@ -296,11 +301,13 @@ impl Plugin for Lobby {
         }
     }
 
-    fn on_item_use(&mut self, player: &Player, item: &str) -> bool {
-        if item != "minecraft:compass" || !player.held_item().is_some_and(|it| it.tag["lobby"] == "play") {
-            return true;
+    fn on_item_use(&mut self, player: &Player, _item: &str) -> bool {
+        let tag = player.held_item().map(|it| it.tag["lobby"].clone()).unwrap_or_default();
+        match tag.as_str() {
+            None => return true,
+            Some("play") => self.choose(player),
+            Some(command) => player.run_command(command),
         }
-        self.choose(player);
         false
     }
 

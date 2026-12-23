@@ -17,6 +17,34 @@ pub enum Generator {
     Normal(i64),
 }
 
+/// A particle for [`World::particles`].
+#[derive(Debug, Clone)]
+pub struct Particle(Value);
+
+impl Particle {
+    /// One of the game or of a pack ("minecraft:totem_particle"), or a simple one: "flame", "smoke",
+    /// "critical", "heart", "note", "portal", "snowball", "huge_explosion", "sonic_explosion"...
+    pub fn new(name: &str, pos: [f64; 3]) -> Particle {
+        Particle(json!({"name": name, "x": pos[0], "y": pos[1], "z": pos[2]}))
+    }
+
+    /// Colored dust, 0xRRGGBB.
+    pub fn dust(color: u32, pos: [f64; 3]) -> Particle {
+        Particle::new("dust", pos).color(color)
+    }
+
+    /// The pieces of a block being broken.
+    pub fn block(block: &str, pos: [f64; 3]) -> Particle {
+        Particle(json!({"block": block, "x": pos[0], "y": pos[1], "z": pos[2]}))
+    }
+
+    /// 0xRRGGBB, for "dust" and "spell".
+    pub fn color(mut self, color: u32) -> Particle {
+        self.0["color"] = json!(color);
+        self
+    }
+}
+
 /// An explosion; start from `Explosion::default()`.
 #[derive(Debug, Clone)]
 pub struct Explosion<'a> {
@@ -217,6 +245,26 @@ impl World {
 
     pub fn particle(&self, pos: [f64; 3], particle: &str) {
         let _ = self.at("world.particle", pos, json!({"particle": particle}));
+    }
+
+    /// Many particles in one go, for whoever is up to 48 blocks from each.
+    pub fn particles(&self, list: &[Particle]) {
+        self.particles_for(list, None);
+    }
+
+    /// The same, seen only by these players (None: everyone).
+    pub fn particles_for(&self, list: &[Particle], players: Option<&[Player]>) {
+        if list.is_empty() {
+            return;
+        }
+        let list: Vec<&Value> = list.iter().map(|p| &p.0).collect();
+        let mut ask = json!({"op": "world.particles", "world": self.name, "particles": list});
+        if let Some(p) = players {
+            ask["players"] = p.iter().map(|p| p.name.as_str()).collect();
+        }
+        if let Err(e) = try_call(ask) {
+            crate::log(&format!("particles: {e}"));
+        }
     }
 
     pub fn lightning(&self, pos: [f64; 3]) {

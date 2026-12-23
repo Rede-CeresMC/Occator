@@ -329,6 +329,9 @@ fn typed_api(player: &Player) -> Result<(), String> {
     player.set_gamemode(GameMode::Adventure);
     let info = player.info().ok_or("info")?;
     check(info.gamemode == GameMode::Adventure && info.name_ok(player), "gamemode")?;
+    let near = [info.pos[0], info.pos[1] + 1.0, info.pos[2]];
+    let far = [near[0] + 100.0, near[1], near[2]];
+    World::new(&info.world).particles(&[Particle::dust(0xff8800, near), Particle::new("minecraft:totem_particle", near), Particle::block("stone", near), Particle::new("flame", far)]);
     let sword = Item::new("minecraft:iron_sword").name("Tipada").enchant("sharpness", 2).tag(json!({"kit": 7}));
     let boots = Item::new("minecraft:leather_boots").color(0x00ff00).unbreakable();
     player.clear_inventory();

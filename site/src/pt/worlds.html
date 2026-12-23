@@ -27,6 +27,7 @@
   <tr><td><code>.explode(pos, &amp;Explosion)</code></td><td>uma explosão; todo campo tem um padrão</td></tr>
   <tr><td><code>.drop_item(pos, &amp;item, motion)</code></td><td>um item no chão</td></tr>
   <tr><td><code>.play_sound(...), .particle(...), .lightning(pos)</code></td><td>para todos por perto</td></tr>
+  <tr><td><code>.particles(&amp;list)</code></td><td>muitas partículas de uma vez, para quem está a até 48 blocos: <code>Particle::new("flame", pos)</code>, <code>Particle::new("minecraft:totem_particle", pos)</code>, <code>Particle::dust(0xff8800, pos)</code> (pó colorido), <code>Particle::block("stone", pos)</code> (pedaços). <code>.particles_for(&amp;list, Some(&amp;players))</code>: só para estes</td></tr>
   <tr><td><code>.clear_entities()</code></td><td>remove itens, mobs e projéteis</td></tr>
 </table>
 <h3 id="match">Um mapa para cada partida</h3>

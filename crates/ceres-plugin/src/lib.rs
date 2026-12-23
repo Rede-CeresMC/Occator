@@ -54,7 +54,7 @@ pub use packet::{PacketEvent, PacketReader, PacketWriter, listen_packets};
 pub use player::{GameMode, PlayerInfo, Slot};
 pub use skin::{Image, Skin, WearModel};
 pub use storage::Storage;
-pub use world::{Explosion, Generator, World};
+pub use world::{Explosion, Generator, Particle, World};
 
 /// A player online (identified by name).
 #[derive(Debug, Clone, PartialEq, Eq)]

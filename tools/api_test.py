@@ -2,7 +2,7 @@
 passes a JSON request to the server and says the answer in the chat."""
 import sys, os, struct, json, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from bedrock_client import Client, uvarint, string, svarint
+from bedrock_client import Client, uvarint, string, svarint, read_uvarint
 
 ok = True
 def check(cond, what):
@@ -171,6 +171,12 @@ n = len(c.received)
 command(c, "/tipos", 1.0)
 why = [d[d.find(b"tipos "):][:60] for d in got(c, n, 0x09) if b"tipos " in d]
 check(said(n, "tipos certo"), f"the typed API of ceres-plugin ({why})")
+events = [(read_uvarint(d, 0)[0] >> 1, d) for d in got(c, n, 0x19)]
+dust = [d for e, d in events if e == 0x4000 | 33]
+orange = 0xffff8800 - (1 << 32)
+check(len(dust) == 1 and read_uvarint(dust[0], read_uvarint(dust[0], 0)[1] + 12)[0] == -2 * orange - 1, "colored dust in a batch of particles")
+check(any(e == 2021 for e, _ in events) and not any(e == 0x4000 | 8 for e, _ in events), "pieces of a block, and nothing from 100 blocks away")
+check(any(b"minecraft:totem_particle" in d for d in got(c, n, 0x76)), "a named particle in the same batch")
 
 def health():
     return api(c, "player.get", player=ME)["health"]

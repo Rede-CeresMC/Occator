@@ -40,5 +40,6 @@ Com `"core": "Plugin"` no `config.json`, o BedWars pergunta a esse plugin (com `
 - `party` (`{player}`) devolve `{leader, members}`: o líder leva todos para a mesma partida e o mesmo time.
 - `display` (`{player}`) devolve `{name}`: o nome que os outros veem.
 - `chat` (`{player, message}`) devolve `{name, text}`, ou null para a mensagem não sair (silenciado).
+- `cage` (`{player}`) devolve o bloco da jaula dele (`"minecraft:ice"`), ou null para o vidro do time.
 
-E avisa a todos (com `emit`): `enter` e `lobby` quando alguém entra e sai, `played`, `kill`, `death`, `win` e `stat` (`{game: "bedwars", player, stat}`), e `metric` (`{game, player, metric}`) para missões.
+E avisa a todos (com `emit`): `enter` e `lobby` quando alguém entra e sai, `played`, `kill`, `death`, `win` e `stat` (`{game: "bedwars", player, stat}`), e `metric` (`{game, player, metric}`) para missões. Para efeitos: `slain` (`{player, victim, world, pos, last}`) e `bed_broken` (`{player, world, pos}`).

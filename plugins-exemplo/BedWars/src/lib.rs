@@ -154,6 +154,9 @@ impl BedWars {
         };
         let shown = self.ask_core("display", json!({"player": player.name})).and_then(|d| d["name"].as_str().map(String::from));
         let team = with.and_then(|w| self.games[game].team_with_room(&w.name));
+        if let Some(block) = self.ask_core("cage", json!({"player": player.name})).as_ref().and_then(Value::as_str) {
+            self.games[game].cage_blocks.insert(player.name.clone(), block.into());
+        }
         emit("enter", json!({"player": player.name, "mode": "BedWars"}));
         if !self.games[game].join(player, shown.as_deref().unwrap_or(&player.name), team, false) {
             player.send_message("§cA partida acabou de encher. Tente de novo.");
@@ -550,6 +553,9 @@ impl Plugin for BedWars {
             self.games[i].tick();
             for (player, what) in std::mem::take(&mut self.games[i].deeds) {
                 emit("metric", json!({"game": "bedwars", "player": player, "metric": format!("bedwars_{what}")}));
+            }
+            for (event, data) in std::mem::take(&mut self.games[i].news) {
+                emit(event, data);
             }
             for (name, what) in std::mem::take(&mut self.games[i].results) {
                 let event = match what {

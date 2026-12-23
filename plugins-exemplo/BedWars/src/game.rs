@@ -3,7 +3,7 @@
 use crate::arena::{Arena, Color, Mode, Resource, Spot, cell, dist};
 use crate::shop::{self, Buyer, Click, Favorites, Goods, Product, Tool};
 use ceres_plugin::*;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 /// Server ticks between two calls of [`Game::tick`].
 pub const STEP: u64 = 2;
@@ -199,6 +199,12 @@ pub struct Game {
     pub training: bool,
     /// statistics to add up: (player, what)
     pub results: Vec<(String, &'static str)>,
+    /// told to the other plugins as it is (for effects)
+    pub news: Vec<(&'static str, Value)>,
+    /// player -> block of their cage, instead of the glass of the team
+    pub cage_blocks: BTreeMap<String, String>,
+    /// cages standing and what they are made of
+    cages: Vec<(Spot, String)>,
     /// smaller deeds, for missions of other plugins: (player, what)
     pub deeds: Vec<(String, String)>,
     /// who must go back to the lobby
@@ -243,6 +249,9 @@ impl Game {
             next_event: 0,
             training: false,
             results: Vec::new(),
+            news: Vec::new(),
+            cage_blocks: BTreeMap::new(),
+            cages: Vec::new(),
             deeds: Vec::new(),
             leaving: Vec::new(),
             arena: arena.clone(),
@@ -355,7 +364,8 @@ impl Game {
             s
         });
         let color = spec.color;
-        self.cage(cage, color, true);
+        let block = self.cage_blocks.get(&player.name).cloned().unwrap_or_else(|| color.block("stained_glass"));
+        self.cage(cage, &block);
         fresh(player);
         player.set_gamemode(GameMode::Adventure);
         player.clear_ender_chest();
@@ -510,18 +520,18 @@ impl Game {
 
     // ---- cages
 
-    fn cage(&self, at: Spot, color: Color, build: bool) {
-        let glass = color.block("stained_glass");
-        let c = cell(at.pos);
-        let fill = |a: [i32; 3], b: [i32; 3], block: &str, only: &str| {
-            let _ = self.world.fill([c[0] + a[0], c[1] + a[1], c[2] + a[2]], [c[0] + b[0], c[1] + b[1], c[2] + b[2]], block, Some(only));
-        };
-        if build {
-            fill([-1, -1, -1], [1, 3, 1], &glass, "minecraft:air");
-            fill([0, 0, 0], [0, 2, 0], "minecraft:air", &glass);
-        } else {
-            fill([-1, -1, -1], [1, 3, 1], "minecraft:air", &glass);
+    fn cage(&mut self, at: Spot, block: &str) {
+        while let Some(i) = self.cages.iter().position(|(c, _)| cell(c.pos) == cell(at.pos)) {
+            let (at, old) = self.cages.remove(i);
+            self.uncage(at, &old);
         }
+        let _ = self.world.fill(moved(at, [-1, -1, -1]), moved(at, [1, 3, 1]), block, Some("minecraft:air"));
+        let _ = self.world.fill(moved(at, [0, 0, 0]), moved(at, [0, 2, 0]), "minecraft:air", Some(block));
+        self.cages.push((at, block.into()));
+    }
+
+    fn uncage(&self, at: Spot, block: &str) {
+        let _ = self.world.fill(moved(at, [-1, -1, -1]), moved(at, [1, 3, 1]), "minecraft:air", Some(block));
     }
 
     // ---- the clock
@@ -597,10 +607,8 @@ impl Game {
     }
 
     fn start(&mut self) {
-        for spec in &self.arena.teams {
-            for c in &spec.cages {
-                self.cage(*c, spec.color, false);
-            }
+        for (at, block) in std::mem::take(&mut self.cages) {
+            self.uncage(at, &block);
         }
         for t in 0..self.teams.len() {
             self.teams[t].playing = self.team_members(t).count() > 0;
@@ -1132,6 +1140,9 @@ impl Game {
         }
         self.teams[team].bed = false;
         self.remove_bed(team);
+        self.news.push(("bed_broken", json!({
+            "game": "bedwars", "player": self.members[i].player.name, "world": self.world.name, "pos": self.arena.teams[team].bed,
+        })));
         self.members[i].beds += 1;
         self.results.push((self.members[i].player.name.clone(), "beds"));
         if self.members[i].milk_until > self.now {
@@ -1281,6 +1292,10 @@ impl Game {
         let name = self.members[killer].player.name.clone();
         self.members[killer].kills += 1;
         self.results.push((name.clone(), "kills"));
+        let fallen = &self.members[victim].player;
+        if let Some(p) = fallen.info() {
+            self.news.push(("slain", json!({"game": "bedwars", "player": name, "victim": fallen.name, "world": self.world.name, "pos": p.pos, "last": last})));
+        }
         let has = |effect: &str| self.members[killer].player.info().is_some_and(|p| p.raw["effects"].to_string().contains(effect));
         let (jump, speed, hidden) = (has("jump_boost"), has("speed"), self.members[killer].invisible_until > self.now);
         for (yes, what) in [(jump, "kill_with_jump"), (speed, "kill_with_speed"), (hidden, "kill_with_invis"), (jump && last, "final_kill_with_jump")] {
@@ -2260,4 +2275,9 @@ impl GiveMany for Player {
             n -= some;
         }
     }
+}
+
+fn moved(at: Spot, by: [i32; 3]) -> [i32; 3] {
+    let c = cell(at.pos);
+    std::array::from_fn(|i| c[i] + by[i])
 }
