@@ -16,9 +16,10 @@ fn names(v: &Value) -> Option<HashSet<String>> {
     v.as_array().map(|a| a.iter().filter_map(|n| n.as_str()).map(|n| n.to_ascii_lowercase()).collect())
 }
 
-/// A skin from the plugin's folder: `{"saved": file}` (player.save_skin), or `{"png": file, "slim",
-/// "geometry": file, "geometry_name"}`.
-fn skin_of_files(plugin: &str, a: &Value) -> Result<Vec<u8>, String> {
+/// A skin from the plugin's folder: `{"saved": file}` (player.save_skin), `{"png": file, "slim",
+/// "geometry": file, "geometry_name"}`, or everything in the request: `{"width", "height", "pixels",
+/// "cape", "geometry_json", "geometry_name"}` (pixels and cape: RGBA in base64, the cape 64x32).
+pub(super) fn skin_of_files(plugin: &str, a: &Value) -> Result<Vec<u8>, String> {
     use base64::Engine;
     let b64 = base64::engine::general_purpose::STANDARD;
     let read = |key: &str| -> Result<Vec<u8>, String> {
@@ -28,17 +29,37 @@ fn skin_of_files(plugin: &str, a: &Value) -> Result<Vec<u8>, String> {
     if a["saved"].is_string() {
         return b64.decode(read("saved")?.trim_ascii()).map_err(|e| format!("not a saved skin: {e}"));
     }
-    let (w, h, pixels) = crate::server::png::decode(&read("png")?)?;
-    let geometry = if a["geometry"].is_string() { read("geometry")? } else { Vec::new() };
+    let (w, h, pixels) = match a["pixels"].as_str() {
+        Some(p) => {
+            let size = |k: &str| a[k].as_u64().unwrap_or(0).min(4096) as u32;
+            (size("width"), size("height"), b64.decode(p).map_err(|e| format!("pixels: {e}"))?)
+        }
+        None => crate::server::png::decode(&read("png")?)?,
+    };
+    if pixels.len() != w as usize * h as usize * 4 {
+        return Err(format!("{w}x{h} needs {} bytes of pixels, not {}", w * h * 4, pixels.len()));
+    }
+    let geometry = match a["geometry_json"].as_str() {
+        Some(g) => g.as_bytes().to_vec(),
+        None if a["geometry"].is_string() => read("geometry")?,
+        None => Vec::new(),
+    };
+    let cape = a["cape"].as_str().filter(|c| !c.is_empty()).map(|c| b64.decode(c)).transpose().map_err(|e| format!("cape: {e}"))?.unwrap_or_default();
+    if !cape.is_empty() && cape.len() != 64 * 32 * 4 {
+        return Err("a cape is 64x32".into());
+    }
     let slim = a["slim"] == true;
     let shape = a["geometry_name"].as_str().unwrap_or(if slim { "geometry.humanoid.customSlim" } else { "geometry.humanoid.custom" });
-    if geometry.is_empty() && !matches!((w, h), (64, 32) | (64, 64) | (128, 128)) {
-        return Err(format!("a skin is 64x32, 64x64 or 128x128, not {w}x{h}"));
+    // with a bigger one the client shows Steve, whatever the geometry says
+    if !matches!((w, h), (64, 32) | (64, 64) | (128, 64) | (128, 128)) {
+        return Err(format!("a skin is 64x32, 64x64 or 128x128, not {w}x{h} (for a bigger texture, use an entity of a mod)"));
     }
     Ok(crate::server::skin::encode(&json!({
         "SkinId": format!("plugin.{}", rand::random::<u64>()),
         "SkinResourcePatch": b64.encode(json!({"geometry": {"default": shape}}).to_string()),
         "SkinImageWidth": w, "SkinImageHeight": h, "SkinData": b64.encode(pixels),
+        "CapeId": if cape.is_empty() { "" } else { "plugin" }, "CapeImageWidth": if cape.is_empty() { 0 } else { 64 },
+        "CapeImageHeight": if cape.is_empty() { 0 } else { 32 }, "CapeData": b64.encode(cape),
         "SkinGeometryData": b64.encode(geometry), "SkinGeometryDataEngineVersion": b64.encode("0.0.0"),
         "ArmSize": if slim { "slim" } else { "wide" }, "TrustedSkin": true,
     })))

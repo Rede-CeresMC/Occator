@@ -46,6 +46,8 @@ pub(crate) struct Permissions {
     pub groups: BTreeMap<String, Group>,
     /// by lowercase player name
     pub users: BTreeMap<String, User>,
+    /// what plugins gave, by lowercase player name and plugin; not saved: the plugin gives it again
+    granted: HashMap<String, BTreeMap<String, Vec<String>>>,
     /// resolved permissions by lowercase player name (cleared on every change)
     cache: HashMap<String, Arc<Resolved>>,
 }
@@ -192,6 +194,31 @@ impl Permissions {
         out
     }
 
+    /// `plugin` decides what a player may do, on top of the groups of the file (replaces what it
+    /// gave before; empty takes it back).
+    pub(crate) fn grant(&mut self, plugin: &str, player: &str, nodes: Vec<String>) {
+        let key = player.to_ascii_lowercase();
+        self.cache.remove(&key);
+        let given = self.granted.entry(key.clone()).or_default();
+        if nodes.is_empty() {
+            given.remove(plugin);
+        } else {
+            given.insert(plugin.to_string(), nodes);
+        }
+        if given.is_empty() {
+            self.granted.remove(&key);
+        }
+    }
+
+    /// The plugin stopped: nothing it gave stays.
+    pub(crate) fn take_back(&mut self, plugin: &str) {
+        self.granted.retain(|_, g| {
+            g.remove(plugin);
+            !g.is_empty()
+        });
+        self.cache.clear();
+    }
+
     pub(crate) fn resolve(&mut self, player: &str, op: bool) -> Arc<Resolved> {
         let key = player.to_ascii_lowercase();
         if let Some(r) = self.cache.get(&key).filter(|r| r.op == op) {
@@ -215,6 +242,9 @@ impl Permissions {
         }
         if let Some(u) = self.users.get(&key) {
             apply(&mut nodes, &u.permissions);
+        }
+        for list in self.granted.get(&key).into_iter().flat_map(|g| g.values()) {
+            apply(&mut nodes, list);
         }
         let r = Arc::new(Resolved { op, nodes });
         self.cache.insert(key, r.clone());
@@ -252,7 +282,8 @@ impl Server {
         let a: Vec<&str> = lower.iter().map(String::as_str).collect();
         let msg: String = match a.as_slice() {
             ["reload"] => match Permissions::load() {
-                Ok(p) => {
+                Ok(mut p) => {
+                    p.granted = std::mem::take(&mut self.perms.granted);
                     self.perms = p;
                     self.broadcast_available_commands();
                     "§aPermissões recarregadas.".into()
@@ -386,7 +417,7 @@ impl Server {
     }
 
     /// A player whose permissions changed sees the commands they may now use.
-    fn refresh_commands_of(&mut self, name: &str) {
+    pub(crate) fn refresh_commands_of(&mut self, name: &str) {
         let sid = self.players.iter().find(|(_, p)| p.name.eq_ignore_ascii_case(name)).map(|(s, _)| *s);
         if let Some(sid) = sid {
             self.send_available_commands(sid);
@@ -450,5 +481,16 @@ mod tests {
         assert!(valid_node("-kits.diamond"));
         assert!(!valid_node("a b"));
         assert!(!valid_node("-"));
+    }
+
+    #[test]
+    fn plugins_give_and_take_back() {
+        let mut p = Permissions::default();
+        p.grant("Core", "Steve", vec!["kits.*".into(), "-kits.neo".into()]);
+        assert!(p.resolve("steve", false).has("kits.ninja") && !p.resolve("steve", false).has("kits.neo"));
+        p.grant("Core", "steve", vec!["fly".into()]);
+        assert!(p.resolve("STEVE", false).has("fly") && !p.resolve("steve", false).has("kits.ninja"));
+        p.take_back("Core");
+        assert!(!p.resolve("steve", false).has("fly"));
     }
 }

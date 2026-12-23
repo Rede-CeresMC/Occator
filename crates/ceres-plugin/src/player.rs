@@ -267,6 +267,25 @@ impl Player {
         self.ask("player.cooldown", json!({"item": item, "ticks": ticks}));
     }
 
+    /// Where the player's compasses point (None: the spawn of the world, as always).
+    pub fn set_compass(&self, target: Option<[f64; 3]>) {
+        let at = target.map_or(json!({}), |[x, y, z]| json!({"x": x, "y": y, "z": z}));
+        self.ask("player.compass", at);
+    }
+
+    /// The name everyone sees in the player list (None: their own). Commands and plugins keep using
+    /// the real one; for the name over the head see [`Player::set_nametag`].
+    pub fn set_list_name(&self, name: Option<&str>) {
+        self.ask("player.list_name", json!({"name": name}));
+    }
+
+    /// Permissions this plugin gives the player, instead of the ones it gave before (`-node` takes
+    /// one away; `kits.*` gives all under it). They add to `permissions.json`, are never written to
+    /// it, and end when the plugin stops. It works with players who are not online.
+    pub fn set_permissions(&self, nodes: &[String]) {
+        self.ask("plugin.grant", json!({"permissions": nodes}));
+    }
+
     /// Keeps the player's skin in a file of the plugin, for [`crate::Entity::person_saved`].
     pub fn save_skin(&self, file: &str) {
         self.ask("player.save_skin", json!({"file": file}));

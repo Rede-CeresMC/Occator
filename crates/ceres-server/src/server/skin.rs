@@ -3,7 +3,7 @@
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
-use ceres_codec::binary::W;
+use ceres_codec::binary::{R, W};
 use serde_json::Value;
 
 const PIECE_TYPES: [&str; 27] = [
@@ -97,6 +97,53 @@ fn uuid_string(b: &[u8; 16]) -> String {
     format!("{}-{}-{}-{}-{}", &h[0..8], &h[8..12], &h[12..16], &h[16..20], &h[20..32])
 }
 
+/// What a plugin may want of a network skin.
+pub struct Parts<'a> {
+    pub id: &'a [u8],
+    pub patch: &'a [u8],
+    pub image: (u32, u32, &'a [u8]),
+    pub cape: (u32, u32, &'a [u8]),
+    pub geometry: &'a [u8],
+    pub slim: bool,
+    pub persona: bool,
+}
+
+pub fn parts(skin: &[u8]) -> Option<Parts<'_>> {
+    fn bytes<'a>(r: &mut R<'a>) -> Option<&'a [u8]> {
+        let n = r.uvarint().ok()?;
+        r.take(n as usize).ok()
+    }
+    fn image<'a>(r: &mut R<'a>) -> Option<(u32, u32, &'a [u8])> {
+        Some((r.u32_le().ok()?, r.u32_le().ok()?, bytes(r)?))
+    }
+    let r = &mut R::new(skin);
+    let (id, patch, picture) = (bytes(r)?, bytes(r)?, image(r)?);
+    for _ in 0..r.uvarint().ok()? {
+        image(r)?;
+        r.uvarint().ok()?;
+        r.f32_le().ok()?;
+        r.uvarint().ok()?;
+    }
+    let (cape, geometry) = (image(r)?, bytes(r)?);
+    for _ in 0..4 {
+        bytes(r)?; // engine version, animation data, cape id, full id
+    }
+    let slim = r.u8().ok()? == 0;
+    r.i32_le().ok()?;
+    for _ in 0..r.uvarint().ok()? {
+        bytes(r)?;
+        r.take(4 + 16 + 1).ok()?;
+        bytes(r)?;
+    }
+    for _ in 0..r.uvarint().ok()? {
+        bytes(r)?;
+        r.take(16).ok()?;
+    }
+    r.bool().ok()?;
+    let persona = r.bool().ok()?;
+    Some(Parts { id, patch, image: picture, cape, geometry, slim, persona })
+}
+
 /// Encodes the skin carried in the client data JSON.
 pub fn encode(cd: &Value) -> Vec<u8> {
     let mut w = W::with_capacity(64 * 1024);
@@ -114,7 +161,9 @@ pub fn encode(cd: &Value) -> Vec<u8> {
     }
 
     image(&mut w, &cd["CapeImageWidth"], &cd["CapeImageHeight"], &b64(&cd["CapeData"]));
-    byte_string(&mut w, &b64(&cd["SkinGeometryData"]));
+    // since 1.26.40 the client refuses a skin with nothing here: {} is "no geometry of its own"
+    let geometry = b64(&cd["SkinGeometryData"]);
+    byte_string(&mut w, if geometry.is_empty() { b"{}" } else { &geometry });
     byte_string(&mut w, &b64(&cd["SkinGeometryDataEngineVersion"]));
     byte_string(&mut w, &b64(&cd["SkinAnimationData"]));
     w.string(cd["CapeId"].as_str().unwrap_or(""));
@@ -151,4 +200,24 @@ pub fn encode(cd: &Value) -> Vec<u8> {
     w.string(if cd["TrustedSkin"].as_bool().unwrap_or(false) { "true" } else { "false" });
     w.string(""); // profile hash
     w.0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_skin_is_read_back() {
+        let e = |b: &[u8]| STANDARD.encode(b);
+        let skin = encode(&serde_json::json!({
+            "SkinId": "abc", "SkinResourcePatch": e(b"{}"), "SkinImageWidth": 2, "SkinImageHeight": 1, "SkinData": e(&[7; 8]),
+            "CapeImageWidth": 1, "CapeImageHeight": 1, "CapeData": e(&[9; 4]), "ArmSize": "slim", "PersonaSkin": true,
+            "PersonaPieces": [{"PieceId": "x", "PieceType": "persona_eyes", "PackId": "", "ProductId": "y"}],
+            "PieceTintColors": [{"PieceType": "persona_eyes", "Colors": ["#ff112233"]}],
+        }));
+        let p = parts(&skin).unwrap();
+        assert_eq!((p.id, p.image, p.cape), (&b"abc"[..], (2, 1, &[7u8; 8][..]), (1, 1, &[9u8; 4][..])));
+        assert_eq!((p.geometry, p.slim, p.persona), (&b"{}"[..], true, true));
+        assert!(parts(&skin[..40]).is_none());
+    }
 }

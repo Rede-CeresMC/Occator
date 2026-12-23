@@ -50,6 +50,18 @@ impl Server {
                 let id = self.worlds.worlds[world].get_block(block_pos(a)?, &self.gd);
                 Ok(json!({"block": self.gd.block_name(id), "solid": self.gd.is_solid(id), "replaceable": self.gd.is_replaceable(id)}))
             }
+            // the highest block of a column that is not air (`solid`: that holds a player); the
+            // chunk is loaded or generated when it is not there yet
+            "block.top" => {
+                let c = |k: &str| a[k].as_i64().map(|v| v as i32).ok_or("bad position");
+                let (x, z, solid) = (c("x")?, c("z")?, a["solid"] == true);
+                let from = a["below"].as_i64().map_or(ceres_world::MAX_Y, |v| (v as i32 - 1).clamp(ceres_world::MIN_Y, ceres_world::MAX_Y));
+                let found = (ceres_world::MIN_Y..=from).rev().find_map(|y| {
+                    let id = self.worlds.worlds[world].get_block([x, y, z], &self.gd);
+                    (id != self.gd.air_id && (!solid || self.gd.is_solid(id))).then(|| (y, id))
+                });
+                Ok(found.map_or(json!({"y": null}), |(y, id)| json!({"y": y, "block": self.gd.block_name(id)})))
+            }
             "block.set" => {
                 let id = self.block_from(&a["block"])?;
                 Ok(json!({"ok": self.change_block(world, block_pos(a)?, id)}))

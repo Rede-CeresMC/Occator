@@ -16,6 +16,7 @@
   <tr><td><code>.players()</code></td><td>who is in it</td></tr>
   <tr><td><code>.set(json!({"time": 6000, "daylight": false}))</code></td><td><code>time</code>, <code>daylight</code>, <code>autosave</code>, <code>spawn</code></td></tr>
   <tr><td><code>.block(x, y, z)</code></td><td>name of a block</td></tr>
+  <tr><td><code>.top_block(x, z, solid)</code></td><td>the highest block of a column and its name; with <code>solid</code>, the highest one that holds a player</td></tr>
   <tr><td><code>.set_block(x, y, z, block)</code></td><td>changes a block</td></tr>
   <tr><td><code>.fill(from, to, block, only)</code></td><td>fills a box; with <code>only</code>, just the blocks of that name</td></tr>
   <tr><td><code>.fill_mix(from, to, &amp;[("stone", 80.0), ("coal_ore", 20.0)])</code></td><td>fills a box drawing each block by weight (a mine)</td></tr>

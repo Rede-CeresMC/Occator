@@ -11,7 +11,7 @@ pub struct Entity {
 
 /// Describes an entity before it is spawned.
 #[derive(Debug, Clone)]
-pub struct EntityBuilder(Value);
+pub struct EntityBuilder(pub(crate) Value);
 
 impl Entity {
     pub fn from_id(id: i64) -> Entity {

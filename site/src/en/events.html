@@ -197,6 +197,7 @@
   <tr><td><code>on_container_open(player, block)</code></td><td>a chest, furnace, crafting table… is about to open</td></tr>
   <tr><td><code>on_container_close(player, block)</code></td><td>news: it was closed</td></tr>
   <tr><td><code>on_launch(player, projectile)</code></td><td>about to shoot or throw (<code>arrow</code>, <code>snowball</code>, <code>ender_pearl</code>, <code>trident</code>, <code>firework_rocket</code>…). Refused: the item is not spent</td></tr>
+  <tr><td><code>on_reel(player, target, fish)</code></td><td>they pull the fishing rod in: <code>target</code> is the player on the hook, <code>fish</code> when something bit. Refused: the hook just comes back</td></tr>
 </table>
 <pre><code class="language-rust">fn on_any_command(&amp;mut self, player: &amp;Player, line: &amp;str) -&gt; bool {
     if self.in_combat(player) &amp;&amp; !line.starts_with("msg") {

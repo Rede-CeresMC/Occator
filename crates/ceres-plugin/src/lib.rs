@@ -37,6 +37,7 @@ mod item;
 mod outside;
 mod packet;
 mod player;
+mod skin;
 mod storage;
 mod world;
 
@@ -51,6 +52,7 @@ pub use item::{Item, ItemLock};
 pub use outside::{HttpRequest, HttpResponse, SqlResult, http_get, sql};
 pub use packet::{PacketEvent, PacketReader, PacketWriter, listen_packets};
 pub use player::{GameMode, PlayerInfo, Slot};
+pub use skin::{Image, Skin, WearModel};
 pub use storage::Storage;
 pub use world::{Explosion, Generator, World};
 
@@ -485,6 +487,11 @@ pub trait Plugin {
     fn on_explode(&mut self, event: &mut ExplodeEvent) {}
     /// A player's projectile hit something. Cancelling removes it with no effect.
     fn on_projectile_hit(&mut self, event: &mut ProjectileHitEvent) {}
+    /// A player pulls their fishing rod in. `target` is the player on the hook, `fish` when something
+    /// bit. Return false and the hook just comes back: no pull, no catch.
+    fn on_reel(&mut self, player: &Player, target: Option<&Player>, fish: bool) -> bool {
+        true
+    }
     /// The anti-cheat saw something no client does (`fly`, `speed`, `reach`, `timer`...). `score`
     /// grows with every time and is forgiven slowly: a good reason to act is a high score, not one
     /// event. Return false when your plugin knows why (a jump pad of yours...): it does not count.
@@ -812,6 +819,12 @@ pub fn dispatch(plugin: &mut dyn Plugin, event: &[u8]) {
             let mut ev = HealEvent::read(&e);
             plugin.on_heal(&mut ev);
             ev.finish();
+        }
+        "reel" => {
+            let target = e["target"].as_str().map(Player::new);
+            if !plugin.on_reel(&player(), target.as_ref(), e["fish"] == true) {
+                call(json!({"op": "cancel"}));
+            }
         }
         "teleport" | "any_command" | "gamemode" | "container_open" | "launch" => {
             let allowed = match e["event"].as_str().unwrap_or_default() {

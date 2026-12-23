@@ -32,6 +32,18 @@ impl Server {
                 self.plugin_event_others(plugin, event);
                 Ok(json!({"ok": true}))
             }
+            // permissions of a player, online or not, while this plugin runs
+            "plugin.grant" => {
+                let player = a["player"].as_str().unwrap_or_default().to_string();
+                let nodes: Vec<String> =
+                    a["permissions"].as_array().into_iter().flatten().filter_map(|n| n.as_str()).map(str::to_ascii_lowercase).collect();
+                if let Some(bad) = nodes.iter().find(|n| !crate::server::permissions::valid_node(n)) {
+                    return Err(format!("bad permission {bad:?}"));
+                }
+                self.perms.grant(plugin, &player, nodes);
+                self.refresh_commands_of(&player);
+                Ok(json!({"ok": true}))
+            }
             _ => Err(format!("unknown request {op}")),
         }
     }

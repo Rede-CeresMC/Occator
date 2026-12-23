@@ -37,6 +37,11 @@ Player::new("Steve").send_message("§eOi do console!");</code></pre>
     return;
 }</code></pre>
 
+<h3 id="set_permissions"><code>set_permissions</code></h3>
+<div class="sig">fn set_permissions(&amp;self, nodes: &amp;[String])</div>
+<p>As permissões que <strong>este plugin</strong> dá ao jogador, no lugar das que tinha dado antes: é assim que um plugin de grupos, cargos ou loja funciona. Somam às do <code>permissions.json</code> (e ganham delas), aceitam <code>*</code> e <code>-</code>, valem também para quem está offline, não são gravadas no arquivo e acabam quando o plugin desliga.</p>
+<pre><code class="language-rust">player.set_permissions(&amp;["kits.*".into(), "-kits.staff".into()]);</code></pre>
+
 <h3 id="send_message"><code>send_message</code></h3>
 <div class="sig">fn send_message(&amp;self, text: &amp;str)</div>
 <p>Uma mensagem no chat que só esse jogador vê.</p>
@@ -70,8 +75,19 @@ Player::new("Steve").send_message("§eOi do console!");</code></pre>
   <tr><td><code>add_effect("speed", 2, Some(30), false)</code></td><td>Velocidade II por 30 segundos sem partículas; <code>None</code> não acaba</td></tr>
   <tr><td><code>remove_effect("speed"), clear_effects()</code></td><td></td></tr>
   <tr><td><code>show(&amp;target, false)</code></td><td>este jogador deixa de ver <code>target</code>, no mundo e na lista</td></tr>
+  <tr><td><code>set_compass(Some(pos))</code></td><td>para onde a bússola dele aponta; <code>None</code>: o spawn do mundo</td></tr>
+  <tr><td><code>set_list_name(Some("Steve"))</code></td><td>o nome que os outros veem na lista de jogadores; comandos e plugins continuam usando o verdadeiro</td></tr>
   <tr><td><code>kick("..."), run_command("/spawn")</code></td><td>tira do servidor; roda um comando como ele</td></tr>
 </table>
+
+<h2 id="skin">Skins</h2>
+<p><code>player.skin()</code> lê a skin com que o jogador entrou, <code>player.set_skin(&amp;skin)</code> troca a que todos veem e <code>player.reset_skin()</code> devolve a dele. A original nunca se perde: se ele trocar de skin no jogo enquanto usa outra, a nova espera a vez.</p>
+<p>Um cosmético é um modelo do Blockbench (geometria Bedrock presa aos ossos <code>head</code>, <code>body</code>…) costurado na skin:</p>
+<pre><code class="language-rust">// plugin_data/&lt;Plugin&gt;/hats/crown.geo.json e crown.png
+let crown = WearModel::read("crown", "hats/crown.geo.json", "hats/crown.png")?;
+let skin = player.skin().ok_or("sem skin")?;
+player.set_skin(&amp;skin.wearing(&amp;[crown])?)?;</code></pre>
+<p>O jogo só aceita skins de até 128x128, então as texturas da skin e dos modelos são arrumadas nesse espaço; o que não couber é um erro, não uma skin quebrada. <code>skin.cape = Some(image)</code> põe uma capa (64x32), <code>Image::read_png</code> abre um PNG da pasta do plugin e <code>Entity::person_skin(&amp;skin)</code> cria uma pessoa com ela.</p>
 
 <h2 id="effects">Sons e mais textos</h2>
 <table>

@@ -462,11 +462,37 @@ impl Server {
         }
         let Some(p) = self.players.get_mut(&sid) else { return Ok(()) };
         let Some(info) = p.info.as_mut() else { return Ok(()) };
-        info.skin = std::rc::Rc::new(skin_bytes.clone());
         let uuid = info.uuid;
+        if p.ext.own_skin.is_some() {
+            // a plugin chose what they wear: the new one waits, and their game goes back to that
+            p.ext.own_skin = Some(std::rc::Rc::new(skin_bytes));
+            let pk = protocol::player_skin(&uuid, &info.skin, "", "");
+            p.out.push(pk);
+            return Ok(());
+        }
+        info.skin = std::rc::Rc::new(skin_bytes.clone());
         let pk = protocol::player_skin(&uuid, &skin_bytes, &old_name, &new_name);
         self.broadcast(&pk, |_, _| true);
         Ok(())
+    }
+
+    /// Changes what everybody sees the player wearing; None: their own skin again.
+    pub(crate) fn wear_skin(&mut self, sid: SessionId, skin: Option<std::rc::Rc<Vec<u8>>>) {
+        let Some(p) = self.players.get_mut(&sid) else { return };
+        let Some(info) = p.info.as_mut() else { return };
+        let new = match skin {
+            Some(s) => {
+                p.ext.own_skin.get_or_insert_with(|| info.skin.clone());
+                s
+            }
+            None => match p.ext.own_skin.take() {
+                Some(own) => own,
+                None => return,
+            },
+        };
+        info.skin = new;
+        let pk = protocol::player_skin(&info.uuid, &info.skin, "", "");
+        self.broadcast(&pk, |_, _| true);
     }
 
     pub(crate) fn on_text(&mut self, sid: SessionId, r: &mut R) -> Res<()> {

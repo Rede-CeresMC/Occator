@@ -86,3 +86,6 @@ Meta: fazer um servidor inteiro (BedWars, FFA, duels, rankup...) só com plugins
 - **Decisão do dono em 22/12: o survival normal fica de lado** (haverá outro sistema depois). O servidor nasce como
   base customizável, no estilo do PocketMine: `survival=off` é o padrão e cada parte é regra por mundo. Não gastar tempo
   com mobs/plantas vanilla. Falhas antigas de `mobs_test.py` (cogumelo gigante, esqueleto) não são prioridade.
+- 23/12: API de skin (ler, trocar, devolver e costurar modelos do Blockbench: `Skin::wearing`), permissões dadas por plugin
+  (`set_permissions`), bússola (`set_compass`), nome na lista de jogadores, bloco mais alto (`top_block`) e evento da vara
+  de pesca (`on_reel`): é a base para plugins de grupos, cosméticos e HG.

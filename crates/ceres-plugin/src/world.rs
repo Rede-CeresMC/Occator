@@ -130,6 +130,13 @@ impl World {
         self.ask("block.get", json!({"x": x, "y": y, "z": z})).ok()?["block"].as_str().map(String::from)
     }
 
+    /// The highest block of a column that is not air, and its name; with `solid`, the highest that
+    /// holds a player (no plants, no water).
+    pub fn top_block(&self, x: i32, z: i32, solid: bool) -> Option<(i32, String)> {
+        let v = self.ask("block.top", json!({"x": x, "z": z, "solid": solid})).ok()?;
+        Some((v["y"].as_i64()? as i32, v["block"].as_str()?.to_string()))
+    }
+
     pub fn set_block(&self, x: i32, y: i32, z: i32, block: &str) -> Result<(), String> {
         self.ask("block.set", json!({"x": x, "y": y, "z": z, "block": block})).map(|_| ())
     }

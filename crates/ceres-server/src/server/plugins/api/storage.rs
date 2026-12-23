@@ -49,6 +49,12 @@ pub(super) fn file_api(plugin: &str, op: &str, a: &Value) -> Result<Value, Strin
             std::fs::write(&tmp, text).and_then(|()| std::fs::rename(&tmp, &path)).map_err(err)?;
             Ok(json!({"ok": true}))
         }
+        // a picture of the plugin, as RGBA
+        "file.png" => {
+            use base64::Engine;
+            let (w, h, pixels) = crate::server::png::decode(&std::fs::read(&path).map_err(err)?)?;
+            Ok(json!({"width": w, "height": h, "pixels": base64::engine::general_purpose::STANDARD.encode(pixels)}))
+        }
         "file.delete" => match std::fs::remove_file(&path) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(err(e)),
             _ => Ok(json!({"ok": true})),

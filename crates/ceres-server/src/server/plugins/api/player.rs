@@ -187,6 +187,47 @@ impl Server {
                 let text = base64::engine::general_purpose::STANDARD.encode(skin.as_slice());
                 return storage::file_api(plugin, "file.write", &json!({"file": a["file"], "text": text}));
             }
+            // the skin the player came with (`worn`: the one everybody sees now)
+            "player.skin" => {
+                use base64::Engine;
+                let b64 = base64::engine::general_purpose::STANDARD;
+                let p = &self.players[&sid];
+                let worn = p.info.as_ref().map(|i| i.skin.clone()).ok_or("no skin")?;
+                let skin = if a["worn"] == true { worn } else { p.ext.own_skin.clone().unwrap_or(worn) };
+                let s = crate::server::skin::parts(&skin).ok_or("the skin cannot be read")?;
+                let patch: Value = serde_json::from_slice(s.patch).unwrap_or_default();
+                return Ok(json!({
+                    "id": String::from_utf8_lossy(s.id), "width": s.image.0, "height": s.image.1, "pixels": b64.encode(s.image.2),
+                    "cape": if (s.cape.0, s.cape.1) == (64, 32) { b64.encode(s.cape.2) } else { String::new() },
+                    "geometry_name": patch["geometry"]["default"], "geometry_json": String::from_utf8_lossy(s.geometry),
+                    "slim": s.slim, "persona": s.persona,
+                }));
+            }
+            // null: back to the player's own
+            "player.set_skin" => {
+                let new = if a["skin"].is_null() { None } else { Some(std::rc::Rc::new(super::entity::skin_of_files(plugin, &a["skin"])?)) };
+                self.wear_skin(sid, new);
+            }
+            // where their compass points ("x" missing: the world's spawn again)
+            "player.compass" => {
+                let world = self.players[&sid].world;
+                let to = match a["x"].is_null() {
+                    true => self.worlds.worlds[world].spawn,
+                    false => combat::json_vec3(&json!([a["x"], a["y"], a["z"]])).ok_or("bad position")?.map(|v| v.floor() as i32),
+                };
+                self.players.get_mut(&sid).unwrap().out.push(protocol::set_world_spawn(to));
+            }
+            // the name others see in the player list (null: their own)
+            "player.list_name" => {
+                let p = self.players.get_mut(&sid).unwrap();
+                let name = a["name"].as_str().map_or_else(|| p.name.clone(), String::from);
+                let Some(info) = p.info.as_mut().filter(|i| i.name != name) else { return Ok(json!({"ok": true})) };
+                info.name = name;
+                let pks = [protocol::player_list_remove(&info.uuid), protocol::player_list_add(&[info])];
+                for pk in pks {
+                    self.broadcast(&pk, |_, _| true);
+                }
+            }
             "player.close_window" => {
                 self.close_menu(sid, true, true);
                 self.close_container(sid, true);

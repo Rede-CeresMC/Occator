@@ -37,6 +37,11 @@ Player::new("Steve").send_message("§eHi from the console!");</code></pre>
     return;
 }</code></pre>
 
+<h3 id="set_permissions"><code>set_permissions</code></h3>
+<div class="sig">fn set_permissions(&amp;self, nodes: &amp;[String])</div>
+<p>The permissions <strong>this plugin</strong> gives the player, instead of the ones it gave before: this is how a plugin of groups, ranks or a shop works. They add to <code>permissions.json</code> (and win over it), take <code>*</code> and <code>-</code>, also count for players who are offline, are not written to the file and end when the plugin stops.</p>
+<pre><code class="language-rust">player.set_permissions(&amp;["kits.*".into(), "-kits.staff".into()]);</code></pre>
+
 <h3 id="send_message"><code>send_message</code></h3>
 <div class="sig">fn send_message(&amp;self, text: &amp;str)</div>
 <p>A chat message only this player sees.</p>
@@ -70,8 +75,19 @@ Player::new("Steve").send_message("§eHi from the console!");</code></pre>
   <tr><td><code>add_effect("speed", 2, Some(30), false)</code></td><td>Speed II for 30 seconds without particles; <code>None</code> never ends</td></tr>
   <tr><td><code>remove_effect("speed"), clear_effects()</code></td><td></td></tr>
   <tr><td><code>show(&amp;target, false)</code></td><td>this player stops seeing <code>target</code>, in the world and in the list</td></tr>
+  <tr><td><code>set_compass(Some(pos))</code></td><td>where their compass points; <code>None</code>: the spawn of the world</td></tr>
+  <tr><td><code>set_list_name(Some("Steve"))</code></td><td>the name others see in the player list; commands and plugins keep using the real one</td></tr>
   <tr><td><code>kick("..."), run_command("/spawn")</code></td><td>takes them out; runs a command as them</td></tr>
 </table>
+
+<h2 id="skin">Skins</h2>
+<p><code>player.skin()</code> reads the skin the player came with, <code>player.set_skin(&amp;skin)</code> changes the one everybody sees and <code>player.reset_skin()</code> brings theirs back. The original is never lost: if they change skins in the game while wearing another, the new one waits.</p>
+<p>A cosmetic is a Blockbench model (Bedrock geometry attached to the bones <code>head</code>, <code>body</code>…) sewn into the skin:</p>
+<pre><code class="language-rust">// plugin_data/&lt;Plugin&gt;/hats/crown.geo.json and crown.png
+let crown = WearModel::read("crown", "hats/crown.geo.json", "hats/crown.png")?;
+let skin = player.skin().ok_or("no skin")?;
+player.set_skin(&amp;skin.wearing(&amp;[crown])?)?;</code></pre>
+<p>The game only takes skins up to 128x128, so the textures of the skin and the models are packed into that space; what does not fit is an error, not a broken skin. <code>skin.cape = Some(image)</code> puts a cape on (64x32), <code>Image::read_png</code> opens a PNG of the plugin's folder and <code>Entity::person_skin(&amp;skin)</code> makes a person with it.</p>
 
 <h2 id="effects">Sounds and more text</h2>
 <table>

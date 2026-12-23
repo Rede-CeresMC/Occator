@@ -85,7 +85,17 @@ impl Server {
     fn reel_in(&mut self, sid: SessionId, b: Bobber, rod: &ItemDesc) {
         self.broadcast(&protocol::remove_actor(b.entity_id), |_, q| q.world == b.world);
         let Some(p) = self.players.get(&sid) else { return };
-        let (world, eye, survival) = (p.world, p.pos, p.gamemode != 1);
+        let (world, eye, survival, name) = (p.world, p.pos, p.gamemode != 1, p.name.clone());
+        let hooked = match b.state {
+            State::Hooked(mobs::Ent::Player(o)) => self.players.get(&o).map(|q| q.name.clone()),
+            _ => None,
+        };
+        let fish = b.bite > 0 && b.state == State::Water;
+        let ev = serde_json::json!({"event": "reel", "player": name, "target": hooked, "fish": fish, "x": b.pos[0], "y": b.pos[1], "z": b.pos[2]});
+        if !self.plugins_allow(ev) {
+            self.swing_arm(sid);
+            return;
+        }
         let mut wear = 0;
         match b.state {
             State::Water if b.bite > 0 => {
