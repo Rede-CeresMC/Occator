@@ -38,11 +38,13 @@ struct Config {
     board: Value,
     /// a plugin that takes care of the players: asked for `party`, `chat` and `display`
     core: String,
+    /// a command to run instead of opening the menu of modes and maps, for servers with a screen of their own
+    menu_command: Option<String>,
 }
 
 impl Default for Config {
     fn default() -> Self {
-        Config { min_players: Some(2), countdown: 20, lobby_items: true, rules: Value::Null, board: Value::Null, core: String::new() }
+        Config { min_players: Some(2), countdown: 20, lobby_items: true, rules: Value::Null, board: Value::Null, core: String::new(), menu_command: None }
     }
 }
 
@@ -97,6 +99,7 @@ impl BedWars {
                 rules: c["rules"].clone(),
                 board: c["board"].clone(),
                 core: c["core"].as_str().unwrap_or_default().to_string(),
+                menu_command: c["menu_command"].as_str().filter(|m| !m.is_empty()).map(String::from),
             };
         }
         self.arenas.clear();
@@ -214,6 +217,13 @@ impl BedWars {
         emit("lobby", json!({"player": player.name}));
     }
 
+    fn open_menu(&mut self, player: &Player) {
+        match &self.config.menu_command {
+            Some(command) => player.run_command(command),
+            None => self.choose(player, Mode::Solo, true),
+        }
+    }
+
     /// Modes on top, maps of the chosen one below.
     fn choose(&mut self, player: &Player, mode: Mode, open: bool) {
         self.choosing.insert(player.name.clone(), mode);
@@ -262,7 +272,7 @@ impl BedWars {
 
     fn control(&mut self, player: &Player, key: &str) {
         match key {
-            "play" => self.choose(player, Mode::Solo, true),
+            "play" => self.open_menu(player),
             "stats" => self.show_stats(player),
             "leave" => self.go(player),
             "quit" => player.send_form("quit", &Form::modal("Voltar ao Lobby", "Deseja mesmo sair da partida?", "§cSair", "§aFicar")),
@@ -372,11 +382,25 @@ impl Plugin for BedWars {
         self.lobby(player);
     }
 
+    /// `rooms`: every arena, for a screen of maps: `id`, `world`, `mode` (solo, duplas, squad), `state` (free, waiting, playing), `players` and `max`.
     /// `online`: how many are in matches. `matches`: the ones being played ([`Game::map`]). `top` (`stat`, `count`): the best of a statistic
     /// (`kills`, `deaths`, `wins`, `finals`, `beds`), as `[[name, number]]`.
     fn on_request(&mut self, _from: &str, name: &str, data: &Value) -> Result<Value, String> {
         match name {
             "online" => Ok(json!(self.games.iter().map(Game::players).sum::<usize>())),
+            "rooms" => {
+                let room = |a: &Arena| {
+                    let game = self.games.iter().find(|g| g.arena.world == a.world);
+                    let here = game.filter(|g| g.arena.mode == a.mode);
+                    let state = match game {
+                        None => "free",
+                        Some(_) if here.is_some_and(Game::has_room) => "waiting",
+                        Some(_) => "playing",
+                    };
+                    json!({"id": a.name, "world": a.world, "mode": a.mode.name().to_lowercase(), "state": state, "players": here.map_or(0, Game::players), "max": a.max_players()})
+                };
+                Ok(json!(self.arenas.iter().map(room).collect::<Vec<_>>()))
+            }
             "matches" => Ok(json!(self.games.iter().filter_map(Game::map).collect::<Vec<_>>())),
             "top" => {
                 let stat = data["stat"].as_str().unwrap_or("wins");
@@ -405,7 +429,7 @@ impl Plugin for BedWars {
         match arg(0) {
             "jogar" => match Mode::parse(arg(1)) {
                 Some(mode) => self.play(player, mode, args.get(2).map(String::as_str)),
-                None => self.choose(player, Mode::Solo, true),
+                None => self.open_menu(player),
             },
             "sair" => self.go(player),
             "stats" => self.show_stats(player),
@@ -432,7 +456,7 @@ impl Plugin for BedWars {
                     g.open_shop_for(player, arg(1) == "melhorias");
                 }
             }
-            _ => self.choose(player, Mode::Solo, true),
+            _ => self.open_menu(player),
         }
     }
 
