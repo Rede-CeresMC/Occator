@@ -267,6 +267,40 @@ class Client:
         return [NAMES.get(pid, hex(pid)) for pid, _ in self.received]
 
 
+class BridgeClient(Client):
+    """The same bot over NetherNet (WebRTC), like a real game: through the nethernet_bridge example,
+    listening on the port in CERES_BRIDGE."""
+
+    def connect(self):
+        import os
+        self.s = socket.create_connection(("127.0.0.1", int(os.environ["CERES_BRIDGE"])))
+        self.s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        self.buffer = b""
+
+    def _frame(self, body):
+        self.s.sendall(struct.pack("<I", len(body) - 1) + body[1:])
+
+    def _resend_stale(self):
+        pass
+
+    def _recv(self, timeout):
+        self.s.settimeout(timeout)
+        try:
+            d = self.s.recv(1 << 20)
+        except (socket.timeout, BlockingIOError):
+            return []
+        if not d:
+            raise RuntimeError(f"{self.name}: the bridge closed the connection")
+        self.buffer += d
+        out = []
+        while len(self.buffer) >= 4 and len(self.buffer) >= 4 + (n := struct.unpack("<I", self.buffer[:4])[0]):
+            out.append(b"\xfe" + self.buffer[4:4 + n]); self.buffer = self.buffer[4 + n:]
+        return out
+
+    def close(self):
+        self.s.close()
+
+
 def svarint(v):
     return zz(v)
 

@@ -32,7 +32,7 @@ class Bot(Client):
         if pid == 0x0b and self.eid is None:
             v, _ = read_uvarint(d, 0)
             self.eid = (v >> 1) ^ -(v & 1)
-        if pid in (0x73, 0x28, 0x13):
+        if pid in (0x73, 0x28, 0x13, 0x12):
             self.inbox.append((self.ticks + self.lag, pid, d))
         super()._handle(pid, d)
         if len(self.received) > 4000:
@@ -53,6 +53,9 @@ class Bot(Client):
             elif pid == 0x13 and eid == self.eid:
                 self.back += 1
                 self.feet, self.v, self.ground = [x, y - EYES, z], [0.0] * 3, False
+            elif pid == 0x12:
+                x, y, z = struct.unpack("<fff", d[p + 1:p + 13])  # after the flags
+                self.seen[eid] = [x, y - EYES, z]
             elif pid == 0x13:
                 self.seen[eid] = [x, y - EYES, z]
 

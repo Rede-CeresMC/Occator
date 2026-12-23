@@ -67,16 +67,17 @@ impl Server {
         if new == old {
             return;
         }
-        let (world, eid, tag) = (p.world, p.entity_id, self.nametag_of(p));
+        let (world, eid) = (p.world, p.entity_id);
         if let Some(p) = self.players.get_mut(&sid) {
             p.actor_state = new;
         }
         if (ActorState { using_item: old.using_item, ..new }) == old {
             // the player's own game started it: hearing it back late would undo a quick second use
-            let pk = protocol::set_actor_data_state(eid, &tag, &new);
+            let pk = protocol::set_actor_data_change(eid, &old, &new, 0);
             self.broadcast(&pk, |other, q| other != sid && q.world == world);
         } else {
-            self.sync_actor_state(sid);
+            let pk = protocol::set_actor_data_change(eid, &old, &new, 0);
+            self.broadcast(&pk, |_, q| q.world == world);
         }
     }
 
@@ -313,15 +314,18 @@ impl Server {
         p.pos = pos;
         p.rot = [pitch, yaw, head_yaw];
         let (world, eid, spawned) = (p.world, p.entity_id, p.state == State::Spawned);
+        let tail = self.read_tail(sid, r);
         if moved && spawned {
-            let pk = protocol::move_player(eid, pos, pitch, yaw, head_yaw, 0, true);
+            // as their own game says; one that says nothing (a bot) counts as standing
+            let on_ground = tail.as_ref().map_or(true, |t| t.flags.is_empty() || t.has_flag(input_flag::VERTICAL_COLLISION));
+            let pk = protocol::move_entity(eid, pos, pitch, yaw, head_yaw, on_ground);
             self.broadcast(&pk, |other, q| other != sid && q.world == world && !q.ext.hidden.contains(&eid));
         }
         self.update_view(sid);
         if !spawned {
             return Ok(());
         }
-        match self.read_tail(sid, r) {
+        match tail {
             Ok(tail) => {
                 self.apply_input_flags(sid, &tail);
                 if seat.is_some() {
@@ -423,7 +427,10 @@ impl Server {
         }
         let (new, stopped_flying) = (p.actor_state, was_flying && !p.flying);
         if new != old {
-            self.sync_actor_state(sid);
+            let (world, eid) = (p.world, p.entity_id);
+            p.out.push(protocol::set_actor_data_change(eid, &old, &new, tail.tick));
+            let pk = protocol::set_actor_data_change(eid, &old, &new, 0);
+            self.broadcast(&pk, |other, q| other != sid && q.world == world);
         }
         if stopped_flying {
             self.toggle_allowed(sid, "fly", false);

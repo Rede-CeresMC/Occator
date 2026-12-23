@@ -51,11 +51,14 @@ def metadata(d, i):
     return out
 
 def states(c, n, eid):
-    """Every state of the entity sent to `c` since n."""
-    out = []
-    for d in got(c, n, 0x27):
+    """Every state of the entity after what was sent to `c` since n: a packet carries only what changed."""
+    out = []; known = {81: 1, 92: 0, 131: 0}
+    for at, (p, d) in enumerate(c.received):
+        if p != 0x27: continue
         e, i = read_uvarint(d, 0)
-        if e == eid: out.append(metadata(d, i))
+        if e == eid:
+            known = {**known, **metadata(d, i)}
+            if at >= n: out.append(known)
     return out
 
 def flag(m, bit): return bool((m[0] if bit < 64 else m[92]) >> (bit % 64) & 1)
@@ -194,7 +197,19 @@ a.send(uvarint(0x8a) + uvarint(A) + string("4c8ae710-df2e-47cd-814d-cc7bf21a3d67
 check(len(got(b, n, 0x8a)) == 1, "an emote")
 n = len(b.received)
 a.move(a.pos[0] + 0.2, a.pos[1], a.pos[2], pitch=20.0, yaw=45.0); pump(0.2)
-check(any(struct.unpack("<fff", d[len(uvarint(A)) + 12:][:12]) == (20.0, 45.0, 45.0) for d in got(b, n, 0x13)), "walking and looking around")
+moved = [d[len(uvarint(A)):] for d in got(b, n, 0x12) if d.startswith(uvarint(A))]
+check(any(d[13:16] == bytes([14, 32, 32]) for d in moved), "walking and looking around")
+def last_state(since):
+    return [metadata(d, len(uvarint(A))) for d in got(b, since, 0x27) if d.startswith(uvarint(A))][-1]
+n = len(b.received); flags(a, 27)
+check(set(last_state(n)) == {0, 54} and list(last_state(n)) == [0, 54], "crouching sends only the flags and the height, in that order")
+flags(a, 28); n = len(b.received); flags(a, 25)
+check(set(last_state(n)) == {0}, "running sends only the flags")
+flags(a, 26); n = len(b.received)
+for up, held in ((0.42, False), (0.75, False), (0.0, True)):
+    a.pos[1] += up; a.send(input_with(a, [50] if held else [8])); pump(0.1); a.pos[1] -= up
+grounds = [d[len(uvarint(A))] & 1 for d in got(b, n, 0x12) if d.startswith(uvarint(A))]
+check(grounds == [0, 0, 1], f"in the air while jumping, on the ground after ({grounds})")
 
 print("death")
 n = len(b.received)

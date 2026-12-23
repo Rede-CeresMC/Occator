@@ -64,6 +64,7 @@ pub mod input_flag {
     pub const STOP_CRAWLING: i32 = 41;
     pub const START_FLYING: i32 = 42;
     pub const STOP_FLYING: i32 = 43;
+    pub const VERTICAL_COLLISION: i32 = 50;
 }
 
 /// CommonTypes::getNetworkItemStackDescriptor / putNetworkItemStackDescriptor
@@ -346,6 +347,7 @@ pub fn read_inventory_transaction(r: &mut R, hand_slot: bool) -> Res<Option<InvT
 #[derive(Debug, Default)]
 pub struct AuthInputTail {
     pub flags: Vec<i32>,
+    pub tick: u64,
     pub use_item: Option<UseItem>,
     pub stack_request: Option<StackRequest>,
     /// (action, block position, face)
@@ -371,7 +373,7 @@ pub fn read_auth_input_tail(r: &mut R, legacy: bool) -> Res<AuthInputTail> {
     r.varint()?; // interaction mode
     r.f32_le()?; // interact rotation
     r.f32_le()?;
-    r.uvarlong()?; // tick
+    tail.tick = r.uvarlong()?;
     read_vec3(r)?; // delta
     if r.bool()? {
         let request_id = r.varint()?;

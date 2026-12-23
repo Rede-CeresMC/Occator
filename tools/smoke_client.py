@@ -29,8 +29,8 @@ check(any(p == 0x0c and b"BotA" in d for p, d in b.received), "BotB sees BotA (A
 check(any(p == 0x0c and b"BotB" in d for p, d in a.received), "BotA sees BotB (AddPlayer)")
 
 a.move(260.5, 72.0, 260.5, yaw=90.0)
-b.pump(4.0, lambda: any(p == 0x13 for p, _ in b.received))
-check(any(p == 0x13 for p, _ in b.received), "BotB sees BotA move")
+b.pump(4.0, lambda: any(p == 0x12 for p, _ in b.received))
+check(any(p == 0x12 for p, _ in b.received), "BotB sees BotA move")
 
 a.send_text("ola mundo")
 b.pump(4.0, lambda: any(p == 0x09 and b"ola mundo" in d for p, d in b.received))

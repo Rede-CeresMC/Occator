@@ -262,7 +262,7 @@ impl Server {
         let p = &self.puppets[i];
         match p.look {
             // a person is moved like a player, by the eyes
-            Look::Person(_) => protocol::move_player(p.eid, [p.pos[0], p.pos[1] + 1.62, p.pos[2]], pitch, yaw, yaw, 0, true),
+            Look::Person(_) => protocol::move_entity(p.eid, [p.pos[0], p.pos[1] + 1.62, p.pos[2]], pitch, yaw, yaw, true),
             _ => protocol::move_entity(p.eid, p.pos, pitch, yaw, yaw, true),
         }
     }

@@ -279,63 +279,49 @@ pub fn update_abilities(a: &Abilities) -> Vec<u8> {
     packet(mp::UPDATE_ABILITIES, |w| write_abilities(w, a))
 }
 
-fn player_metadata(w: &mut W, name: &str, state: &ActorState) {
+/// The metadata of a player, in ascending order of key: the client reacts differently to the same data in
+/// another order (a height before the flags leaves the hitbox of the old pose).
+/// `old`: what the viewers already know; only what changed goes, so that crouching or running does
+/// not also set the name, the scale and the body again.
+fn player_metadata(w: &mut W, name: &str, state: &ActorState, old: Option<&ActorState>) {
     let (flags, flags2) = state.flags();
-    w.uvarint(if state.sleeping.is_some() { 12 } else { 11 });
-    // key, type, type again (that's how putEntityMetadata writes it)
-    w.uvarint(0);
-    w.uvarint(7);
-    w.u8(7);
-    w.varlong(flags);
-    w.uvarint(4);
-    w.uvarint(4);
-    w.u8(4);
-    w.string(name);
-    w.uvarint(38);
-    w.uvarint(3);
-    w.u8(3);
-    w.f32_le(state.scale_factor());
-    w.uvarint(53);
-    w.uvarint(3);
-    w.u8(3);
-    w.f32_le(0.6);
-    w.uvarint(54);
-    w.uvarint(3);
-    w.u8(3);
-    w.f32_le(state.hitbox_height());
-    w.uvarint(92); // FLAGS2
-    w.uvarint(7);
-    w.u8(7);
-    w.varlong(flags2);
-    w.uvarint(7); // AIR (short)
-    w.uvarint(1);
-    w.u8(1);
-    w.i16_le(MAX_AIR_SUPPLY - state.air_lost.clamp(0, MAX_AIR_SUPPLY));
-    w.uvarint(42); // MAX_AIR (short)
-    w.uvarint(1);
-    w.u8(1);
-    w.i16_le(MAX_AIR_SUPPLY);
-    w.uvarint(81); // ALWAYS_SHOW_NAMETAG (byte): 1 = the name shows whenever the player is drawn
-    w.uvarint(0);
-    w.u8(0);
-    w.u8(!state.no_name() as u8);
-    w.uvarint(131); // VISIBLE_MOB_EFFECTS (long)
-    w.uvarint(7);
-    w.u8(7);
-    w.varlong(state.effects);
-    w.uvarint(26); // PLAYER_FLAGS (byte): bit 1 = sleeping
-    w.uvarint(0);
-    w.u8(0);
-    w.u8(if state.sleeping.is_some() { 1 << 1 } else { 0 });
-    // the bed position is only sent while sleeping (a 0,0,0 position moves the player there)
-    if let Some(bed) = state.sleeping {
-        w.uvarint(28); // PLAYER_BED_POSITION (block position)
-        w.uvarint(6);
-        w.u8(6);
-        w.varint(bed[0]);
-        w.varint(bed[1]);
-        w.varint(bed[2]);
+    let air = |s: &ActorState| MAX_AIR_SUPPLY - s.air_lost.clamp(0, MAX_AIR_SUPPLY);
+    let asleep = |s: &ActorState| if s.sleeping.is_some() { 1 << 1 } else { 0 };
+    let mut out = vec![Meta::Long(0, flags)];
+    let changed = |f: &dyn Fn(&ActorState) -> bool| old.is_none_or(f);
+    if old.is_none() {
+        out.push(Meta::Str(4, name.to_string()));
     }
+    if changed(&|o| air(o) != air(state)) {
+        out.push(Meta::Short(7, air(state)));
+    }
+    if changed(&|o| asleep(o) != asleep(state)) {
+        out.push(Meta::Byte(26, asleep(state))); // PLAYER_FLAGS: bit 1 = sleeping
+    }
+    // the bed position is only sent while sleeping (a 0,0,0 position moves the player there)
+    if let Some(bed) = state.sleeping.filter(|_| changed(&|o| o.sleeping != state.sleeping)) {
+        out.push(Meta::Block(28, bed));
+    }
+    if changed(&|o| o.scale != state.scale) {
+        out.push(Meta::Float(38, state.scale_factor()));
+    }
+    if old.is_none() {
+        out.push(Meta::Short(42, MAX_AIR_SUPPLY));
+        out.push(Meta::Float(53, 0.6));
+    }
+    if changed(&|o| o.hitbox_height() != state.hitbox_height()) {
+        out.push(Meta::Float(54, state.hitbox_height()));
+    }
+    if changed(&|o| o.no_name() != state.no_name()) {
+        out.push(Meta::Byte(81, !state.no_name() as u8)); // ALWAYS_SHOW_NAMETAG
+    }
+    if changed(&|o| o.flags().1 != flags2) {
+        out.push(Meta::Long(92, flags2));
+    }
+    if changed(&|o| o.effects != state.effects) {
+        out.push(Meta::Long(131, state.effects)); // VISIBLE_MOB_EFFECTS
+    }
+    write_meta(w, &out);
 }
 
 /// `feet` is the position of the feet (not the eyes).
@@ -368,7 +354,7 @@ pub fn add_player(
         w.f32_le(head_yaw);
         write_item(w, held);
         w.varint(gamemode);
-        player_metadata(w, nametag, state);
+        player_metadata(w, nametag, state, None);
         w.uvarint(0); // synced int properties
         w.uvarint(0); // synced float properties
         write_abilities(w, abilities);
@@ -812,10 +798,22 @@ pub fn update_attributes(entity_id: i64) -> Vec<u8> {
 pub fn set_actor_data_state(entity_id: i64, nametag: &str, state: &ActorState) -> Vec<u8> {
     packet(SET_ACTOR_DATA, |w| {
         w.uvarlong(entity_id as u64);
-        player_metadata(w, nametag, state);
+        player_metadata(w, nametag, state, None);
         w.uvarint(0); // synced int properties
         w.uvarint(0); // synced float properties
         w.uvarlong(0); // tick
+    })
+}
+
+/// Only what differs between two states. `tick`: for the player itself, the tick of the input that
+/// caused it, so that the answer does not undo what they pressed since (0 for everybody else).
+pub fn set_actor_data_change(entity_id: i64, old: &ActorState, new: &ActorState, tick: u64) -> Vec<u8> {
+    packet(SET_ACTOR_DATA, |w| {
+        w.uvarlong(entity_id as u64);
+        player_metadata(w, "", new, Some(old));
+        w.uvarint(0); // synced int properties
+        w.uvarint(0); // synced float properties
+        w.uvarlong(tick);
     })
 }
 
@@ -1088,6 +1086,7 @@ pub enum Meta {
     Str(u32, String),
     Long(u32, i64),
     Vec3(u32, [f32; 3]),
+    Block(u32, [i32; 3]),
 }
 
 /// Metadata keys used for mobs.
@@ -1152,6 +1151,12 @@ fn write_meta(w: &mut W, meta: &[Meta]) {
                 w.uvarint(7);
                 w.u8(7);
                 w.varlong(*v);
+            }
+            Meta::Block(k, v) => {
+                w.uvarint(*k);
+                w.uvarint(6);
+                w.u8(6);
+                v.iter().for_each(|c| w.varint(*c));
             }
             Meta::Vec3(k, v) => {
                 w.uvarint(*k);
