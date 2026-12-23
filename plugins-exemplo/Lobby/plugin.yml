@@ -1,0 +1,4 @@
+name: Lobby
+version: 1.0.0
+description: Lobby com NPCs dos modos, impulso, rankings e placar
+depend: [BedWars]

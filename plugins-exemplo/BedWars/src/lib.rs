@@ -132,6 +132,8 @@ impl BedWars {
                 (Slot::Main(8), Some(&control("stats", "minecraft:book", "§eMinhas Estatísticas"))),
             ]);
         }
+        // whoever takes care of the lobby gives the rest
+        emit("lobby", json!({"player": player.name}));
     }
 
     /// Modes on top, maps of the chosen one below.
@@ -286,6 +288,22 @@ impl Plugin for BedWars {
             g.leave(player);
         }
         self.lobby(player);
+    }
+
+    /// `online`: how many are in matches. `top` (`stat`, `count`): the best of a statistic
+    /// (`kills`, `deaths`, `wins`, `finals`, `beds`), as `[[name, number]]`.
+    fn on_request(&mut self, _from: &str, name: &str, data: &Value) -> Result<Value, String> {
+        match name {
+            "online" => Ok(json!(self.games.iter().map(Game::players).sum::<usize>())),
+            "top" => {
+                let stat = data["stat"].as_str().unwrap_or("wins");
+                let mut all: Vec<(&String, u64)> = self.stats.iter().filter_map(|(n, s)| Some((n, *s.get(stat)?))).filter(|(_, v)| *v > 0).collect();
+                all.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(b.0)));
+                all.truncate(data["count"].as_u64().unwrap_or(10) as usize);
+                Ok(json!(all))
+            }
+            _ => Err(format!("unknown request {name}")),
+        }
     }
 
     fn on_quit(&mut self, player: &Player) {

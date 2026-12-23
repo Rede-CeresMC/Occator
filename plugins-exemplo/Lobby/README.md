@@ -1,0 +1,24 @@
+# Lobby
+
+O lobby de uma rede de modos: um NPC por modo, impulso, rankings flutuantes, bússola e placar. Tudo vem de
+`plugin_data/Lobby/config.json`; os números vêm dos plugins dos modos.
+
+```json
+{
+  "world": "Lobby", "spawn": [0.5, 73, 52.5, 180], "time": 1000, "void_y": 0,
+  "title": "§l§aMEU SERVIDOR", "footer": "§7exemplo.com",
+  "npcs": [{"title": "§l§bBED WARS", "subtitle": "§eJogando: {online}", "png": "npc.png", "pos": [-5.5, 68, -6.5], "yaw": 0,
+            "scale": 1.5, "mode": "BedWars", "command": "bw jogar"}],
+  "tops": [{"title": "§lTop Abates", "mode": "BedWars", "stat": "kills", "lines": 10, "pos": [-9.5, 70, 23.5]}],
+  "pads": [{"from": [-3, 73, 48], "to": [3, 73, 49], "forward": 3.5, "up": 0.8}]
+}
+```
+
+- NPC: `png` é a skin (em `plugin_data/Lobby/`); com `geometry` e `geometry_name`, usa um modelo próprio. Sem `command`, mostra `message`.
+- `mode` é o nome do plugin do modo. Ele responde em `on_request`: `online` (número) e `top` (`{"stat", "count"}` → `[[nome, valor]]`).
+  Sem o plugin, aparece "Em breve".
+- Ao devolver alguém ao lobby, o modo avisa com `emit("lobby", json!({"player": nome}))`, e o Lobby entrega a bússola e o placar.
+- `spawn` é `[x, y, z, yaw]`; quem passa abaixo de `void_y` volta para ele.
+- No BedWars, use `"lobby_items": false` no `config.json`.
+
+Teste: `tools/run_lobby.sh <pasta do servidor>`.

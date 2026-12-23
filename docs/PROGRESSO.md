@@ -51,6 +51,10 @@ Meta: fazer um servidor inteiro (BedWars, FFA, duels, rankup...) só com plugins
 - [x] o que faltava na API para ele: menu com espaços livres, drops alteráveis, blocos só para um jogador, preencher sorteando
 - [x] `kill`/`systemctl stop` agora salva tudo (antes só `stop` e Ctrl+C)
 
+## Lobby (`plugins-exemplo/Lobby`)
+- [x] NPC por modo, impulso, rankings, bússola e placar; os modos respondem `online` e `top`: `tools/run_lobby.sh <pasta>`
+- [ ] HG
+
 ## H. Desempenho e rede
 - [x] `tools/run_load.sh [bots] [segundos]`: 150 bots no mesmo FFA = 23% de um núcleo e 138 MB (PC de desenvolvimento)
 - [x] buffer do socket de 8 MB: na entrada de 80 bots, 3.629 pacotes perdidos viraram 0

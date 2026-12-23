@@ -1,0 +1,319 @@
+//! The main lobby of a network of game modes: a character for each mode, jump pads, rankings and
+//! a side board. Everything comes from `plugin_data/Lobby/config.json`; the numbers come from the
+//! plugins of the modes, which answer the requests `online` and `top`.
+
+use ceres_plugin::*;
+use std::collections::BTreeMap;
+
+const SECOND: u32 = 20;
+
+struct Npc {
+    entity: Entity,
+    title: String,
+    subtitle: String,
+    /// plugin that knows how many are playing
+    mode: String,
+    command: String,
+    message: String,
+}
+
+struct Top {
+    entity: Entity,
+    title: String,
+    mode: String,
+    stat: String,
+    lines: u64,
+}
+
+struct Pad {
+    from: [f64; 3],
+    to: [f64; 3],
+    forward: f64,
+    up: f64,
+}
+
+#[derive(Default)]
+struct Lobby {
+    config: Value,
+    world: String,
+    npcs: Vec<Npc>,
+    tops: Vec<Top>,
+    pads: Vec<Pad>,
+    /// when each player was last thrown
+    thrown: BTreeMap<String, u64>,
+    /// side board each player is seeing
+    boards: BTreeMap<String, String>,
+    seconds: u64,
+}
+
+fn text(v: &Value) -> String {
+    v.as_str().unwrap_or_default().to_string()
+}
+
+fn point(v: &Value) -> [f64; 3] {
+    [0, 1, 2].map(|i| v[i].as_f64().unwrap_or(0.0))
+}
+
+fn is_builder(player: &Player) -> bool {
+    player.info().is_some_and(|p| p.op && p.gamemode == GameMode::Creative)
+}
+
+/// How many are in a mode; None when its plugin is not here.
+fn online(mode: &str) -> Option<u64> {
+    if mode.is_empty() { None } else { call_plugin(mode, "online", Value::Null).ok()?.as_u64() }
+}
+
+impl Lobby {
+    fn world(&self) -> World {
+        World::new(self.world.clone())
+    }
+
+    fn spawn_all(&mut self) {
+        let world = self.world();
+        for n in self.config["npcs"].as_array().into_iter().flatten() {
+            let (png, geometry) = (text(&n["png"]), text(&n["geometry"]));
+            let look = if geometry.is_empty() { Entity::person_png(&png, false) } else { Entity::person_model(&png, &geometry, &text(&n["geometry_name"])) };
+            let look = look.scale(n["scale"].as_f64().unwrap_or(1.0) as f32).facing(n["yaw"].as_f64().unwrap_or(0.0) as f32, 0.0).name(&text(&n["title"]));
+            match look.spawn(&world, point(&n["pos"])) {
+                Ok(entity) => self.npcs.push(Npc {
+                    entity,
+                    title: text(&n["title"]),
+                    subtitle: text(&n["subtitle"]),
+                    mode: text(&n["mode"]),
+                    command: text(&n["command"]),
+                    message: text(&n["message"]),
+                }),
+                Err(e) => log(&format!("NPC {}: {e}", n["title"])),
+            }
+        }
+        for t in self.config["tops"].as_array().into_iter().flatten() {
+            match Entity::text(&text(&t["title"])).spawn(&world, point(&t["pos"])) {
+                Ok(entity) => self.tops.push(Top {
+                    entity,
+                    title: text(&t["title"]),
+                    mode: text(&t["mode"]),
+                    stat: text(&t["stat"]),
+                    lines: t["lines"].as_u64().unwrap_or(10),
+                }),
+                Err(e) => log(&format!("ranking {}: {e}", t["title"])),
+            }
+        }
+        for p in self.config["pads"].as_array().into_iter().flatten() {
+            self.pads.push(Pad { from: point(&p["from"]), to: point(&p["to"]), forward: p["forward"].as_f64().unwrap_or(2.0), up: p["up"].as_f64().unwrap_or(0.8) });
+        }
+        log(&format!("{} NPCs, {} rankings, {} impulsos", self.npcs.len(), self.tops.len(), self.pads.len()));
+    }
+
+    fn refresh_npcs(&self) {
+        for n in &self.npcs {
+            let line = n.subtitle.replace("{online}", &online(&n.mode).unwrap_or(0).to_string());
+            n.entity.set_name(&if line.is_empty() { n.title.clone() } else { format!("{}\n{line}", n.title) });
+        }
+    }
+
+    fn refresh_tops(&self) {
+        for t in &self.tops {
+            let rows = call_plugin(&t.mode, "top", json!({"stat": t.stat, "count": t.lines}));
+            let mut out = t.title.clone();
+            match rows {
+                Err(_) => out += "\n§7Em breve",
+                Ok(v) if v.as_array().is_none_or(|l| l.is_empty()) => out += "\n§7Ninguém ainda: seja o primeiro!",
+                Ok(v) => {
+                    for (i, r) in v.as_array().into_iter().flatten().enumerate() {
+                        let color = ["§6", "§f", "§c"].get(i).unwrap_or(&"§7");
+                        out += &format!("\n{color}{}º §f{} §8- §e{}", i + 1, r[0].as_str().unwrap_or("?"), r[1]);
+                    }
+                }
+            }
+            t.entity.set_name(&out);
+        }
+    }
+
+    fn refresh_boards(&mut self) {
+        let here = self.world().players();
+        if here.is_empty() {
+            return;
+        }
+        let mut lines = vec![" ".to_string(), format!("§fOnline: §a{}", online_players().len())];
+        for n in self.npcs.iter().filter(|n| !n.mode.is_empty()) {
+            if let Some(count) = online(&n.mode) {
+                lines.push(format!("§f{}: §a{count}", n.mode));
+            }
+        }
+        lines.push("  ".into());
+        lines.push(text(&self.config["footer"]));
+        let all = lines.join("\n");
+        for p in here {
+            if self.boards.get(&p.name) != Some(&all) {
+                let l: Vec<&str> = lines.iter().map(String::as_str).collect();
+                p.set_scoreboard(&text(&self.config["title"]), &l);
+                self.boards.insert(p.name.clone(), all.clone());
+            }
+        }
+    }
+
+    /// The player is (again) in the lobby.
+    fn receive(&mut self, player: &Player) {
+        let s = &self.config["spawn"];
+        player.teleport_to(&self.world(), point(s), s[3].as_f64().unwrap_or(0.0) as f32, 0.0);
+        player.set_gamemode(GameMode::Adventure);
+        let mut compass = Item::new("minecraft:compass").name("§r§aEscolher Jogo");
+        compass.tag = json!({"lobby": "play"});
+        player.set_items(&[(Slot::Main(4), Some(&compass))]);
+        self.boards.remove(&player.name);
+        self.refresh_boards();
+    }
+
+    fn choose(&self, player: &Player) {
+        let form = self.npcs.iter().fold(Form::simple("Escolher Jogo", ""), |f, n| {
+            f.button(&match online(&n.mode) {
+                Some(count) => format!("{}\n§r§8Jogando: {count}", n.title),
+                None => format!("{}\n§r§8Em breve", n.title),
+            })
+        });
+        player.send_form("play", &form);
+    }
+
+    fn enter(&self, player: &Player, npc: usize) {
+        let Some(n) = self.npcs.get(npc) else { return };
+        if n.command.is_empty() {
+            player.send_message(&n.message);
+        } else {
+            player.run_command(&n.command);
+        }
+    }
+
+    fn is_here(&self, player: &Player) -> bool {
+        player.info().is_some_and(|p| p.world == self.world)
+    }
+}
+
+impl Plugin for Lobby {
+    fn on_enable(&mut self) {
+        self.config = Storage::read_json("config.json");
+        self.world = text(&self.config["world"]);
+        if self.world.is_empty() {
+            return log("falta plugin_data/Lobby/config.json (há um exemplo no README)");
+        }
+        let world = self.world();
+        let rules = json!({"pvp": false, "hunger": false, "crafting": false, "explosions": false, "liquids": false, "random_ticks": false, "mob_spawning": false});
+        if let Err(e) = world.set_rules(rules).and_then(|()| world.set(json!({"autosave": false, "daylight": false, "time": self.config["time"].as_u64().unwrap_or(1000)}))) {
+            log(&e);
+        }
+        self.spawn_all();
+        self.refresh_npcs();
+        self.refresh_tops();
+        listen(&["move"]);
+        schedule_repeating(1, SECOND);
+        for p in self.world().players() {
+            self.receive(&p);
+        }
+    }
+
+    fn on_join(&mut self, player: &Player) {
+        if self.is_here(player) {
+            self.receive(player);
+        }
+    }
+
+    fn on_quit(&mut self, player: &Player) {
+        self.thrown.remove(&player.name);
+        self.boards.remove(&player.name);
+    }
+
+    /// A mode sent someone back: `emit("lobby", {"player": name})`.
+    fn on_plugin_event(&mut self, _from: &str, name: &str, data: &Value) {
+        if name == "lobby" {
+            if let Some(p) = online_players().into_iter().find(|p| data["player"] == p.name.as_str()) {
+                self.receive(&p);
+            }
+        }
+    }
+
+    fn on_world_change(&mut self, player: &Player, _from: &str, _to: &str) {
+        self.boards.remove(&player.name);
+    }
+
+    fn on_move(&mut self, player: &Player, _from: [f64; 3], to: [f64; 3]) -> bool {
+        if to[1] < self.config["void_y"].as_f64().unwrap_or(-60.0) && self.is_here(player) {
+            self.receive(player);
+            return true;
+        }
+        let Some(pad) = self.pads.iter().find(|p| (0..3).all(|i| to[i].floor() >= p.from[i] && to[i].floor() <= p.to[i])) else { return true };
+        let Some(info) = player.info().filter(|i| i.world == self.world) else { return true };
+        let time = now();
+        if self.thrown.get(&player.name).is_some_and(|t| time < t + 1500) {
+            return true;
+        }
+        self.thrown.insert(player.name.clone(), time);
+        let yaw = (info.yaw as f64).to_radians();
+        player.launch([-yaw.sin() * pad.forward, pad.up, yaw.cos() * pad.forward], 5 * SECOND);
+        player.play_sound("mob.blaze.shoot", 1.0, 1.0);
+        true
+    }
+
+    fn on_entity_click(&mut self, player: &Player, entity: Entity, _attack: bool) {
+        if let Some(n) = self.npcs.iter().position(|n| n.entity == entity) {
+            self.enter(player, n);
+        }
+    }
+
+    fn on_item_use(&mut self, player: &Player, item: &str) -> bool {
+        if item != "minecraft:compass" || !player.held_item().is_some_and(|it| it.tag["lobby"] == "play") {
+            return true;
+        }
+        self.choose(player);
+        false
+    }
+
+    fn on_form(&mut self, player: &Player, _form: &str, response: FormResponse) {
+        if let FormResponse::Button(n) = response {
+            if self.is_here(player) {
+                self.enter(player, n as usize);
+            }
+        }
+    }
+
+    fn on_item_drop(&mut self, player: &Player, _item: &str) -> bool {
+        !self.is_here(player) || is_builder(player)
+    }
+
+    fn on_block_break(&mut self, player: &Player, _block: &Block) -> bool {
+        !self.is_here(player) || is_builder(player)
+    }
+
+    fn on_block_place(&mut self, player: &Player, _block: &Block) -> bool {
+        !self.is_here(player) || is_builder(player)
+    }
+
+    fn on_block_interact(&mut self, player: &Player, _block: &Block) -> bool {
+        !self.is_here(player) || is_builder(player)
+    }
+
+    fn on_container_open(&mut self, player: &Player, _block: &Block) -> bool {
+        !self.is_here(player) || is_builder(player)
+    }
+
+    fn on_damage_event(&mut self, event: &mut DamageEvent) {
+        let player = event.player.clone();
+        if self.is_here(&player) {
+            event.cancel();
+            if event.cause == "void" {
+                self.receive(&player);
+            }
+        }
+    }
+
+    fn on_task(&mut self, _task: u32) {
+        self.seconds += 1;
+        if self.seconds % 2 == 0 {
+            self.refresh_npcs();
+            self.refresh_boards();
+        }
+        if self.seconds % 30 == 0 {
+            self.refresh_tops();
+        }
+    }
+}
+
+ceres_plugin::plugin!(Lobby);
