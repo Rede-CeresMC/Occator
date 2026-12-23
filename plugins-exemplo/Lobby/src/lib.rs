@@ -15,6 +15,8 @@ struct Npc {
     mode: String,
     command: String,
     message: String,
+    /// the model has a plate with the name and how many are playing
+    plate: bool,
 }
 
 struct Top {
@@ -71,9 +73,9 @@ impl Lobby {
     fn spawn_all(&mut self) {
         let world = self.world();
         for n in self.config["npcs"].as_array().into_iter().flatten() {
-            let (png, geometry) = (text(&n["png"]), text(&n["geometry"]));
-            let look = if geometry.is_empty() { Entity::person_png(&png, false) } else { Entity::person_model(&png, &geometry, &text(&n["geometry_name"])) };
-            let look = look.scale(n["scale"].as_f64().unwrap_or(1.0) as f32).facing(n["yaw"].as_f64().unwrap_or(0.0) as f32, 0.0).name(&text(&n["title"]));
+            let (kind, plate) = (text(&n["type"]), n["plate"] == true);
+            let look = if kind.is_empty() { Entity::person_png(&text(&n["png"]), false) } else { Entity::of_type(&kind).mark_variant(-1) };
+            let look = look.scale(n["scale"].as_f64().unwrap_or(1.0) as f32).facing(n["yaw"].as_f64().unwrap_or(0.0) as f32, 0.0).name(&if plate { String::new() } else { text(&n["title"]) });
             match look.spawn(&world, point(&n["pos"])) {
                 Ok(entity) => self.npcs.push(Npc {
                     entity,
@@ -82,6 +84,7 @@ impl Lobby {
                     mode: text(&n["mode"]),
                     command: text(&n["command"]),
                     message: text(&n["message"]),
+                    plate,
                 }),
                 Err(e) => log(&format!("NPC {}: {e}", n["title"])),
             }
@@ -106,6 +109,10 @@ impl Lobby {
 
     fn refresh_npcs(&self) {
         for n in &self.npcs {
+            if n.plate {
+                n.entity.set_mark_variant(online(&n.mode).map_or(-1, |c| c.min(9999) as i32));
+                continue;
+            }
             let line = n.subtitle.replace("{online}", &online(&n.mode).unwrap_or(0).to_string());
             n.entity.set_name(&if line.is_empty() { n.title.clone() } else { format!("{}\n{line}", n.title) });
         }

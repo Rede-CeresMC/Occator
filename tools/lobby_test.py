@@ -30,7 +30,14 @@ print(f"  joined and loaded in {time.time() - t - 4:.1f}s")
 i = info(a); s = C["spawn"]
 check(i["world"] == C["world"] and abs(i["x"] - s[0]) < 1 and abs(i["z"] - s[2]) < 1 and abs(i["y"] - s[1]) < 1, f"born in the right place ({i['x']}, {i['y']}, {i['z']})")
 check(abs(abs(i["yaw"]) - 180) < 1, f"looking at the characters (yaw {i['yaw']})")
-for t_ in C["npcs"] + C["tops"]: check(seen(a, 0, t_["title"]), "seen: " + t_["title"])
+for t_ in C["npcs"] + C["tops"]:
+    what = t_["type"] if t_.get("plate") else t_["title"]           # a plate has the name in the model
+    check(seen(a, 0, what), "seen: " + what)
+for n_ in C["npcs"]:                                                # its size and how many are playing
+    if n_.get("plate"):
+        d = next((d for p, d in a.received if p == 0x0d and n_["type"].encode() in d), b"")
+        count = 0 if n_["mode"] == "BedWars" else -1
+        check(uvarint(43) + b"\x02\x02" + svarint(count) in d and struct.pack("<f", n_["scale"]) in d, f"plate of {n_['type']}: {count}")
 check(seen(a, 0, "seja o primeiro"), "empty ranking"); check(seen(a, 0, "Em breve"), "mode still to come")
 for l in C["board"]["lines"]:
     l = l.split("{")[0]

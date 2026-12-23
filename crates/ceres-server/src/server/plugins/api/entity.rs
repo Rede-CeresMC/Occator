@@ -8,6 +8,10 @@ fn num(v: &Value) -> Option<f32> {
     v.as_f64().filter(|f| f.is_finite() && f.abs() < 3.0e7).map(|f| f as f32)
 }
 
+fn int(v: &Value) -> Option<i32> {
+    v.as_i64().and_then(|n| i32::try_from(n).ok())
+}
+
 fn names(v: &Value) -> Option<HashSet<String>> {
     v.as_array().map(|a| a.iter().filter_map(|n| n.as_str()).map(|n| n.to_ascii_lowercase()).collect())
 }
@@ -78,6 +82,10 @@ impl Server {
                 for (slot, v) in armor.iter_mut().zip(a["armor"].as_array().into_iter().flatten()) {
                     *slot = self.item_or_empty(v)?;
                 }
+                let size = match &look {
+                    Look::Entity(kind) => ceres_world::mods::entity(kind).and_then(|m| m.size),
+                    _ => None,
+                };
                 let pup = Puppet {
                     eid: 0,
                     plugin: plugin.to_string(),
@@ -93,6 +101,9 @@ impl Server {
                     viewers: names(&a["viewers"]),
                     watches: num(&a["watches"]).unwrap_or(0.0).clamp(0.0, 64.0),
                     fuse: a["fuse"].as_i64().map(|f| f.clamp(0, 12_000) as i32),
+                    variant: int(&a["variant"]),
+                    mark_variant: int(&a["mark_variant"]),
+                    size,
                 };
                 return Ok(json!({"entity": self.add_puppet(pup)}));
             }
@@ -133,6 +144,13 @@ impl Server {
                     // the client only takes a text that was empty from a fresh entity
                     let rebuild = self.puppets[i].name.is_empty() || name.is_empty();
                     self.change_puppet(i, rebuild, |p| p.name = name);
+                }
+            }
+            "entity.variant" => {
+                let p = &self.puppets[i];
+                let new = (int(&a["variant"]).or(p.variant), int(&a["mark_variant"]).or(p.mark_variant));
+                if new != (p.variant, p.mark_variant) {
+                    self.change_puppet(i, false, |p| (p.variant, p.mark_variant) = new);
                 }
             }
             "entity.viewers" => {

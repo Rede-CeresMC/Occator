@@ -91,6 +91,8 @@ pub(crate) struct Movement {
     jump: (u8, u32),
     /// speed of the last fall, for the bounce of slime
     fall: (f32, u32),
+    /// sideways speed left from the last push
+    carried: f32,
     eating_for: u32,
     /// last place it stood on the ground
     pub safe: Option<[f32; 3]>,
@@ -232,8 +234,10 @@ impl Movement {
         if self.window.len() > WINDOW {
             self.window.pop_front();
         }
-        // ice and pushes carry the player: the average says nothing for a while
-        if slip > 0.65 || push_side > 0.2 {
+        // ice and pushes carry the player: the average says nothing until that speed is gone
+        self.carried *= if self.flat >= 3 { slip * AIR_FRICTION } else { AIR_FRICTION };
+        self.carried = self.carried.max(push_side).min(h.max(push_side));
+        if slip > 0.65 || self.carried > 0.1 {
             self.window.clear();
         }
         let average = self.window.iter().sum::<f32>() / WINDOW as f32;
@@ -381,6 +385,32 @@ mod tests {
             s.tick(0.3, true, t % 3 == 0);
         }
         assert!(s.flags.is_empty(), "{:?}", &s.flags[..s.flags.len().min(3)]);
+    }
+
+    #[test]
+    fn a_jump_pad_is_not_flagged() {
+        for push in [0.6, 1.5, 3.5] {
+            let mut s = Sim::new();
+            for t in 0..30 {
+                s.tick(0.0, true, t % 12 == 0);
+            }
+            s.m.pushed([push, 0.8, 0.0], 1);
+            for _ in 0..3 {
+                s.tick(0.0, true, false);
+            }
+            s.m.confirmed(1);
+            (s.v, s.ground) = ([push, 0.8, 0.0], false);
+            for t in 0..200 {
+                s.tick(0.0, true, t % 5 == 0);
+            }
+            assert!(s.flags.is_empty(), "{push}: {:?}", s.flags);
+            // and running too fast later is still seen
+            for _ in 0..60 {
+                s.pos[0] += 0.5;
+                s.report();
+            }
+            assert!(s.flags.iter().any(|f| f.check == "speed"), "{push}: a cheat went by");
+        }
     }
 
     fn cheat(ticks: u32, mut f: impl FnMut(&mut Sim, u32)) -> (Vec<Excess>, u32) {

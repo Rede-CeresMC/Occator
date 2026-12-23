@@ -92,6 +92,16 @@ impl Entity {
         self.ask("entity.name", json!({"name": text}));
     }
 
+    /// `query.variant` in the pack of the entity (which model or texture to draw, say).
+    pub fn set_variant(self, n: i32) {
+        self.ask("entity.variant", json!({"variant": n}));
+    }
+
+    /// `query.mark_variant` in the pack of the entity. Costs nothing when it did not change.
+    pub fn set_mark_variant(self, n: i32) {
+        self.ask("entity.variant", json!({"mark_variant": n}));
+    }
+
     /// The item on show, or the one in its hand.
     pub fn set_item(self, item: Option<&Item>) {
         self.ask("entity.item", json!({"item": item.map(|i| i.json())}));
@@ -139,6 +149,16 @@ impl EntityBuilder {
 
     pub fn holding(self, item: &Item) -> Self {
         self.with("hand", item.json())
+    }
+
+    /// `query.variant` in the pack of the entity.
+    pub fn variant(self, n: i32) -> Self {
+        self.with("variant", json!(n))
+    }
+
+    /// `query.mark_variant` in the pack of the entity.
+    pub fn mark_variant(self, n: i32) -> Self {
+        self.with("mark_variant", json!(n))
     }
 
     /// Primed TNT: flashes for this many ticks (exploding is up to the plugin).

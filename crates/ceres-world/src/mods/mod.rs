@@ -456,7 +456,7 @@ fn entity_of(v: &Value, dir: &Path, ns: &str, id: &str, at: String, errors: &mut
             Err(x) => errors.push(format!("{at}: {file}: {x}")),
         }
     }
-    if e.based_on.is_none() && e.behavior.is_none() && e.model == "block" {
+    if e.based_on.is_none() && e.behavior.is_none() && (e.model == "block" || e.model.starts_with("geometry.")) {
         // only for show
         let v = serde_json::json!({"format_version": "1.21.0", "minecraft:entity": {"description": {"identifier": e.id}, "components": {}}});
         e.behavior = Some(v);

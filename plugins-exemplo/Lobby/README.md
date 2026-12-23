@@ -15,7 +15,9 @@ O lobby de uma rede de modos: um NPC por modo, impulso, rankings flutuantes, bú
 }
 ```
 
-- NPC: `png` é a skin (em `plugin_data/Lobby/`); com `geometry` e `geometry_name`, usa um modelo próprio. Sem `command`, mostra `message`.
+- NPC: `png` é a skin (em `plugin_data/Lobby/`). Para um modelo próprio, use `"type": "rede:npc"`, uma entidade de um mod (`mods/`):
+  o jogo não aceita modelo próprio em skin. Com `"plate": true`, o nome fica por conta do modelo, que lê quantos estão jogando em
+  `query.mark_variant` (-1: em breve). Sem `command`, mostra `message`.
 - `mode` é o nome do plugin do modo. Ele responde em `on_request`: `online` (número) e `top` (`{"stat", "count"}` → `[[nome, valor]]`).
   Sem o plugin, aparece "Em breve".
 - Ao devolver alguém ao lobby, o modo avisa com `emit("lobby", json!({"player": nome}))`, e o Lobby entrega a bússola e o placar.

@@ -5,7 +5,9 @@ set -euo pipefail
 FROM=$(realpath "$1"); cd "$(dirname "$0")/.."
 PORT=${CERES_PORT:-19241}; RUN=target/lobby-run
 rm -rf "$RUN"; mkdir -p "$RUN/worlds" "$RUN/plugins/Teste"
-cp -r "$FROM"/{plugins,plugin_data,resource_packs,data,occator} "$RUN/"
+cp -r "$FROM"/{plugins,mods,plugin_data,resource_packs,data} "$RUN/"
+cp "${CERES_BUILD:-$FROM}/occator" "$RUN/"
+if [ -n "${CERES_BUILD:-}" ]; then cp target/plugin-build/wasm32-unknown-unknown/release/lobby.wasm "$RUN/plugins/Lobby/plugin.wasm"; fi
 rm -f "$RUN/plugin_data/BedWars/stats.json"
 for w in Lobby Cubes; do cp -r "$FROM/worlds/$w" "$RUN/worlds/"; done
 CARGO_TARGET_DIR=target/plugin-build cargo build -q --release --target wasm32-unknown-unknown --manifest-path tools/plugin-teste/Cargo.toml

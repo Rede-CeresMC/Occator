@@ -75,7 +75,7 @@
   <tr><td><code>health, damage, speed, size, scale</code></td><td>health, damage, speed, <code>[width, height]</code> and scale</td></tr>
   <tr><td><code>burns</code></td><td><code>false</code>: does not burn in daylight</td></tr>
   <tr><td><code>drops</code></td><td>as in blocks</td></tr>
-  <tr><td><code>model, texture</code></td><td><code>humanoid</code> (64x64 skin texture), <code>quadruped</code> (64x32, like the pig's) or your own geometry. <code>block</code> is a whole block (<code>"texture": "minecraft:diamond_block"</code>), small with <code>scale</code></td></tr>
+  <tr><td><code>model, texture</code></td><td><code>humanoid</code> (64x64 skin texture), <code>quadruped</code> (64x32, like the pig's) or your own geometry (<code>geometry.name</code>, in <code>pack/models/entity</code>; without <code>based_on</code> it is only for show: an NPC of a plugin with <code>Entity::of_type</code>). <code>block</code> is a whole block (<code>"texture": "minecraft:diamond_block"</code>), small with <code>scale</code></td></tr>
   <tr><td><code>spin</code></td><td>seconds for a turn: the entity turns by itself, always</td></tr>
 </table>
 

@@ -37,6 +37,11 @@ pub(crate) struct Puppet {
     pub watches: f32,
     /// ticks of the TNT flash
     pub fuse: Option<i32>,
+    /// numbers the pack of the entity reads: `query.variant` and `query.mark_variant`
+    pub variant: Option<i32>,
+    pub mark_variant: Option<i32>,
+    /// `[width, height]` of the box that is clicked (before the scale)
+    pub size: Option<[f32; 2]>,
 }
 
 impl Puppet {
@@ -69,7 +74,19 @@ impl Puppet {
                 m.push(Meta::Int(meta_key::VARIANT, id));
                 m.push(Meta::Float(meta_key::SCALE, self.scale));
             }
-            _ => m.push(Meta::Float(meta_key::SCALE, self.scale)),
+            _ => {
+                m.push(Meta::Float(meta_key::SCALE, self.scale));
+                if let Some(v) = self.variant {
+                    m.push(Meta::Int(meta_key::VARIANT, v));
+                }
+                if let Some(v) = self.mark_variant {
+                    m.push(Meta::Int(meta_key::MARK_VARIANT, v));
+                }
+                if let Some([w, h]) = self.size {
+                    m.push(Meta::Float(meta_key::BOUNDING_BOX_WIDTH, w));
+                    m.push(Meta::Float(meta_key::BOUNDING_BOX_HEIGHT, h));
+                }
+            }
         }
         m
     }

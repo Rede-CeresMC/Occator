@@ -36,6 +36,7 @@ self.shop = Some(shop);</code></pre>
 <table>
   <tr><th>Method</th><th>What it does</th></tr>
   <tr><td><code>entity.set_name(text)</code></td><td>free when nothing changed: call it every second without fear</td></tr>
+  <tr><td><code>entity.set_variant(n)</code>, <code>entity.set_mark_variant(n)</code></td><td>numbers the pack of the entity reads in <code>query.variant</code> and <code>query.mark_variant</code> (also on the builder)</td></tr>
   <tr><td><code>entity.set_item(Some(&amp;item))</code></td><td>the item on show, or in the hand</td></tr>
   <tr><td><code>entity.move_to(pos, yaw, pitch)</code></td><td>moves it</td></tr>
   <tr><td><code>entity.set_viewers(Some(&amp;players))</code></td><td>who sees it (<code>None</code>: everyone)</td></tr>
