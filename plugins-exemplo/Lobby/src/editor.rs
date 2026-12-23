@@ -18,7 +18,7 @@ const KINDS: [Kind; 4] = [
         ("png", "PNG da skin da pessoa (vazio: a sua)", "guia.png"),
         ("scale", "Tamanho", "1"),
     ]),
-    ("texts", "Textos", &[("text", "Texto (\\n quebra a linha)", "§eBem-vindo!")]),
+    ("texts", "Textos", &[("text", "Texto (\\n quebra a linha; {online} e {online:BedWars} contam quem joga)", "§eBem-vindo!")]),
     ("tops", "Rankings", &[
         ("title", "Título", "§l§bBEDWARS §fTop Vitórias"),
         ("mode", "Plugin que sabe os números", "BedWars"),

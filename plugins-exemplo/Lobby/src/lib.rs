@@ -52,7 +52,8 @@ struct Lobby {
     world: String,
     npcs: Vec<Npc>,
     tops: Vec<Top>,
-    texts: Vec<Entity>,
+    /// floating texts, as written in the config
+    texts: Vec<(Entity, String)>,
     statues: Vec<Statue>,
     /// list and item each admin is changing
     editing: BTreeMap<String, (usize, Option<usize>)>,
@@ -84,6 +85,22 @@ fn skin_file(name: &str) -> String {
 /// How many are in a mode; None when its plugin is not here.
 fn online(mode: &str) -> Option<u64> {
     if mode.is_empty() { None } else { call_plugin(mode, "online", Value::Null).ok()?.as_u64() }
+}
+
+/// Puts the numbers of now in a text: `{online}` is the whole server, `{online:BedWars}` a mode.
+fn live(written: &str) -> String {
+    let mut out = String::new();
+    let mut rest = written;
+    while let Some(at) = rest.find("{online") {
+        let Some(len) = rest[at..].find('}') else { break };
+        out += &rest[..at];
+        match rest[at + 7..at + len].strip_prefix(':') {
+            Some(mode) => out += &online(mode).unwrap_or(0).to_string(),
+            None => out += &online_players().len().to_string(),
+        }
+        rest = &rest[at + len + 1..];
+    }
+    out + rest
 }
 
 impl Lobby {
@@ -127,8 +144,9 @@ impl Lobby {
             }
         }
         for t in self.config["texts"].as_array().into_iter().flatten() {
-            match Entity::text(&text(&t["text"])).spawn(&world, point(&t["pos"])) {
-                Ok(entity) => self.texts.push(entity),
+            let written = text(&t["text"]);
+            match Entity::text(&live(&written)).spawn(&world, point(&t["pos"])) {
+                Ok(entity) => self.texts.push((entity, written)),
                 Err(e) => log(&format!("texto: {e}")),
             }
         }
@@ -149,7 +167,7 @@ impl Lobby {
         let npcs = self.npcs.drain(..).map(|n| n.entity);
         let tops = self.tops.drain(..).map(|t| t.entity);
         let statues = self.statues.drain(..).filter_map(|s| s.entity);
-        for e in npcs.chain(tops).chain(statues).chain(self.texts.drain(..)) {
+        for e in npcs.chain(tops).chain(statues).chain(self.texts.drain(..).map(|t| t.0)) {
             e.remove();
         }
         self.pads.clear();
@@ -191,6 +209,9 @@ impl Lobby {
     }
 
     fn refresh_npcs(&self) {
+        for (entity, written) in self.texts.iter().filter(|t| t.1.contains("{online")) {
+            entity.set_name(&live(written));
+        }
         for n in &self.npcs {
             if n.plate {
                 n.entity.set_mark_variant(online(&n.mode).map_or(-1, |c| c.min(9999) as i32));
