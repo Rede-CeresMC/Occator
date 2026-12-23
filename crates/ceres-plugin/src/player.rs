@@ -222,6 +222,11 @@ impl Player {
         self.ask("player.sound", json!({"sound": sound, "volume": volume, "pitch": pitch}));
     }
 
+    /// Stops a sound started with [`Player::play_sound`]; "" stops all of them.
+    pub fn stop_sound(&self, sound: &str) {
+        self.ask("player.stop_sound", json!({"sound": sound}));
+    }
+
     pub fn particle(&self, particle: &str, pos: [f64; 3]) {
         self.ask("player.particle", json!({"particle": particle, "x": pos[0], "y": pos[1], "z": pos[2]}));
     }

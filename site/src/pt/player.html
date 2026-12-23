@@ -93,6 +93,7 @@ player.set_skin(&amp;skin.wearing(&amp;[crown])?)?;</code></pre>
 <table>
   <tr><th>Método</th><th>O que faz</th></tr>
   <tr><td><code>play_sound("random.levelup", 1.0, 1.0)</code></td><td>volume e tom</td></tr>
+  <tr><td><code>stop_sound("record.ward")</code></td><td>para o som; <code>""</code> para todos</td></tr>
   <tr><td><code>particle("minecraft:totem_particle", pos)</code></td><td></td></tr>
   <tr><td><code>show_blocks(&amp;[([x, y, z], Some("gold_block"))])</code></td><td>blocos que só este jogador vê; <code>None</code> mostra de novo o verdadeiro. O mundo não muda, e o cliente esquece ao recarregar a área</td></tr>
   <tr><td><code>send_title_timed(title, subtitle, 5, 40, 10)</code></td><td>título com entrada, permanência e saída, em ticks</td></tr>
