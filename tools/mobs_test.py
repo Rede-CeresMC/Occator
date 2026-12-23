@@ -1,6 +1,6 @@
 """Mobs (python tools/mobs_test.py): /summon spawns a cow for everyone, it falls to the ground,
 wanders, takes hits (with the 2225 ITEM_INTERACT hit too), dies and drops its loot and experience."""
-import sys, os, struct
+import sys, os, struct, json
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from bedrock_client import Client, block_id, uvarint, svarint, string, read_uvarint
 
@@ -56,6 +56,12 @@ def both(a, b, seconds):
     for _ in range(int(seconds / 0.5)):
         a.pump(0.4)
         b.pump(0.1)
+
+def flat(c, x0, z0, x1, z1):
+    """a flat piece of ground: the land of the test world has hills"""
+    for y0, y1, block in ((G, G + 12, "minecraft:air"), (G - 1, G - 1, "minecraft:grass_block")):
+        area = {"from": {"x": int(x0), "y": y0, "z": int(z0)}, "to": {"x": int(x1), "y": y1, "z": int(z1)}}
+        command(c, "/api " + json.dumps({"op": "block.fill", "world": "world", "block": block, **area}), 0.3)
 
 X, Z = 3000.5, 3000.5  # far from anything built in a copied world
 G = 4  # ground of the flat test world (feet height)
@@ -329,6 +335,7 @@ other.pump(0.3)
 # bone meal on a mushroom makes a huge one, on a moss block spreads moss
 other.move(X + 390, EYE, Z)
 other.pump(0.3)
+flat(other, X + 384, Z - 2, X + 396, Z + 10)
 command(other, "/clear")
 command(other, "/give @s brown_mushroom 1")
 # mushrooms need light 12 or less off mycelium/podzol: placed at midnight
@@ -688,7 +695,9 @@ other.pump(0.5)
 made = [k for k in kinds if mob_adds(c, n, "minecraft:" + k)]
 check(len(made) == len(kinds), f"/summon works for the pack's mobs ({len(made)}/{len(kinds)}: missing {set(kinds) - set(made)})")
 
-# a skeleton shoots a survival player
+# a skeleton shoots a survival player (at night: it runs from the sun)
+command(c, "/time set midnight")
+flat(c, X - 36, Z - 3, X - 24, Z + 12)
 command(other, "/gamemode survival")
 other.move(X - 30, EYE, Z)
 other.pump(0.5)

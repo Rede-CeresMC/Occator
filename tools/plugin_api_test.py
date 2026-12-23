@@ -140,5 +140,6 @@ c.pump(0.8)
 placed = block_at(c, n, TARGET)
 check(placed is not None and placed != DIAMOND & 0xffffffff, "placing a diamond block is cancelled")
 
+c.close()
 print("PASS" if ok else "FAILED")
 sys.exit(0 if ok else 1)
