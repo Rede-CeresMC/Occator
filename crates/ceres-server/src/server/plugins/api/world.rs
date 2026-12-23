@@ -299,6 +299,16 @@ impl Server {
                     "spawn": w.spawn, "players": players, "rules": self.rules(world).to_json(),
                 }));
             }
+            // what is in the world: the entities plugins put there and the animals and monsters
+            "world.entities" => {
+                let put = self.puppets.iter().filter(|p| p.world == world).map(|p| {
+                    json!({"entity": p.eid, "type": p.kind(), "name": p.name, "plugin": p.plugin, "x": p.pos[0], "y": p.pos[1], "z": p.pos[2]})
+                });
+                let mobs = self.mobs.iter().filter(|m| m.world == world && m.alive()).map(|m| {
+                    json!({"entity": m.entity_id, "type": m.def.id, "name": "", "health": m.health, "x": m.pos[0], "y": m.pos[1], "z": m.pos[2]})
+                });
+                return Ok(json!({"entities": put.chain(mobs).collect::<Vec<_>>()}));
+            }
             "world.set" => {
                 let f = &a["fields"];
                 let w = &mut self.worlds.worlds[world];

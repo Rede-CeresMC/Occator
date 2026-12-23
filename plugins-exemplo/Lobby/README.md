@@ -24,6 +24,13 @@ O lobby de uma rede de modos: um NPC por modo, impulso, rankings flutuantes, bú
 - Placar: `{online}`, `{online:BedWars}`, `{ping}`, `{player}`; o resto vem de `players.json` (`{"Nome": {"coins": 10}}`) ou de `defaults`. Com `"core": "Plugin"`, vem do pedido `profile` (`{"player"}`) a esse plugin, que guarda os jogadores do servidor inteiro.
 - `items` põe mais itens na barra, cada um com um comando: `[{"slot": 6, "id": "minecraft:chest", "name": "§dCosméticos", "command": "cosmeticos"}]`.
 - `spawn` é `[x, y, z, yaw]`; quem passa abaixo de `void_y` volta para ele.
+- `/lobby` (`/hub`, `/l`, `/spawn`) traz de volta. Quem está numa partida sai por ela: `"leave": {"BedWars": "bw sair"}` diz o comando de
+  cada modo, e o plugin em `core` responde ao pedido `playing` (`{"player"}`) com o nome do modo.
+- `/lobby editar` (permissão `lobby.admin`) põe, muda, traz, vira e remove personagens, textos, rankings e estátuas de dentro do jogo, e
+  marca o ponto de entrada. Tudo fica onde o administrador está, olhando para onde ele olha, e é gravado no `config.json`.
+- `texts`: `[{"text": "§eBem-vindo!", "pos": [0, 70, 0]}]`. `statues` mostra em pessoa quem está numa colocação:
+  `[{"mode": "BedWars", "stat": "wins", "rank": 1, "label": "vitórias", "pos": [4, 69, 10], "yaw": 180, "scale": 1.5}]`.
+- NPC sem `type` nem `png` usa a skin guardada em `skin` (o editor guarda a de quem o criou).
 - No BedWars, use `"lobby_items": false` no `config.json`.
 
 Teste: `tools/run_lobby.sh <pasta do servidor>`.

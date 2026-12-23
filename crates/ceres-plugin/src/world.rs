@@ -68,6 +68,18 @@ impl Default for Explosion<'_> {
     }
 }
 
+/// One of [`World::entities`].
+#[derive(Clone, Debug)]
+pub struct Found {
+    pub entity: crate::Entity,
+    /// "minecraft:pig"; "text", "item", "block" or "person" for what is made by a plugin
+    pub kind: String,
+    pub name: String,
+    /// the plugin that put it there; None: an animal or a monster
+    pub plugin: Option<String>,
+    pub pos: [f64; 3],
+}
+
 impl World {
     pub fn new(name: impl Into<String>) -> World {
         World { name: name.into() }
@@ -136,6 +148,19 @@ impl World {
     pub fn players(&self) -> Vec<Player> {
         let v = self.ask("world.get", json!({})).unwrap_or_default();
         v["players"].as_array().into_iter().flatten().filter_map(|p| p.as_str()).map(Player::new).collect()
+    }
+
+    /// Everything in it that is not a player: what plugins put there and the animals and monsters.
+    pub fn entities(&self) -> Vec<Found> {
+        let v = self.ask("world.entities", json!({})).unwrap_or_default();
+        let read = |e: &Value| Found {
+            entity: crate::Entity::from_id(e["entity"].as_i64().unwrap_or(0)),
+            kind: e["type"].as_str().unwrap_or_default().to_string(),
+            name: e["name"].as_str().unwrap_or_default().to_string(),
+            plugin: e["plugin"].as_str().map(String::from),
+            pos: ["x", "y", "z"].map(|k| e[k].as_f64().unwrap_or(0.0)),
+        };
+        v["entities"].as_array().into_iter().flatten().map(read).collect()
     }
 
     /// Changes rules of this world only: `world.set_rules(json!({"pvp": false, "void_y": 40}))`.

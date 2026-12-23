@@ -45,6 +45,17 @@ pub(crate) struct Puppet {
 }
 
 impl Puppet {
+    /// The entity of the game it looks like; "text", "item", "block" or "person" for the others.
+    pub fn kind(&self) -> &str {
+        match &self.look {
+            Look::Entity(kind) => kind,
+            Look::Text => "text",
+            Look::Item(_) => "item",
+            Look::Block(_) => "block",
+            Look::Person(_) => "person",
+        }
+    }
+
     fn seen_by(&self, p: &Player) -> bool {
         p.world == self.world && self.viewers.as_ref().is_none_or(|v| v.contains(&p.name.to_ascii_lowercase()))
     }

@@ -2,10 +2,14 @@
 //! a side board. Everything comes from `plugin_data/Lobby/config.json`; the numbers come from the
 //! plugins of the modes, which answer the requests `online` and `top`.
 
+mod editor;
+
 use ceres_plugin::*;
 use std::collections::BTreeMap;
 
 const SECOND: u32 = 20;
+/// who uses `/lobby editar`
+pub const ADMIN: &str = "lobby.admin";
 
 struct Npc {
     entity: Entity,
@@ -27,6 +31,14 @@ struct Top {
     lines: u64,
 }
 
+/// One of the best players of a ranking, in person.
+struct Statue {
+    /// None: nobody has the place yet
+    entity: Option<Entity>,
+    who: String,
+    def: Value,
+}
+
 struct Pad {
     from: [f64; 3],
     to: [f64; 3],
@@ -40,6 +52,10 @@ struct Lobby {
     world: String,
     npcs: Vec<Npc>,
     tops: Vec<Top>,
+    texts: Vec<Entity>,
+    statues: Vec<Statue>,
+    /// list and item each admin is changing
+    editing: BTreeMap<String, (usize, Option<usize>)>,
     pads: Vec<Pad>,
     /// when each player was last thrown
     thrown: BTreeMap<String, u64>,
@@ -60,6 +76,11 @@ fn is_builder(player: &Player) -> bool {
     player.info().is_some_and(|p| p.op && p.gamemode == GameMode::Creative)
 }
 
+/// File with the skin of someone who may become a statue.
+fn skin_file(name: &str) -> String {
+    format!("skin_{}", name.to_lowercase())
+}
+
 /// How many are in a mode; None when its plugin is not here.
 fn online(mode: &str) -> Option<u64> {
     if mode.is_empty() { None } else { call_plugin(mode, "online", Value::Null).ok()?.as_u64() }
@@ -74,7 +95,11 @@ impl Lobby {
         let world = self.world();
         for n in self.config["npcs"].as_array().into_iter().flatten() {
             let (kind, plate) = (text(&n["type"]), n["plate"] == true);
-            let look = if kind.is_empty() { Entity::person_png(&text(&n["png"]), false) } else { Entity::of_type(&kind).mark_variant(-1) };
+            let look = match (kind.is_empty(), n["skin"].as_str()) {
+                (false, _) => Entity::of_type(&kind).mark_variant(-1),
+                (true, Some(saved)) if n["png"].is_null() => Entity::person_saved(saved),
+                _ => Entity::person_png(&text(&n["png"]), false),
+            };
             let look = look.scale(n["scale"].as_f64().unwrap_or(1.0) as f32).facing(n["yaw"].as_f64().unwrap_or(0.0) as f32, 0.0).name(&if plate { String::new() } else { text(&n["title"]) });
             match look.spawn(&world, point(&n["pos"])) {
                 Ok(entity) => self.npcs.push(Npc {
@@ -101,10 +126,68 @@ impl Lobby {
                 Err(e) => log(&format!("ranking {}: {e}", t["title"])),
             }
         }
+        for t in self.config["texts"].as_array().into_iter().flatten() {
+            match Entity::text(&text(&t["text"])).spawn(&world, point(&t["pos"])) {
+                Ok(entity) => self.texts.push(entity),
+                Err(e) => log(&format!("texto: {e}")),
+            }
+        }
+        self.statues = self.config["statues"].as_array().into_iter().flatten().map(|d| Statue { entity: None, who: String::new(), def: d.clone() }).collect();
+        if !self.statues.is_empty() {
+            for p in online_players() {
+                p.save_skin(&skin_file(&p.name));
+            }
+        }
         for p in self.config["pads"].as_array().into_iter().flatten() {
             self.pads.push(Pad { from: point(&p["from"]), to: point(&p["to"]), forward: p["forward"].as_f64().unwrap_or(2.0), up: p["up"].as_f64().unwrap_or(0.8) });
         }
         log(&format!("{} NPCs, {} rankings, {} impulsos", self.npcs.len(), self.tops.len(), self.pads.len()));
+    }
+
+    /// Takes everything away, to build it again.
+    fn clear_all(&mut self) {
+        let npcs = self.npcs.drain(..).map(|n| n.entity);
+        let tops = self.tops.drain(..).map(|t| t.entity);
+        let statues = self.statues.drain(..).filter_map(|s| s.entity);
+        for e in npcs.chain(tops).chain(statues).chain(self.texts.drain(..)) {
+            e.remove();
+        }
+        self.pads.clear();
+    }
+
+    /// Who holds each place now. The person only changes when the holder does.
+    fn refresh_statues(&mut self) {
+        let world = World::new(self.world.clone());
+        for s in &mut self.statues {
+            let rank = s.def["rank"].as_u64().unwrap_or(1).max(1) as usize;
+            let rows = call_plugin(&text(&s.def["mode"]), "top", json!({"stat": s.def["stat"], "count": rank})).unwrap_or_default();
+            let row = &rows[rank - 1];
+            let who = text(&row[0]);
+            let color = ["§6", "§f", "§c"].get(rank - 1).unwrap_or(&"§7");
+            let name = format!("{color}§l{rank}º §r§f{}\n§e{} §7{}", if who.is_empty() { "ninguém ainda" } else { &who }, if row[1].is_null() { "0".into() } else { row[1].to_string() }, text(&s.def["label"]));
+            if s.who != who || s.entity.is_none() {
+                if let Some(e) = s.entity.take() {
+                    e.remove();
+                }
+                let look = |b: EntityBuilder| b.scale(s.def["scale"].as_f64().unwrap_or(1.0) as f32).facing(s.def["yaw"].as_f64().unwrap_or(0.0) as f32, 0.0).name(&name);
+                let saved = if who.is_empty() { Err(String::new()) } else { look(Entity::person_saved(&skin_file(&who))).spawn(&world, point(&s.def["pos"])) };
+                // without a skin (nobody, or someone who has not come since) only the name stays
+                s.entity = saved.or_else(|_| Entity::text(&name).spawn(&world, point(&s.def["pos"]))).ok();
+                s.who = who;
+            } else if let Some(e) = s.entity {
+                e.set_name(&name);
+            }
+        }
+    }
+
+    /// Back to the lobby; whoever is in a match leaves it by the command of the mode.
+    fn bring(&mut self, player: &Player) {
+        let core = text(&self.config["core"]);
+        let mode = if core.is_empty() { String::new() } else { text(&call_plugin(&core, "playing", json!({"player": player.name})).unwrap_or_default()) };
+        match self.config["leave"][&mode].as_str() {
+            Some(command) => player.run_command(command),
+            None => self.receive(player),
+        }
     }
 
     fn refresh_npcs(&self) {
@@ -246,6 +329,11 @@ impl Plugin for Lobby {
         self.spawn_all();
         self.refresh_npcs();
         self.refresh_tops();
+        self.refresh_statues();
+        let go = Command::new("lobby", "Voltar ao lobby").alias("l").alias("hub").alias("spawn").form(&[Param::word("editar").optional()]);
+        if let Err(e) = go.register() {
+            log(&e);
+        }
         listen(&["move"]);
         schedule_repeating(1, SECOND);
         for p in self.world().players() {
@@ -253,7 +341,23 @@ impl Plugin for Lobby {
         }
     }
 
+    fn on_command(&mut self, player: &Player, _command: &str, args: &[String]) {
+        match args.first().map(String::as_str) {
+            Some("editar") if player.has_permission(ADMIN) => self.open_editor(player),
+            Some("editar") => player.send_message("§cVocê não tem permissão para editar o lobby."),
+            _ => self.bring(player),
+        }
+    }
+
     fn on_join(&mut self, player: &Player) {
+        if !self.statues.is_empty() {
+            player.save_skin(&skin_file(&player.name));
+            // the statue wears what the player came with
+            for s in self.statues.iter_mut().filter(|s| s.who == player.name) {
+                s.who.clear();
+            }
+            self.refresh_statues();
+        }
         if self.is_here(player) {
             self.receive(player);
         }
@@ -262,6 +366,14 @@ impl Plugin for Lobby {
     fn on_quit(&mut self, player: &Player) {
         self.thrown.remove(&player.name);
         self.boards.remove(&player.name);
+        self.editing.remove(&player.name);
+        // only the skins of who is shown are worth keeping
+        if !self.statues.is_empty() {
+            self.refresh_statues();
+            if !self.statues.iter().any(|s| s.who == player.name) {
+                Storage::delete(&skin_file(&player.name));
+            }
+        }
     }
 
     /// A mode sent someone back: `emit("lobby", {"player": name})`.
@@ -311,7 +423,10 @@ impl Plugin for Lobby {
         false
     }
 
-    fn on_form(&mut self, player: &Player, _form: &str, response: FormResponse) {
+    fn on_form(&mut self, player: &Player, form: &str, response: FormResponse) {
+        if self.editor_answer(player, form, &response) {
+            return;
+        }
         if let FormResponse::Button(n) = response {
             if self.is_here(player) {
                 self.enter(player, n as usize);
@@ -357,6 +472,7 @@ impl Plugin for Lobby {
         }
         if self.seconds % 30 == 0 {
             self.refresh_tops();
+            self.refresh_statues();
         }
     }
 }
