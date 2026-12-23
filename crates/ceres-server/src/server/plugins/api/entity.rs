@@ -176,7 +176,7 @@ impl Server {
             }
             "entity.viewers" => {
                 let v = names(&a["viewers"]);
-                self.change_puppet(i, true, |p| p.viewers = v);
+                self.change_viewers(i, v);
             }
             "entity.item" => {
                 let item = self.item_or_empty(&a["item"])?;

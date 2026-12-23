@@ -196,6 +196,21 @@ impl Server {
         }
     }
 
+    /// Who sees it from now on. Those who already saw it and still do get nothing: no flicker.
+    pub(crate) fn change_viewers(&mut self, i: usize, viewers: Option<HashSet<String>>) {
+        let before = std::mem::replace(&mut self.puppets[i].viewers, viewers);
+        let pup = &self.puppets[i];
+        let (show, hide) = (pup.packets(self.gd.air_id), protocol::remove_actor(pup.eid));
+        for p in self.players.values_mut().filter(|p| p.state == State::Spawned && p.world == pup.world) {
+            let saw = before.as_ref().is_none_or(|v| v.contains(&p.name.to_ascii_lowercase()));
+            match (saw, pup.seen_by(p)) {
+                (false, true) => p.out.extend(show.iter().cloned()),
+                (true, false) => p.out.push(hide.clone()),
+                _ => {}
+            }
+        }
+    }
+
     pub(crate) fn move_puppet(&mut self, i: usize, pos: [f32; 3], yaw: f32, pitch: f32) {
         let p = &mut self.puppets[i];
         (p.pos, p.yaw, p.pitch) = (pos, yaw, pitch);
