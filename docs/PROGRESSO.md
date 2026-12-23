@@ -71,6 +71,9 @@ Meta: fazer um servidor inteiro (BedWars, FFA, duels, rankup...) só com plugins
   marca vermelha, regra `crafting`, `ghost`, bola de fogo rebatível.
 - Feito: base síncrona dos plugins (pedido respondido na hora, eventos que o plugin altera), regras por mundo,
   causa e autor de cada dano, explosão configurável com evento, mundos que descarregam/copiam/resetam.
+- Animações que os outros veem, testadas em `tools/animations_test.py`: braço (evento de entidade, como o PocketMine; também em
+  mobs e em golpe recusado), usar item (comer, arco, besta, tridente, lança), crítico e arma encantada, bolhas dos efeitos,
+  poção de invisibilidade (antes não escondia ninguém), montado, giro do Riptide, poses, emotes, dano e morte.
 - `ceres-plugin` tem os tipos: `Item`, `Player`, `World`, `Storage`, eventos alteráveis (dano, morte, renascer, explosão...).
 - Anti-cheat, eventos, comandos, plugins entre si, web e MySQL feitos, testados nas três versões e documentados em `site/src`.
 - Falta ver num cliente de verdade: visual dos menus, NPCs e mods, e falsos positivos do anti-cheat.

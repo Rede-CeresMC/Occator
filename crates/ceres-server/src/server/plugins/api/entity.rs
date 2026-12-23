@@ -153,7 +153,7 @@ impl Server {
             // "swing" or "hurt"
             "entity.gesture" => {
                 let pk = match text("gesture") {
-                    "swing" => protocol::animate(eid, 1),
+                    "swing" => protocol::animate_swing(eid),
                     "hurt" => protocol::actor_event(eid, 2, 0),
                     g => return Err(format!("unknown gesture {g:?} (swing, hurt)")),
                 };

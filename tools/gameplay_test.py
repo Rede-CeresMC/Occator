@@ -74,8 +74,9 @@ op.pump(0.3); peer.pump(0.3)
 # 4. Arm swing (AnimatePacket 0x2c)
 peer.received.clear()
 op.send(uvarint(0x2c) + bytes([1]) + uvarint(1) + struct.pack("<f", 0.0) + b"\x00\x00")
-peer.pump(3.0, lambda: any(p == 0x2c for p, _ in peer.received))
-check(any(p == 0x2c for p, _ in peer.received), "Animate arm swing broadcasts to other players")
+swung = lambda: any(p == 0x1b and d[-3] == 4 for p, d in peer.received)  # ActorEvent, arm swing
+peer.pump(3.0, swung)
+check(swung(), "Animate arm swing broadcasts to other players")
 
 # 5. Block orientation + interactive trapdoor toggle
 OAK_LOG = block_id("minecraft:oak_log")

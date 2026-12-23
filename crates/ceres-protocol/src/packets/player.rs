@@ -27,7 +27,16 @@ pub mod mp {
 pub mod actor_event {
     pub const HURT_ANIMATION: u8 = 2;
     pub const DEATH_ANIMATION: u8 = 3;
+    pub const ARM_SWING: u8 = 4;
     pub const RESPAWN: u8 = 18;
+}
+
+/// Actions of [`animate`] and [`animate_hit`].
+pub mod animate_action {
+    pub const SWING_ARM: u8 = 1;
+    pub const STOP_SLEEP: u8 = 3;
+    pub const CRITICAL_HIT: u8 = 4;
+    pub const MAGIC_HIT: u8 = 5;
 }
 
 pub mod respawn_state {
@@ -52,6 +61,15 @@ pub struct ActorState {
     pub sleeping: Option<[i32; 3]>,
     /// raising a shield
     pub blocking: bool,
+    /// eating, drinking, or drawing a bow, crossbow, trident or spear
+    pub using_item: bool,
+    pub riding: bool,
+    /// spinning after a riptide throw
+    pub spinning: bool,
+    /// under the Invisibility effect: not drawn, no name over the head
+    pub unseen: bool,
+    /// bubbles of the visible effects (see [`pack_effects`])
+    pub effects: i64,
     /// set by plugins: not drawn (items in hand and armor still are)
     pub invisible: bool,
     /// set by plugins: the client does not let the player move
@@ -79,6 +97,14 @@ impl ActorState {
     }
 }
 
+/// The effects whose bubbles are drawn around a player: up to 8 ids, in ascending order (the client
+/// only knows them sorted), 7 bits each, the lowest being "ambient".
+pub fn pack_effects(ids: impl Iterator<Item = u8>) -> i64 {
+    let mut ids: Vec<u8> = ids.collect();
+    ids.sort_unstable();
+    ids.iter().take(8).fold(0, |all, id| (all << 7) | ((*id as i64 & 0x3f) << 1))
+}
+
 /// Ticks of air a full bubble bar holds.
 pub const MAX_AIR_SUPPLY: i16 = 300;
 
@@ -95,13 +121,22 @@ impl ActorState {
         if self.sneaking {
             f1 |= 1 << 1;
         }
-        if self.invisible {
+        if self.riding {
+            f1 |= 1 << 2;
+        }
+        if self.using_item {
+            f1 |= 1 << 4;
+        }
+        if self.invisible || self.unseen {
             f1 |= 1 << 5;
+        }
+        if self.spinning {
+            f1 |= 1 << 56;
         }
         if self.immobile {
             f1 |= 1 << 16;
         }
-        if self.hide_nametag {
+        if self.no_name() {
             f1 &= !((1 << 14) | (1 << 15));
         }
         if self.sprinting {
@@ -123,6 +158,10 @@ impl ActorState {
             f2 |= 1 << (72 - 64);
         }
         (f1, f2)
+    }
+
+    fn no_name(&self) -> bool {
+        self.hide_nametag || self.unseen
     }
 
     pub fn hitbox_height(&self) -> f32 {
@@ -242,7 +281,7 @@ pub fn update_abilities(a: &Abilities) -> Vec<u8> {
 
 fn player_metadata(w: &mut W, name: &str, state: &ActorState) {
     let (flags, flags2) = state.flags();
-    w.uvarint(if state.sleeping.is_some() { 11 } else { 10 });
+    w.uvarint(if state.sleeping.is_some() { 12 } else { 11 });
     // key, type, type again (that's how putEntityMetadata writes it)
     w.uvarint(0);
     w.uvarint(7);
@@ -279,7 +318,11 @@ fn player_metadata(w: &mut W, name: &str, state: &ActorState) {
     w.uvarint(81); // ALWAYS_SHOW_NAMETAG (byte): 1 = the name shows whenever the player is drawn
     w.uvarint(0);
     w.u8(0);
-    w.u8(!state.hide_nametag as u8);
+    w.u8(!state.no_name() as u8);
+    w.uvarint(131); // VISIBLE_MOB_EFFECTS (long)
+    w.uvarint(7);
+    w.u8(7);
+    w.varlong(state.effects);
     w.uvarint(26); // PLAYER_FLAGS (byte): bit 1 = sleeping
     w.uvarint(0);
     w.u8(0);
@@ -797,17 +840,31 @@ pub fn empty_inventory(window_id: u32, slots: usize) -> Vec<u8> {
 
 /// AnimatePacket (protocol 2225): u8 action, uvarlong runtimeId, f32 data, optional string, u8 handSlot.
 pub fn animate(entity_id: i64, action: u8) -> Vec<u8> {
+    animate_data(entity_id, action, 0.0)
+}
+
+/// Particles of a critical hit (stars) or of an enchanted weapon (magic) around who was hit.
+pub fn animate_hit(entity_id: i64, magic: bool) -> Vec<u8> {
+    if magic {
+        animate_data(entity_id, animate_action::MAGIC_HIT, 15.0)
+    } else {
+        animate_data(entity_id, animate_action::CRITICAL_HIT, 55.0)
+    }
+}
+
+fn animate_data(entity_id: i64, action: u8, data: f32) -> Vec<u8> {
     packet(mp::ANIMATE, |w| {
         w.u8(action);
         w.uvarlong(entity_id as u64);
-        w.f32_le(0.0);
+        w.f32_le(data);
         w.bool(false); // no swing source
         w.u8(0); // HandSlot::MAIN_HAND
     })
 }
 
+/// The arm swing others see: an actor event, as PocketMine and vanilla mobs do.
 pub fn animate_swing(entity_id: i64) -> Vec<u8> {
-    animate(entity_id, 1)
+    actor_event(entity_id, actor_event::ARM_SWING, 0)
 }
 
 pub fn read_animate(r: &mut R) -> Res<(u8, i64)> {

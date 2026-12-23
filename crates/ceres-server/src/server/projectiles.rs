@@ -225,18 +225,27 @@ impl Server {
     /// Click in the air with a bow: start drawing it (if there are arrows).
     pub(crate) fn start_bow(&mut self, sid: SessionId) -> bool {
         let ticks = self.ticks;
-        let Some(p) = self.players.get_mut(&sid) else { return false };
+        let Some(p) = self.players.get(&sid) else { return false };
         let held = p.inventory.held_item();
         if self.gd.items_by_id.get(&held.id).is_none_or(|i| i.name != "minecraft:bow") {
             return false;
         }
-        if p.dead || p.bodiless() {
+        if p.dead || p.bodiless() || p.bow_since.is_some() || !self.has_ammo(sid, false) {
             return true;
         }
-        if p.bow_since.is_none() {
+        if let Some(p) = self.players.get_mut(&sid) {
             p.bow_since = Some(ticks);
         }
         true
+    }
+
+    /// Whether the player has something to shoot (a crossbow also takes it from the other hand).
+    pub(crate) fn has_ammo(&self, sid: SessionId, crossbow: bool) -> bool {
+        let Some(p) = self.players.get(&sid) else { return false };
+        let is = |it: &ItemDesc, name: &str| !it.is_empty() && self.gd.items_by_id.get(&it.id).is_some_and(|i| i.name == name);
+        p.gamemode == 1
+            || p.inventory.main.iter().any(|it| is(it, "minecraft:arrow"))
+            || (crossbow && ["minecraft:arrow", "minecraft:firework_rocket"].iter().any(|n| is(&p.inventory.offhand, n)))
     }
 
     /// Let go of the bow: shoot with a force that depends on how long it was drawn.

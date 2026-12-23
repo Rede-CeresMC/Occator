@@ -312,6 +312,7 @@ impl Server {
         p.ext.last_attacker = None;
         let (world, eid, pos) = (p.world, p.entity_id, p.pos);
         p.eating = None;
+        p.bow_since = None;
         p.absorption = 0.0;
         if !instant {
             let pk = p.vitals_packet();
@@ -444,15 +445,28 @@ impl Server {
         if let Some((fall, density)) = self.mace_fall(sid) {
             dmg += weapons::mace_bonus(fall, density);
         }
-        if att.fall_start_y.is_some_and(|fy| fy - (att.pos[1] - EYE_HEIGHT) > 0.2) && !att.flying {
+        if att.falling_hit() {
             dmg *= 1.5; // critical hit
         }
         dmg
     }
 
+    /// Stars of a critical hit and sparks of an enchanted weapon, for everyone.
+    fn hit_particles(&mut self, world: usize, eid: i64, critical: bool, magic: bool) {
+        for (show, is_magic) in [(critical, false), (magic, true)] {
+            if show {
+                self.broadcast(&protocol::animate_hit(eid, is_magic), |_, q| q.world == world);
+            }
+        }
+    }
+
     pub(crate) fn on_attack_entity(&mut self, attacker_sid: SessionId, target_eid: i64) {
         if !self.spear_ready(attacker_sid) {
             return;
+        }
+        // the arm swings whether the hit counts or not
+        if self.players.get(&attacker_sid).is_some_and(|p| !p.dead) {
+            self.swing_arm(attacker_sid);
         }
         // why an attack on a player did not count goes to server.log (to find PvP problems)
         let attacker_name = self.players.get(&attacker_sid).map(|p| p.name.clone()).unwrap_or_default();
@@ -460,7 +474,19 @@ impl Server {
         if self.mobs.iter().any(|m| m.entity_id == target_eid) {
             let dmg = self.melee_damage(attacker_sid);
             let smash = self.mace_fall(attacker_sid);
+            let health = |s: &Self| s.mobs.iter().find(|m| m.entity_id == target_eid).map(|m| (m.world, m.health));
+            let (critical, magic) = self
+                .players
+                .get(&attacker_sid)
+                .map(|p| (p.falling_hit(), blocks::enchant_level(p.inventory.held_item(), ENCHANT_SHARPNESS) > 0))
+                .unwrap_or_default();
+            let before = health(self);
             self.attack_mob(attacker_sid, target_eid, dmg);
+            if let (Some((world, old)), Some((_, new))) = (before, health(self)) {
+                if new < old {
+                    self.hit_particles(world, target_eid, critical, magic);
+                }
+            }
             if let (Some((fall, _)), Some(pos)) = (smash, self.mobs.iter().find(|m| m.entity_id == target_eid).map(|m| m.pos)) {
                 self.mace_smash_effects(attacker_sid, pos, Some(target_eid), fall);
             }
@@ -512,14 +538,16 @@ impl Server {
             self.gd.items_by_id.get(&held.id).map(|i| item_attack_damage(&i.name)).unwrap_or(1.0)
         };
         dmg = (dmg + att.attack_bonus()).max(0.0);
-        dmg += 1.25 * blocks::enchant_level(held, ENCHANT_SHARPNESS) as f32;
+        let sharpness = blocks::enchant_level(held, ENCHANT_SHARPNESS);
+        dmg += 1.25 * sharpness as f32;
         let knockback_level = blocks::enchant_level(held, ENCHANT_KNOCKBACK) as f32;
         let smash = self.mace_fall(attacker_sid);
         if let Some((fall, density)) = smash {
             dmg += weapons::mace_bonus(fall, density);
         }
-        if rules.criticals && att.fall_start_y.is_some_and(|fy| fy - (att.pos[1] - EYE_HEIGHT) > 0.2) && !att.flying {
-            dmg *= 1.5; // critical hit
+        let critical = rules.criticals && att.falling_hit();
+        if critical {
+            dmg *= 1.5;
         }
         dmg *= rules.damage_factor;
         let dx = vic.pos[0] - att.pos[0];
@@ -532,13 +560,13 @@ impl Server {
         let attacker_pos = att.pos;
         let (victim_pos, world) = (vic.pos, vic.world);
         let axe = self.gd.tool_info(held.id).is_some_and(|t| t.tool == ceres_world::Tool::Axe);
-        self.swing_arm(attacker_sid);
         if self.shield_blocks(victim_sid, attacker_pos, dmg, axe) {
             return;
         }
         if self.damage_player(victim_sid, dmg, &msg, false, Some(kb), Source::by("attack", attacker_sid)) {
             // only hits that count make the hit sound
             self.broadcast(&protocol::level_sound_event("attack.strong", victim_pos, -1), |_, q| q.world == world);
+            self.hit_particles(world, target_eid, critical, sharpness > 0);
             if let Some((fall, _)) = smash {
                 let feet = [victim_pos[0], victim_pos[1] - EYE_HEIGHT, victim_pos[2]];
                 self.mace_smash_effects(attacker_sid, feet, None, fall);
@@ -560,6 +588,7 @@ impl Server {
             }
             self.tick_food(sid);
             self.tick_shield(sid);
+            self.tick_pose(sid);
             if self.players.get(&sid).is_some_and(|p| p.gamemode != 1 && !p.bodiless()) {
                 self.tick_effects(sid);
                 self.tick_environment(sid);

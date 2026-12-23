@@ -15,6 +15,7 @@ pub(crate) mod effect {
     pub const REGENERATION: u8 = 10;
     pub const RESISTANCE: u8 = 11;
     pub const FIRE_RESISTANCE: u8 = 12;
+    pub const INVISIBILITY: u8 = 14;
     pub const HUNGER: u8 = 17;
     pub const WEAKNESS: u8 = 18;
     pub const POISON: u8 = 19;
@@ -82,6 +83,8 @@ pub(crate) struct Effect {
     pub amplifier: u8,
     /// ticks left; i32::MAX = infinite
     pub ticks: i32,
+    /// its bubbles are drawn around the player
+    pub visible: bool,
 }
 
 pub(crate) const MOB_EFFECT_ADD: u8 = 1;
@@ -89,6 +92,11 @@ pub(crate) const MOB_EFFECT_MODIFY: u8 = 2;
 pub(crate) const MOB_EFFECT_REMOVE: u8 = 3;
 
 impl Player {
+    /// Falling, not flying: a hit now is a critical one.
+    pub(crate) fn falling_hit(&self) -> bool {
+        self.fall_start_y.is_some_and(|fy| fy - (self.pos[1] - 1.62) > 0.2) && !self.flying
+    }
+
     pub(crate) fn effect_level(&self, id: u8) -> Option<u8> {
         self.effects.get(&id).map(|e| e.amplifier)
     }
@@ -152,7 +160,7 @@ impl Server {
             }
         }
         let Some(p) = self.players.get_mut(&sid) else { return };
-        p.effects.insert(id, Effect { amplifier, ticks });
+        p.effects.insert(id, Effect { amplifier, ticks, visible: particles });
         let duration = if ticks == i32::MAX { -1 } else { ticks };
         p.out.push(protocol::mob_effect(p.entity_id, event, id as i32, amplifier as i32, particles, duration));
         if id == effect::ABSORPTION {

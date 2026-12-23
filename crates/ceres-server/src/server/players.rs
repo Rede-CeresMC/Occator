@@ -49,6 +49,37 @@ impl Server {
         self.broadcast(&pk, |other, q| other != sid && q.world == world);
     }
 
+    /// Every tick: what others see the player doing that no packet of its client announces (using an
+    /// item, riding, spinning, effects around it).
+    pub(crate) fn tick_pose(&mut self, sid: SessionId) {
+        let now = self.ticks;
+        let Some(p) = self.players.get(&sid) else { return };
+        let held = self.gd.items_by_id.get(&p.inventory.held_item().id).map_or("", |i| i.name.as_str());
+        let drawn = matches!(held, "minecraft:bow" | "minecraft:crossbow" | "minecraft:trident") || held.ends_with("_spear");
+        let old = p.actor_state;
+        let mut new = old;
+        new.using_item = p.eating.is_some() || (p.bow_since.is_some() && drawn);
+        new.riding = p.riding.is_some();
+        new.spinning = now < p.ext.spin_until;
+        new.unseen = p.effects.contains_key(&effects::effect::INVISIBILITY);
+        // bubbles would show where a hidden player is
+        new.effects = if old.invisible { 0 } else { protocol::pack_effects(p.effects.iter().filter(|(_, e)| e.visible).map(|(id, _)| *id)) };
+        if new == old {
+            return;
+        }
+        let (world, eid, tag) = (p.world, p.entity_id, self.nametag_of(p));
+        if let Some(p) = self.players.get_mut(&sid) {
+            p.actor_state = new;
+        }
+        if (ActorState { using_item: old.using_item, ..new }) == old {
+            // the player's own game started it: hearing it back late would undo a quick second use
+            let pk = protocol::set_actor_data_state(eid, &tag, &new);
+            self.broadcast(&pk, |other, q| other != sid && q.world == world);
+        } else {
+            self.sync_actor_state(sid);
+        }
+    }
+
     pub(crate) fn swing_arm(&mut self, sid: SessionId) {
         let tick = self.ticks;
         let Some(p) = self.players.get_mut(&sid) else { return };

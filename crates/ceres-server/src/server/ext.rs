@@ -27,6 +27,8 @@ pub(crate) struct PlayerExt {
     pub last_puppet_click: u64,
     /// fall damage is skipped until this tick (a plugin launched the player)
     pub no_fall_until: u64,
+    /// spinning with a riptide trident until this tick
+    pub spin_until: u64,
     /// the player's inventory cannot be rearranged (menus, spectator items)
     pub lock_inventory: bool,
     /// nobody touches this player and they touch nobody: blocks go where they stand (and move
@@ -60,6 +62,7 @@ impl Default for PlayerExt {
             last_attacker: None,
             last_puppet_click: 0,
             no_fall_until: 0,
+            spin_until: 0,
             lock_inventory: false,
             ghost: false,
             recipes: None,

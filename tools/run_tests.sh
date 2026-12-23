@@ -175,6 +175,7 @@ TESTS=(
     "plugin_api_test.py"
     "api_test.py"
     "feel_test.py"
+    "animations_test.py"
 )
 i=0
 # with several parts, the last one only has the mobs

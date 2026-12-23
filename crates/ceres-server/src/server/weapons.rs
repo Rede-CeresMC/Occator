@@ -83,6 +83,8 @@ impl Server {
                 let held = p.inventory.held_item().clone();
                 if durability::item_field(&held, "chargedItem").is_some() {
                     self.fire_crossbow(sid, held);
+                } else if !self.has_ammo(sid, true) {
+                    // nothing to load: the client does not start either
                 } else if let Some(p) = self.players.get_mut(&sid) {
                     if p.bow_since.is_none() {
                         p.bow_since = Some(ticks);
@@ -266,9 +268,11 @@ impl Server {
             let dir = [-yaw.sin() * pitch.cos(), -pitch.sin(), yaw.cos() * pitch.cos()];
             let f = 3.0 * (1.0 + riptide as f32) / 4.0;
             let mot = protocol::set_actor_motion(eid, [dir[0] * f, dir[1] * f + 0.2, dir[2] * f]);
+            let now = self.ticks;
             if let Some(p) = self.players.get_mut(&sid) {
                 p.out.push(mot.clone());
                 p.fall_start_y = None;
+                p.ext.spin_until = now + 20;
             }
             self.broadcast(&mot, |o, q| o != sid && q.world == world);
             let sound = format!("item.trident.riptide_{}", riptide.clamp(1, 3));
