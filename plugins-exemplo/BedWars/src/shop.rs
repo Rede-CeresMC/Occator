@@ -175,6 +175,57 @@ impl Favorites {
     }
 }
 
+impl Favorites {
+    /// A click while choosing favorites: the page to show, `None` when it was not about them.
+    pub fn click(&mut self, player: &ceres_plugin::Player, page: Option<usize>, slot: u32, click: Click) -> Option<Option<usize>> {
+        match click {
+            Click::Buy(product) if self.editing => {
+                let first_page = page == Some(0);
+                let there = if first_page { Some(slot) } else { self.slots.iter().find(|(_, name)| *name == product.name).map(|(slot, _)| *slot) };
+                if let Some(slot) = there {
+                    self.slots.remove(&slot);
+                    self.save(&player.name);
+                    player.send_message(if first_page { "§eFavorito removido desse slot." } else { "§eItem removido dos favoritos." });
+                } else if self.slots.len() >= PLACES.len() {
+                    player.send_message("§cLimite de favoritos atingido.");
+                } else {
+                    self.pending = Some(product);
+                    player.send_message("§aItem selecionado! Escolha um slot vazio na aba Favoritos.");
+                }
+                Some(Some(0))
+            }
+            Click::Free => {
+                if let Some(product) = self.pending.take() {
+                    self.slots.insert(slot, product.name.to_string());
+                    self.save(&player.name);
+                    player.send_message("§aFavorito salvo no slot selecionado.");
+                }
+                Some(page)
+            }
+            Click::Manage => {
+                if self.pending.take().is_some() {
+                    player.send_message("§eSeleção de favorito cancelada.");
+                } else {
+                    self.editing = !self.editing;
+                }
+                Some(page)
+            }
+            _ => None,
+        }
+    }
+}
+
+/// Changes only the slots that look different.
+pub fn redraw(player: &ceres_plugin::Player, old: &Slots, new: &Slots) {
+    for slot in 0..ceres_plugin::MenuSize::DoubleChest.slots() {
+        let at = |s: &Slots| s.iter().find(|(n, _, _)| *n == slot).map(|(_, _, it)| it.clone());
+        let item = at(new);
+        if item != at(old) {
+            player.set_menu_item(slot, item.as_ref());
+        }
+    }
+}
+
 fn product_named(name: &str) -> Option<&'static Product> {
     CATEGORIES.iter().flat_map(|c| c.products).find(|p| p.name == name)
 }

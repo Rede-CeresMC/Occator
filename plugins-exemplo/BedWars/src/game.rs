@@ -198,6 +198,8 @@ pub struct Game {
     /// started by an operator with a single team: it does not end by itself
     pub training: bool,
     /// statistics to add up: (player, what)
+    /// an administrator said this match does not count
+    pub no_stats: bool,
     pub results: Vec<(String, &'static str)>,
     /// told to the other plugins as it is (for effects)
     pub news: Vec<(&'static str, Value)>,
@@ -248,6 +250,7 @@ impl Game {
             beds_gone_at: None,
             next_event: 0,
             training: false,
+            no_stats: false,
             results: Vec::new(),
             news: Vec::new(),
             cage_blocks: BTreeMap::new(),
@@ -1544,18 +1547,11 @@ impl Game {
         }
     }
 
-    /// Changes only the slots that look different.
     fn redraw_shop(&mut self, i: usize, category: Option<usize>) {
         let new = self.shop_slots(i, category);
         let m = &mut self.members[i];
         let Some((_, old)) = m.shop.take() else { return };
-        for slot in 0..MenuSize::DoubleChest.slots() {
-            let at = |s: &shop::Slots| s.iter().find(|(n, _, _)| *n == slot).map(|(_, _, it)| it.clone());
-            let item = at(&new);
-            if item != at(&old) {
-                m.player.set_menu_item(slot, item.as_ref());
-            }
-        }
+        shop::redraw(&m.player, &old, &new);
         m.shop = Some((category, new));
     }
 
@@ -1571,25 +1567,16 @@ impl Game {
                 category = Some(c);
                 true
             }
-            Click::Buy(product) if self.members[i].favorites.editing => {
-                self.choose_favorite(i, category == Some(0), slot, product);
-                category = Some(0);
-                true
-            }
-            Click::Free => {
-                self.keep_favorite(i, slot);
-                true
-            }
-            Click::Manage => {
-                let f = &mut self.members[i].favorites;
-                if f.pending.take().is_some() {
-                    player.send_message("§eSeleção de favorito cancelada.");
-                } else {
-                    f.editing = !f.editing;
+            _ => {
+                let m = &mut self.members[i];
+                match m.favorites.click(&m.player, category, slot, click) {
+                    Some(page) => {
+                        category = page;
+                        true
+                    }
+                    None => false,
                 }
-                true
             }
-            _ => false,
         };
         if silent {
             player.play_sound("random.click", 0.5, 1.2);
@@ -1616,37 +1603,6 @@ impl Game {
                     self.redraw_shop(j, None);
                 }
             }
-        }
-    }
-
-    /// A product was clicked while choosing favorites: out of them, or waiting for a slot.
-    fn choose_favorite(&mut self, i: usize, first_page: bool, slot: u32, product: Product) {
-        let m = &mut self.members[i];
-        let f = &mut m.favorites;
-        if first_page {
-            f.slots.remove(&slot);
-            f.save(&m.player.name);
-            return m.player.send_message("§eFavorito removido desse slot.");
-        }
-        let there = f.slots.iter().find(|(_, name)| *name == product.name).map(|(slot, _)| *slot);
-        if let Some(slot) = there {
-            f.slots.remove(&slot);
-            f.save(&m.player.name);
-            m.player.send_message("§eItem removido dos favoritos.");
-        } else if f.slots.len() >= shop::PLACES.len() {
-            m.player.send_message("§cLimite de favoritos atingido.");
-        } else {
-            f.pending = Some(product);
-            m.player.send_message("§aItem selecionado! Escolha um slot vazio na aba Favoritos.");
-        }
-    }
-
-    fn keep_favorite(&mut self, i: usize, slot: u32) {
-        let m = &mut self.members[i];
-        if let Some(product) = m.favorites.pending.take() {
-            m.favorites.slots.insert(slot, product.name.to_string());
-            m.favorites.save(&m.player.name);
-            m.player.send_message("§aFavorito salvo no slot selecionado.");
         }
     }
 

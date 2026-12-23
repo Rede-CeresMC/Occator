@@ -45,7 +45,7 @@ pub struct Color {
     pub rgb: u32,
 }
 
-const COLORS: [Color; 16] = [
+pub const COLORS: [Color; 16] = [
     Color { key: "red", name: "Vermelho", code: "§c", rgb: 0xB02E26 },
     Color { key: "blue", name: "Azul", code: "§9", rgb: 0x3C44AA },
     Color { key: "green", name: "Verde", code: "§2", rgb: 0x5E7C16 },

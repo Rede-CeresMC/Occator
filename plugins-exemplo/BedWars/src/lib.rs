@@ -24,6 +24,8 @@ struct BedWars {
     turn: usize,
     /// mode each player is choosing a map of
     choosing: BTreeMap<String, Mode>,
+    /// who is choosing favorites out of a match: the page and what is on it
+    editing: BTreeMap<String, (usize, shop::Favorites, shop::Slots)>,
     /// the world players are born in: outside of it, whoever is not in a match is not ours
     home: String,
 }
@@ -50,6 +52,37 @@ const MODE_BEDS: [u32; 3] = [14, 4, 11];
 impl BedWars {
     fn game_of(&mut self, player: &Player) -> Option<&mut Game> {
         self.games.iter_mut().find(|g| g.contains(player))
+    }
+
+    /// The item shop out of a match: nothing is sold, the clicks choose the favorites.
+    fn edit_favorites(&mut self, player: &Player) {
+        if self.game_of(player).is_some() || !self.is_ours(player) {
+            return player.send_message("§cVolte ao lobby para mudar seus favoritos.");
+        }
+        let mut f = shop::Favorites::load(&player.name);
+        f.editing = true;
+        let slots = favorites_page(0, &f);
+        let mut menu = Menu::new("favorites", "§8Favoritos da Loja", MenuSize::DoubleChest);
+        for (slot, _, item) in &slots {
+            menu.set(*slot, item.clone());
+        }
+        player.open_menu(&menu);
+        self.editing.insert(player.name.clone(), (0, f, slots));
+    }
+
+    fn favorites_click(&mut self, player: &Player, slot: u32) {
+        let Some((page, f, slots)) = self.editing.get_mut(&player.name) else { return };
+        let Some(click) = slots.iter().find(|s| s.0 == slot).and_then(|s| s.1) else { return };
+        match click {
+            shop::Click::Category(c) => *page = c,
+            // always choosing here: the book only gives up on what is waiting
+            shop::Click::Manage if f.pending.is_none() => return,
+            _ => *page = f.click(player, Some(*page), slot, click).flatten().unwrap_or(*page),
+        }
+        let new = favorites_page(*page, f);
+        shop::redraw(player, slots, &new);
+        *slots = new;
+        player.play_sound("random.click", 0.5, 1.2);
     }
 
     fn load(&mut self) {
@@ -292,10 +325,13 @@ impl Plugin for BedWars {
                 .form(&[])
                 .form(&[Param::word("jogar"), Param::choice("modo", &["solo", "dupla", "squad"]).optional(), maps])
                 .form(&[Param::word("sair")])
+                .form(&[Param::word("favoritos")])
                 .form(&[Param::word("stats")]),
+            Command::new("bwfav", "BedWars: seus favoritos da loja").form(&[]),
             Command::new("bwadmin", "BedWars: testar e conduzir partidas")
                 .permission("bedwars.admin")
                 .form(&[Param::word("iniciar")])
+                .form(&[Param::word("semstats")])
                 .form(&[Param::word("tempo"), Param::int("segundo")])
                 .form(&[Param::word("loja"), Param::word("melhorias").optional()]),
         ];
@@ -354,12 +390,16 @@ impl Plugin for BedWars {
 
     fn on_quit(&mut self, player: &Player) {
         self.choosing.remove(&player.name);
+        self.editing.remove(&player.name);
         if let Some(g) = self.game_of(player) {
             g.disconnect(player);
         }
     }
 
-    fn on_command(&mut self, player: &Player, _command: &str, args: &[String]) {
+    fn on_command(&mut self, player: &Player, command: &str, args: &[String]) {
+        if command == "bwfav" {
+            return self.edit_favorites(player);
+        }
         let arg = |i: usize| args.get(i).map(String::as_str).unwrap_or_default();
         match arg(0) {
             "jogar" => match Mode::parse(arg(1)) {
@@ -378,6 +418,14 @@ impl Plugin for BedWars {
                     g.skip_to(second);
                 }
             }
+            "favoritos" => self.edit_favorites(player),
+            "semstats" => match self.game_of(player) {
+                Some(g) => {
+                    g.no_stats = !g.no_stats;
+                    player.send_message(if g.no_stats { "§eEsta partida não vai contar nas estatísticas." } else { "§aEsta partida volta a contar nas estatísticas." });
+                }
+                None => player.send_message("§cEntre em uma partida primeiro."),
+            },
             "loja" => {
                 if let Some(g) = self.game_of(player) {
                     g.open_shop_for(player, arg(1) == "melhorias");
@@ -388,6 +436,9 @@ impl Plugin for BedWars {
     }
 
     fn on_menu_click(&mut self, player: &Player, menu: &str, slot: u32) {
+        if menu == "favorites" {
+            return self.favorites_click(player, slot);
+        }
         if menu == "shop" {
             if let Some(g) = self.game_of(player) {
                 g.on_click(player, slot);
@@ -415,6 +466,9 @@ impl Plugin for BedWars {
     }
 
     fn on_menu_close(&mut self, player: &Player, menu: &str) {
+        if menu == "favorites" {
+            self.editing.remove(&player.name);
+        }
         if menu == "shop" {
             if let Some(g) = self.game_of(player) {
                 g.close_shop(player);
@@ -551,6 +605,10 @@ impl Plugin for BedWars {
         self.ticks += STEP;
         for i in 0..self.games.len() {
             self.games[i].tick();
+            if self.games[i].no_stats {
+                self.games[i].deeds.clear();
+                self.games[i].results.clear();
+            }
             for (player, what) in std::mem::take(&mut self.games[i].deeds) {
                 emit("metric", json!({"game": "bedwars", "player": player, "metric": format!("bedwars_{what}")}));
             }
@@ -591,6 +649,12 @@ impl Plugin for BedWars {
             self.save_stats();
         }
     }
+}
+
+/// The shop as someone with everything would see it.
+fn favorites_page(page: usize, f: &shop::Favorites) -> shop::Slots {
+    let rich = shop::Buyer { wallet: [999; 4], ..Default::default() };
+    shop::item_shop(page, &arena::COLORS[0], &rich, f)
 }
 
 /// Who may change the lobby.
