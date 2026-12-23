@@ -54,7 +54,7 @@ pub use packet::{PacketEvent, PacketReader, PacketWriter, listen_packets};
 pub use player::{GameMode, PlayerInfo, Slot};
 pub use skin::{Image, Skin, WearModel};
 pub use storage::Storage;
-pub use world::{Explosion, Generator, Particle, World};
+pub use world::{Explosion, Found, Generator, Particle, Ray, Target, World};
 
 /// A player online (identified by name).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -487,6 +487,8 @@ pub trait Plugin {
     fn on_explode(&mut self, event: &mut ExplodeEvent) {}
     /// A player's projectile hit something. Cancelling removes it with no effect.
     fn on_projectile_hit(&mut self, event: &mut ProjectileHitEvent) {}
+    /// An entity of this plugin sent with `walk_to` or `follow` got there (`reached`), or gave up.
+    fn on_entity_arrive(&mut self, entity: Entity, reached: bool) {}
     /// A player pulls their fishing rod in. `target` is the player on the hook, `fish` when something
     /// bit. Return false and the hook just comes back: no pull, no catch.
     fn on_reel(&mut self, player: &Player, target: Option<&Player>, fish: bool) -> bool {
@@ -772,6 +774,7 @@ pub fn dispatch(plugin: &mut dyn Plugin, event: &[u8]) {
                 call(json!({"op": "cancel"}));
             }
         }
+        "entity_arrive" => plugin.on_entity_arrive(Entity::from_id(e["entity"].as_i64().unwrap_or(0)), e["reached"] == true),
         "entity_click" => plugin.on_entity_click(&player(), Entity::from_id(e["entity"].as_i64().unwrap_or(0)), e["attack"] == true),
         "pickup" => {
             if Item::read(&e["item"]).is_some_and(|item| !plugin.on_pickup(&player(), &item)) {

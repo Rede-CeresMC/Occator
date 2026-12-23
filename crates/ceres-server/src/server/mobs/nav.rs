@@ -16,6 +16,15 @@ pub(crate) const CLIMB: u8 = 64;
 /// blocks that light things up (for the spawning light estimate)
 pub(crate) const LIGHT: u8 = 128;
 
+/// Who walks a path.
+pub(crate) struct Walker {
+    pub world: usize,
+    pub height: f32,
+    pub swims: bool,
+    pub lava_ok: bool,
+    pub avoid_water: bool,
+}
+
 #[derive(PartialEq)]
 struct Node {
     f: f32,
@@ -228,12 +237,9 @@ impl Server {
     }
 
     /// A* from `start` to `goal`; the path (without `start`) or the best part of it.
-    pub(crate) fn find_path(&mut self, m: &Mob, start: [i32; 3], goal: [i32; 3], max_nodes: usize) -> Option<Vec<[i32; 3]>> {
-        let world = m.world;
-        let h = m.t.height.ceil() as i32;
-        let swims = m.t.can_swim || !m.t.avoid_water;
-        let lava_ok = m.t.walks_on_lava || m.t.fire_immune;
-        let avoid_water = m.t.avoid_water;
+    pub(crate) fn find_path(&mut self, who: &Walker, start: [i32; 3], goal: [i32; 3], max_nodes: usize) -> Option<Vec<[i32; 3]>> {
+        let Walker { world, swims, lava_ok, avoid_water, .. } = *who;
+        let h = who.height.ceil() as i32;
         let mut nodes: Vec<([i32; 3], f32, usize)> = vec![(start, 0.0, usize::MAX)];
         let mut seen: HashMap<[i32; 3], usize> = HashMap::new();
         seen.insert(start, 0);
@@ -530,7 +536,14 @@ impl Server {
             m.path_tick = self.ticks;
             m.path_dest = Some(goal);
             let budget = ((far * 24.0) as usize).clamp(64, 700);
-            m.path = self.find_path(m, here, goal, budget).unwrap_or_default();
+            let who = Walker {
+                world: m.world,
+                height: m.t.height,
+                swims: m.t.can_swim || !m.t.avoid_water,
+                lava_ok: m.t.walks_on_lava || m.t.fire_immune,
+                avoid_water: m.t.avoid_water,
+            };
+            m.path = self.find_path(&who, here, goal, budget).unwrap_or_default();
         }
         while let Some(n) = m.path.first() {
             let c = [n[0] as f32 + 0.5, n[1] as f32, n[2] as f32 + 0.5];

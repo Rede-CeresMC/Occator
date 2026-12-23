@@ -68,6 +68,39 @@ impl Default for Explosion<'_> {
     }
 }
 
+/// What a line hits first: [`World::ray`] and [`crate::Player::target`].
+#[derive(Clone, Debug)]
+pub enum Target {
+    /// `block` with its states (see [`World::block_state`]); `face`: the side that was hit, 0 down,
+    /// 1 up, 2 north, 3 south, 4 west, 5 east
+    Block { at: [i32; 3], face: u8, block: String },
+    Player(Player),
+    Entity(crate::Entity),
+}
+
+/// Where a line ended, and on what (`None`: nothing in reach).
+#[derive(Clone, Debug)]
+pub struct Ray {
+    pub target: Option<Target>,
+    pub pos: [f64; 3],
+    pub distance: f64,
+}
+
+impl Ray {
+    /// `answer`: what `block.ray` said.
+    pub(crate) fn read(v: &Value) -> Ray {
+        let target = if let Some(block) = v["block"].as_str() {
+            let at = [0, 1, 2].map(|i| v["at"][i].as_i64().unwrap_or(0) as i32);
+            Some(Target::Block { at, face: v["face"].as_u64().unwrap_or(1) as u8, block: block.into() })
+        } else if let Some(name) = v["player"].as_str() {
+            Some(Target::Player(Player::new(name)))
+        } else {
+            v["entity"].as_i64().map(|id| Target::Entity(crate::Entity::from_id(id)))
+        };
+        Ray { target, pos: [0, 1, 2].map(|i| v["pos"][i].as_f64().unwrap_or(0.0)), distance: v["distance"].as_f64().unwrap_or(0.0) }
+    }
+}
+
 /// One of [`World::entities`].
 #[derive(Clone, Debug)]
 pub struct Found {
@@ -78,6 +111,10 @@ pub struct Found {
     /// the plugin that put it there; None: an animal or a monster
     pub plugin: Option<String>,
     pub pos: [f64; 3],
+}
+
+fn size_of(v: &Value) -> [i32; 3] {
+    [0, 1, 2].map(|i| v["size"][i].as_i64().unwrap_or(0) as i32)
 }
 
 impl World {
@@ -181,6 +218,43 @@ impl World {
     /// Name of a block ("minecraft:stone"); None when the world is not loaded.
     pub fn block(&self, x: i32, y: i32, z: i32) -> Option<String> {
         self.ask("block.get", json!({"x": x, "y": y, "z": z})).ok()?["block"].as_str().map(String::from)
+    }
+
+    /// The block with its states: "minecraft:oak_stairs[weirdo_direction=2,upside_down_bit=false]".
+    /// This text works wherever a block is asked for, and the states left out are the usual ones.
+    pub fn block_state(&self, x: i32, y: i32, z: i32) -> Option<String> {
+        self.ask("block.get", json!({"x": x, "y": y, "z": z})).ok()?["state"].as_str().map(String::from)
+    }
+
+    /// The first block, player or entity on a line of up to `max` blocks (256 at most). `solid`: only
+    /// the blocks that hold a player count, not plants or water.
+    pub fn ray(&self, from: [f64; 3], direction: [f64; 3], max: f64, solid: bool) -> Result<Ray, String> {
+        self.ask("block.ray", json!({"x": from[0], "y": from[1], "z": from[2], "dir": direction, "max": max, "solid": solid})).map(|v| Ray::read(&v))
+    }
+
+    /// Whether nothing solid is between two places (players and entities do not count).
+    pub fn can_see(&self, from: [f64; 3], to: [f64; 3]) -> bool {
+        let d = [to[0] - from[0], to[1] - from[1], to[2] - from[2]];
+        let far = d.iter().map(|v| v * v).sum::<f64>().sqrt();
+        if far < 0.1 {
+            return true;
+        }
+        let v = self.ask("block.ray", json!({"x": from[0], "y": from[1], "z": from[2], "dir": d, "max": far, "solid": true, "blocks_only": true}));
+        v.is_ok_and(|v| v["block"].is_null())
+    }
+
+    /// Keeps a box of blocks, both corners included, in a file of the plugin that ends in
+    /// `.mcstructure` (the format of the structure block): states, water and what chests hold go along.
+    pub fn save_area(&self, from: [i32; 3], to: [i32; 3], file: &str) -> Result<[i32; 3], String> {
+        let p = |p: [i32; 3]| json!({"x": p[0], "y": p[1], "z": p[2]});
+        self.ask("block.save_area", json!({"from": p(from), "to": p(to), "file": file})).map(|v| size_of(&v))
+    }
+
+    /// Puts a `.mcstructure` file in the world with its lowest corner at `at`, turned `turn` quarter
+    /// turns clockwise; with `air`, the air of the structure replaces what is there. Returns the size
+    /// it took.
+    pub fn place_area(&self, file: &str, at: [i32; 3], turn: u8, air: bool) -> Result<[i32; 3], String> {
+        self.ask("block.place_area", json!({"file": file, "x": at[0], "y": at[1], "z": at[2], "turn": turn, "air": air})).map(|v| size_of(&v))
     }
 
     /// The highest block of a column that is not air, and its name; with `solid`, the highest that

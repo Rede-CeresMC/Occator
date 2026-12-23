@@ -1,7 +1,7 @@
 <!-- title: Entities -->
 <p class="lead">Shopkeepers, floating text, items on show and projectiles.</p>
 
-<p>An entity of a plugin has no AI, is not saved and disappears when the plugin is switched off. Only the plugin that made it can change it.</p>
+<p>An entity of a plugin only does what the plugin says (<a href="#walking">walking</a>, for instance), is not saved and disappears when the plugin is switched off. Only the plugin that made it can change it.</p>
 
 <h2 id="kinds">Making one</h2>
 <table>
@@ -39,6 +39,7 @@ self.shop = Some(shop);</code></pre>
   <tr><td><code>entity.set_variant(n)</code>, <code>entity.set_mark_variant(n)</code></td><td>numbers the pack of the entity reads in <code>query.variant</code> and <code>query.mark_variant</code> (also on the builder)</td></tr>
   <tr><td><code>entity.set_item(Some(&amp;item))</code></td><td>the item on show, or in the hand</td></tr>
   <tr><td><code>entity.move_to(pos, yaw, pitch)</code></td><td>moves it</td></tr>
+  <tr><td><code>entity.walk_to(pos, speed)</code>, <code>entity.follow(&amp;player, speed, near)</code>, <code>entity.stop()</code></td><td>walks by itself (<a href="#walking">below</a>)</td></tr>
   <tr><td><code>entity.set_viewers(Some(&amp;players))</code></td><td>who sees it (<code>None</code>: everyone)</td></tr>
   <tr><td><code>entity.swing()</code>, <code>entity.hurt()</code></td><td>swings the arm, flashes red</td></tr>
   <tr><td><code>entity.animate("animation.…")</code></td><td>plays an animation of the game or of a pack</td></tr>
@@ -50,6 +51,19 @@ self.shop = Some(shop);</code></pre>
         player.send_form("shop", &amp;shop_form());
     }
 }</code></pre>
+
+<h2 id="walking">Walking by itself</h2>
+<p><code>walk_to</code> takes the entity to a place and <code>follow</code> after a player, around walls, up steps and down drops of up to three blocks, with nothing for the plugin to do each tick. The speed is in blocks a second: a player walks 4.3 and runs 5.6. When there is no way to a place, it gives up after a few seconds.</p>
+<pre><code class="language-rust">fn chase(&amp;mut self, player: &amp;Player) {
+    self.boss.follow(player, 5.0, 2.0); // stops 2 blocks away
+}
+
+fn on_entity_arrive(&amp;mut self, entity: Entity, reached: bool) {
+    if entity == self.boss &amp;&amp; reached {
+        entity.swing(); // close enough: time to hit
+    }
+}</code></pre>
+<p>When following, <code>on_entity_arrive</code> is called every time it catches up, and once with <code>false</code> if the player dies, leaves or changes worlds.</p>
 
 <h2 id="projectiles">Projectiles</h2>
 <p><code>player.shoot("fireball", 1.2)</code> throws one from the player's eyes: <code>snowball</code>, <code>egg</code>, <code>ender_pearl</code>, <code>arrow</code>, <code>fireball</code>… <code>shoot_with_gravity</code> also takes how much it falls. When it hits, <a href="events.html#on_projectile_hit"><code>on_projectile_hit</code></a> says where and whom. Whoever hits a <code>fireball</code> sends it back and becomes its owner.</p>

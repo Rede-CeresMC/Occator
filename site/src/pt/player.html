@@ -64,6 +64,7 @@ Player::new("Steve").send_message("§eOi do console!");</code></pre>
 
 <h2 id="state">Ler e mudar o jogador</h2>
 <p><code>player.info()</code> tira um retrato de tudo naquele momento (<code>None</code> se estiver offline): <code>world</code>, <code>pos</code>, <code>yaw</code>, <code>pitch</code>, <code>velocity</code>, <code>on_ground</code>, <code>health</code>, <code>max_health</code>, <code>hunger</code>, <code>dead</code>, <code>gamemode</code>, <code>sneaking</code>, <code>sprinting</code>, <code>flying</code>, <code>xp_level</code>, <code>cps</code>, <code>ping</code>, <code>attacker</code>… e <code>raw</code> com tudo em JSON.</p>
+<p><code>player.target(30.0, true)</code> diz para o que ele está olhando: um bloco, outro jogador ou uma entidade (veja <a href="worlds.html#ray">o que está na mira</a>).</p>
 <table>
   <tr><th>Método</th><th>O que faz</th></tr>
   <tr><td><code>set(json!({"walk_speed": 0.14, "may_fly": true}))</code></td><td>qualquer um de: health, max_health, absorption, hunger, saturation, xp_level, xp_points, walk_speed, fly_speed, may_fly, flying, noclip, gamemode, fire_ticks, invisible, immobile, hide_nametag, scale, nametag, score_tag, held_slot, lock_inventory, ghost</td></tr>

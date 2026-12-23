@@ -42,6 +42,8 @@ pub(crate) struct Puppet {
     pub mark_variant: Option<i32>,
     /// `[width, height]` of the box that is clicked (before the scale)
     pub size: Option<[f32; 2]>,
+    /// on its way somewhere
+    pub walk: Option<walkers::Walk>,
 }
 
 impl Puppet {
@@ -54,6 +56,17 @@ impl Puppet {
             Look::Block(_) => "block",
             Look::Person(_) => "person",
         }
+    }
+
+    /// Width and height of its body.
+    pub fn body(&self) -> [f32; 2] {
+        let size = match (&self.look, self.size) {
+            (_, Some(size)) => size,
+            (Look::Item(_), _) => [0.25, 0.25],
+            (Look::Block(_), _) => [1.0, 1.0],
+            _ => [0.6, 1.8],
+        };
+        size.map(|s| s * self.scale)
     }
 
     fn seen_by(&self, p: &Player) -> bool {
@@ -270,7 +283,7 @@ impl Server {
         }
         for i in 0..self.puppets.len() {
             let pup = &self.puppets[i];
-            if pup.watches <= 0.0 {
+            if pup.watches <= 0.0 || pup.walk.is_some() {
                 continue;
             }
             let (at, range) = (pup.pos, pup.watches);

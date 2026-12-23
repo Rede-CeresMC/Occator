@@ -3,6 +3,7 @@
 use super::*;
 use crate::server::projectiles::Kind;
 use crate::server::puppets::{Look, Puppet};
+use crate::server::walkers::{Goal, Walk};
 
 fn num(v: &Value) -> Option<f32> {
     v.as_f64().filter(|f| f.is_finite() && f.abs() < 3.0e7).map(|f| f as f32)
@@ -125,6 +126,7 @@ impl Server {
                     variant: int(&a["variant"]),
                     mark_variant: int(&a["mark_variant"]),
                     size,
+                    walk: None,
                 };
                 return Ok(json!({"entity": self.add_puppet(pup)}));
             }
@@ -197,6 +199,24 @@ impl Server {
                     g => return Err(format!("unknown gesture {g:?} (swing, hurt)")),
                 };
                 self.to_viewers(i, vec![pk]);
+            }
+            // {"to": [x, y, z]} or {"player": name}, "speed" in blocks a second, "near": close enough; none: stop
+            "entity.walk" => {
+                let goal = match (combat::json_vec3(&a["to"]), a["player"].as_str()) {
+                    (_, Some(name)) => Goal::Player(name.into()),
+                    (Some(at), _) => Goal::Place(at),
+                    _ => Goal::Nothing,
+                };
+                let speed = num(&a["speed"]).unwrap_or(4.3).clamp(0.1, 40.0) / 20.0;
+                let near = num(&a["near"]).unwrap_or(if matches!(goal, Goal::Player(_)) { 1.5 } else { 0.0 }).clamp(0.0, 64.0);
+                let fresh = Walk::new(goal, speed, near);
+                let p = &mut self.puppets[i];
+                p.walk = Some(match p.walk.take() {
+                    // the same goal again: no new path, no stumble
+                    Some(old) if old.goal == fresh.goal => Walk { speed, near, ..old },
+                    Some(old) => Walk { fall: old.fall, on_ground: old.on_ground, ..fresh },
+                    None => fresh,
+                });
             }
             "entity.move" => {
                 let pos = combat::json_vec3(&json!([a["x"], a["y"], a["z"]])).ok_or("bad position")?;

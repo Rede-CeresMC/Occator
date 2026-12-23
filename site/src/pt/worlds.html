@@ -17,11 +17,15 @@
   <tr><td><code>.entities()</code></td><td>o resto que está nele: o que os plugins puseram e os animais e monstros. Cada um traz <code>entity</code>, <code>kind</code> (<code>"minecraft:pig"</code>, ou <code>"text"</code>, <code>"item"</code>, <code>"block"</code>, <code>"person"</code>), <code>name</code>, <code>plugin</code> (<code>None</code> nos animais) e <code>pos</code></td></tr>
   <tr><td><code>.set(json!({"time": 6000, "daylight": false}))</code></td><td><code>time</code>, <code>daylight</code>, <code>autosave</code>, <code>spawn</code></td></tr>
   <tr><td><code>.block(x, y, z)</code></td><td>nome de um bloco</td></tr>
+  <tr><td><code>.block_state(x, y, z)</code></td><td>o bloco com os estados: <code>"minecraft:oak_stairs[weirdo_direction=2,upside_down_bit=true]"</code>. Esse texto serve em todo lugar que pede um bloco (<code>set_block</code>, <code>fill</code>, <code>set_blocks</code>…); os estados que você não citar ficam no normal</td></tr>
   <tr><td><code>.top_block(x, z, solid)</code></td><td>o bloco mais alto da coluna e o nome dele; com <code>solid</code>, o mais alto em que dá para pisar</td></tr>
   <tr><td><code>.set_block(x, y, z, block)</code></td><td>muda um bloco</td></tr>
   <tr><td><code>.fill(from, to, block, only)</code></td><td>preenche uma área; com <code>only</code>, só os blocos desse nome</td></tr>
   <tr><td><code>.fill_mix(from, to, &amp;[("stone", 80.0), ("coal_ore", 20.0)])</code></td><td>preenche sorteando cada bloco pelo peso (uma mina)</td></tr>
   <tr><td><code>.set_blocks(&amp;[([x, y, z], "stone")])</code></td><td>muitos blocos de uma vez</td></tr>
+  <tr><td><code>.ray(from, direction, max, solid)</code></td><td>a primeira coisa numa linha de até 256 blocos (<a href="#ray">abaixo</a>)</td></tr>
+  <tr><td><code>.can_see(from, to)</code></td><td>nada sólido entre dois lugares</td></tr>
+  <tr><td><code>.save_area(from, to, "casa.mcstructure")</code>, <code>.place_area(file, at, turn, air)</code></td><td>guarda um pedaço do mundo e põe em outro lugar (<a href="#areas">abaixo</a>)</td></tr>
   <tr><td><code>.container(x, y, z)</code>, <code>.set_container(x, y, z, &amp;items)</code>, <code>.set_container_slot(...)</code></td><td>o que um baú, barril, fornalha… guarda. Quem está com ele aberto vê a mudança. Um baú duplo são dois blocos de 27</td></tr>
   <tr><td><code>.add_to_container(x, y, z, &amp;item)</code></td><td>põe um item no recipiente, juntando pilhas, e devolve quantos não couberam. Aqui um baú duplo conta como um só</td></tr>
   <tr><td><code>.sign(x, y, z)</code>, <code>.set_sign(x, y, z, text, locked)</code></td><td>o texto de uma placa; <code>locked</code>: jogadores não podem editar</td></tr>
@@ -38,6 +42,23 @@ let map = World::load(&amp;map.name, false)?;   // as mudanças ficam na memóri
 map.set_rules(json!({"keep_inventory": true, "instant_respawn": true, "void_y": 40}))?;
 // ... a partida acabou:
 map.reset()?;                               // limpo, pronto para a próxima</code></pre>
+
+<h2 id="ray">O que está na mira</h2>
+<p><code>world.ray(...)</code> e <code>player.target(max, solid)</code> (a partir dos olhos do jogador) devolvem um <code>Ray</code>: <code>pos</code>, <code>distance</code> e <code>target</code>, que é um bloco, um jogador, uma entidade ou <code>None</code>. Com <code>solid</code>, plantas e água não contam.</p>
+<pre><code class="language-rust">match player.target(30.0, true).and_then(|r| r.target) {
+    Some(Target::Block { at, face, block }) =&gt; player.send_message(&amp;format!("{block} em {at:?}, lado {face}")),
+    Some(Target::Player(other)) =&gt; player.send_message(&amp;format!("olhando para {}", other.name)),
+    Some(Target::Entity(_)) | None =&gt; {}
+}</code></pre>
+
+<h2 id="areas">Construções em arquivo</h2>
+<p><code>save_area</code> guarda uma caixa de blocos (até 2 milhões) na pasta do plugin, no formato <code>.mcstructure</code>, o mesmo do bloco de estrutura do jogo: dá para trazer o que foi exportado de um mundo seu e levar daqui para ele. Estados, água e o que os baús guardam vão junto; entidades, não.</p>
+<p><code>place_area</code> põe o arquivo com o canto mais baixo em <code>at</code>, girado <code>turn</code> quartos de volta no sentido horário: escadas, portas, troncos, placas e baús giram também. Com <code>air</code> falso, o ar da construção não apaga o que já existe. Devolve o tamanho que ocupou.</p>
+<pre><code class="language-rust">world.save_area([0, 64, 0], [12, 80, 9], "ilhas/gelo.mcstructure")?;
+// quatro ilhas iguais, cada uma virada para o meio
+for (turn, at) in [[100, 64, 0], [0, 64, 100], [-100, 64, 0], [0, 64, -100]].into_iter().enumerate() {
+    arena.place_area("ilhas/gelo.mcstructure", at, turn as u8, false)?;
+}</code></pre>
 
 <h2 id="rules">Regras</h2>
 <p>Cada mundo tem as suas, mudadas com <code>set_rules</code>; as que você não citar ficam como estavam. <em>survival</em> quer dizer: ligada só com <code>survival=on</code>.</p>

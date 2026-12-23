@@ -28,7 +28,7 @@
 </table>
 
 <h2 id="fuel">About the instruction budget</h2>
-<p>400 million WebAssembly instructions is a lot — far more than any normal event handler needs — but it is per event, and it is refilled for each one. A handler that loops forever is stopped instead of freezing the server. Heavy work (scanning thousands of blocks, big calculations) should be split across ticks with <a href="tasks.html">tasks</a>.</p>
+<p>4 billion WebAssembly instructions is a lot — far more than any normal event handler needs — but it is per event, and it is refilled for each one. A handler that loops forever is stopped instead of freezing the server. Heavy work (scanning thousands of blocks, big calculations) should be split across ticks with <a href="tasks.html">tasks</a>.</p>
 <p>Plugins run in an interpreter, on the server's main thread. They are fast enough for game logic, but every millisecond a plugin spends is a millisecond the tick waits for. Keep handlers short.</p>
 
 <h2 id="no-filesystem">What plugins cannot do</h2>

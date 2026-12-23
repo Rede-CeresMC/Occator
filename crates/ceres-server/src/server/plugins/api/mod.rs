@@ -3,6 +3,7 @@
 
 use super::*;
 
+mod area;
 mod entity;
 mod general;
 mod inventory;
@@ -27,7 +28,7 @@ impl Server {
             Some("player") => self.player_api(&plugin, op, a),
             Some("inv") => self.inventory_api(op, a),
             Some("world") => self.world_api(op, a),
-            Some("block") => self.block_api(op, a),
+            Some("block") => self.block_api(&plugin, op, a),
             Some("entity") => self.entity_api(&plugin, op, a),
             Some("http") | Some("sql") => self.outside_api(&plugin, op, a),
             Some("plugin") => self.plugin_link_api(&plugin, op, a),

@@ -38,6 +38,7 @@
     fn on_world_load(&amp;mut self, world: &amp;str) {}
     fn on_world_unload(&amp;mut self, world: &amp;str) {}
     fn on_entity_click(&amp;mut self, player: &amp;Player, entity: Entity, attack: bool) {}
+    fn on_entity_arrive(&amp;mut self, entity: Entity, reached: bool) {}
     // frequent: only after listen(&amp;["..."])
     fn on_move(&amp;mut self, player: &amp;Player, from: [f64; 3], to: [f64; 3]) -&gt; bool { true }
     fn on_toggle(&amp;mut self, player: &amp;Player, action: &amp;str, on: bool) -&gt; bool { true }
@@ -230,7 +231,7 @@ fn on_toggle(&amp;mut self, player: &amp;Player, action: &amp;str, on: bool) -&g
     }
     true
 }</code></pre>
-<p><code>on_craft</code> and <code>on_consume</code> (finished eating or drinking) need no <code>listen</code>. <code>on_cheat</code> is on the <a href="anticheat.html">anti-cheat</a> page, <code>on_entity_click</code> on the <a href="entities.html">entities</a> page.</p>
+<p><code>on_craft</code> and <code>on_consume</code> (finished eating or drinking) need no <code>listen</code>. <code>on_cheat</code> is on the <a href="anticheat.html">anti-cheat</a> page, <code>on_entity_click</code> and <code>on_entity_arrive</code> on the <a href="entities.html">entities</a> page.</p>
 <p><code>on_craft_event</code> is the same with a <code>CraftEvent</code>: <code>player</code>, <code>item</code>, <code>grid</code> (what lies in the crafting grid, to tell apart two recipes of the same item) and <code>cancel()</code>.</p>
 
 <h2 id="block">The <code>Block</code> type</h2>

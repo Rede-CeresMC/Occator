@@ -1,6 +1,7 @@
 //! `world.*` and `block.*`.
 
 use super::*;
+use crate::server::structures;
 use ceres_codec::nbt::Tag;
 use ceres_world::{Generator, Weather};
 
@@ -9,7 +10,7 @@ const MAX_FILL: i64 = 2_000_000;
 /// Above this many blocks the chunks are sent again instead of one packet per block.
 const RESEND_ABOVE: usize = 2048;
 
-fn block_pos(v: &Value) -> Result<[i32; 3], String> {
+pub(super) fn block_pos(v: &Value) -> Result<[i32; 3], String> {
     let c = |k: &str| v[k].as_f64().filter(|f| f.is_finite() && f.abs() < 3.0e7).map(|f| f.floor() as i32);
     match (c("x"), c("y"), c("z")) {
         (Some(x), Some(y), Some(z)) => Ok([x, y, z]),
@@ -59,10 +60,14 @@ impl Server {
         self.world_index(name).ok_or_else(|| format!("world {name:?} is not loaded"))
     }
 
-    /// `"stone"`, or `{"id": "wool", "states": {"facing_direction": 2}}`.
+    /// `"stone"`, `"wool[facing_direction=2]"`, or `{"id": "wool", "states": {"facing_direction": 2}}`.
     pub(super) fn block_from(&self, v: &Value) -> Result<i32, String> {
         let name = v.as_str().or_else(|| v["id"].as_str()).unwrap_or_default();
+        let (name, inside) = name.strip_suffix(']').and_then(|n| n.split_once('[')).unwrap_or((name, ""));
         let id = self.gd.default_block(name).ok_or_else(|| format!("unknown block {name:?}"))?;
+        if !inside.is_empty() {
+            return self.gd.with_states(id, &structures::read_states(inside)).ok_or_else(|| format!("{name} has no such states: {inside}"));
+        }
         let Some(states) = v["states"].as_object().filter(|s| !s.is_empty()) else { return Ok(id) };
         let tags: Vec<(&str, Tag)> = states
             .iter()
@@ -79,12 +84,15 @@ impl Server {
         self.gd.with_states(id, &tags).ok_or_else(|| format!("{name} has no such states"))
     }
 
-    pub(super) fn block_api(&mut self, op: &str, a: &Value) -> Result<Value, String> {
+    pub(super) fn block_api(&mut self, plugin: &str, op: &str, a: &Value) -> Result<Value, String> {
         let world = self.target_world(a)?;
         match op {
+            "block.ray" => self.ray(world, a),
+            "block.save_area" => self.save_area(plugin, world, a),
+            "block.place_area" => self.place_area(plugin, world, a),
             "block.get" => {
                 let id = self.worlds.worlds[world].get_block(block_pos(a)?, &self.gd);
-                Ok(json!({"block": self.gd.block_name(id), "solid": self.gd.is_solid(id), "replaceable": self.gd.is_replaceable(id)}))
+                Ok(json!({"block": self.gd.block_name(id), "state": structures::block_text(id, &self.gd), "solid": self.gd.is_solid(id), "replaceable": self.gd.is_replaceable(id)}))
             }
             // the highest block of a column that is not air (`solid`: that holds a player); the
             // chunk is loaded or generated when it is not there yet
@@ -220,7 +228,7 @@ impl Server {
         }
     }
 
-    fn set_blocks(&mut self, world: usize, list: Vec<([i32; 3], i32)>) -> usize {
+    pub(super) fn set_blocks(&mut self, world: usize, list: Vec<([i32; 3], i32)>) -> usize {
         let w = &mut self.worlds.worlds[world];
         let changed: Vec<_> = list.into_iter().filter(|(pos, id)| w.get_block(*pos, &self.gd) != *id && w.set_block(*pos, *id, &self.gd)).collect();
         if changed.len() <= RESEND_ABOVE {

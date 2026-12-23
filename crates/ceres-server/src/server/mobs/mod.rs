@@ -22,7 +22,7 @@ pub(crate) mod items;
 mod json;
 pub(crate) mod loot;
 mod molang;
-mod nav;
+pub(crate) mod nav;
 mod ride;
 mod spawn;
 mod traits;
@@ -674,6 +674,7 @@ impl Server {
     // ---------------------------------------------------------------- ticking
 
     pub(crate) fn tick_mobs(&mut self) {
+        self.mobsys.paths_left = 16;
         if self.mobs.is_empty() {
             return;
         }
@@ -697,7 +698,6 @@ impl Server {
         }
         let cutoff = self.ticks.saturating_sub(200);
         self.mobsys.villager_attacks.retain(|v| v.3 > cutoff);
-        self.mobsys.paths_left = 16;
         let n = self.mobs.len();
         for i in 0..n {
             if self.mobs[i].entity_id == 0 || self.mobs[i].gone {

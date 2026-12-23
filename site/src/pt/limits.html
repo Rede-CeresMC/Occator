@@ -28,7 +28,7 @@
 </table>
 
 <h2 id="fuel">Sobre o limite de instruções</h2>
-<p>400 milhões de instruções WebAssembly é muito — bem mais do que qualquer tratamento de evento normal precisa — mas vale por evento e é renovado a cada um. Um tratamento que entra em loop infinito é parado em vez de travar o servidor. Trabalho pesado (varrer milhares de blocos, contas grandes) deve ser dividido entre ticks com <a href="tasks.html">tarefas</a>.</p>
+<p>4 bilhões de instruções WebAssembly é muito — bem mais do que qualquer tratamento de evento normal precisa — mas vale por evento e é renovado a cada um. Um tratamento que entra em loop infinito é parado em vez de travar o servidor. Trabalho pesado (varrer milhares de blocos, contas grandes) deve ser dividido entre ticks com <a href="tasks.html">tarefas</a>.</p>
 <p>Os plugins rodam num interpretador, na thread principal do servidor. São rápidos o bastante para lógica de jogo, mas cada milissegundo gasto por um plugin é um milissegundo que o tick espera. Mantenha os tratamentos curtos.</p>
 
 <h2 id="no-filesystem">O que os plugins não podem fazer</h2>

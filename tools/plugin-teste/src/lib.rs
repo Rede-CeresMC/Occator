@@ -232,6 +232,10 @@ impl Plugin for Teste {
         }
     }
 
+    fn on_entity_arrive(&mut self, entity: Entity, reached: bool) {
+        broadcast(&format!("chegou {} {reached}", entity.id()));
+    }
+
     fn on_entity_click(&mut self, player: &Player, entity: Entity, attack: bool) {
         entity.set_name("clicado");
         player.send_message(&format!("clique {} {attack}", entity.id()));

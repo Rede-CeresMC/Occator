@@ -17,11 +17,15 @@
   <tr><td><code>.entities()</code></td><td>everything else in it: what plugins put there and the animals and monsters. Each has <code>entity</code>, <code>kind</code> (<code>"minecraft:pig"</code>, or <code>"text"</code>, <code>"item"</code>, <code>"block"</code>, <code>"person"</code>), <code>name</code>, <code>plugin</code> (<code>None</code> for animals) and <code>pos</code></td></tr>
   <tr><td><code>.set(json!({"time": 6000, "daylight": false}))</code></td><td><code>time</code>, <code>daylight</code>, <code>autosave</code>, <code>spawn</code></td></tr>
   <tr><td><code>.block(x, y, z)</code></td><td>name of a block</td></tr>
+  <tr><td><code>.block_state(x, y, z)</code></td><td>the block with its states: <code>"minecraft:oak_stairs[weirdo_direction=2,upside_down_bit=true]"</code>. This text works wherever a block is asked for (<code>set_block</code>, <code>fill</code>, <code>set_blocks</code>…); the states you leave out are the usual ones</td></tr>
   <tr><td><code>.top_block(x, z, solid)</code></td><td>the highest block of a column and its name; with <code>solid</code>, the highest one that holds a player</td></tr>
   <tr><td><code>.set_block(x, y, z, block)</code></td><td>changes a block</td></tr>
   <tr><td><code>.fill(from, to, block, only)</code></td><td>fills a box; with <code>only</code>, just the blocks of that name</td></tr>
   <tr><td><code>.fill_mix(from, to, &amp;[("stone", 80.0), ("coal_ore", 20.0)])</code></td><td>fills a box drawing each block by weight (a mine)</td></tr>
   <tr><td><code>.set_blocks(&amp;[([x, y, z], "stone")])</code></td><td>many blocks at once</td></tr>
+  <tr><td><code>.ray(from, direction, max, solid)</code></td><td>the first thing on a line of up to 256 blocks (<a href="#ray">below</a>)</td></tr>
+  <tr><td><code>.can_see(from, to)</code></td><td>nothing solid between two places</td></tr>
+  <tr><td><code>.save_area(from, to, "house.mcstructure")</code>, <code>.place_area(file, at, turn, air)</code></td><td>keeps a piece of the world and puts it somewhere else (<a href="#areas">below</a>)</td></tr>
   <tr><td><code>.container(x, y, z)</code>, <code>.set_container(x, y, z, &amp;items)</code>, <code>.set_container_slot(...)</code></td><td>what a chest, barrel, furnace… holds. Whoever has it open sees the change. A double chest is two blocks of 27</td></tr>
   <tr><td><code>.add_to_container(x, y, z, &amp;item)</code></td><td>puts an item in the container, joining stacks, and returns how many did not fit. Here a double chest is one</td></tr>
   <tr><td><code>.sign(x, y, z)</code>, <code>.set_sign(x, y, z, text, locked)</code></td><td>the text of a sign; <code>locked</code>: players cannot edit it</td></tr>
@@ -38,6 +42,23 @@ let map = World::load(&amp;map.name, false)?;   // changes stay in memory
 map.set_rules(json!({"keep_inventory": true, "instant_respawn": true, "void_y": 40}))?;
 // ... the match is over:
 map.reset()?;                               // clean, ready for the next one</code></pre>
+
+<h2 id="ray">What is in sight</h2>
+<p><code>world.ray(...)</code> and <code>player.target(max, solid)</code> (from the player's eyes) return a <code>Ray</code>: <code>pos</code>, <code>distance</code> and <code>target</code>, which is a block, a player, an entity or <code>None</code>. With <code>solid</code>, plants and water do not count.</p>
+<pre><code class="language-rust">match player.target(30.0, true).and_then(|r| r.target) {
+    Some(Target::Block { at, face, block }) =&gt; player.send_message(&amp;format!("{block} at {at:?}, side {face}")),
+    Some(Target::Player(other)) =&gt; player.send_message(&amp;format!("looking at {}", other.name)),
+    Some(Target::Entity(_)) | None =&gt; {}
+}</code></pre>
+
+<h2 id="areas">Buildings in files</h2>
+<p><code>save_area</code> keeps a box of blocks (up to 2 million) in the plugin's folder as <code>.mcstructure</code>, the format of the game's structure block: what you exported from a world of yours works here, and the other way around. States, water and what chests hold go along; entities do not.</p>
+<p><code>place_area</code> puts the file with its lowest corner at <code>at</code>, turned <code>turn</code> quarter turns clockwise: stairs, doors, logs, signs and chests turn too. With <code>air</code> false, the air of the building does not erase what is there. It returns the size it took.</p>
+<pre><code class="language-rust">world.save_area([0, 64, 0], [12, 80, 9], "islands/ice.mcstructure")?;
+// four equal islands, each facing the middle
+for (turn, at) in [[100, 64, 0], [0, 64, 100], [-100, 64, 0], [0, 64, -100]].into_iter().enumerate() {
+    arena.place_area("islands/ice.mcstructure", at, turn as u8, false)?;
+}</code></pre>
 
 <h2 id="rules">Rules</h2>
 <p>Each world has its own, set with <code>set_rules</code>; the ones you do not name stay as they were. <em>survival</em> means: on only with <code>survival=on</code>.</p>

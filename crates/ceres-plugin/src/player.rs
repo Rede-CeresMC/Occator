@@ -96,6 +96,15 @@ impl Player {
         answer
     }
 
+    /// What the player looks at, up to `max` blocks away: a block, another player or an entity.
+    pub fn target(&self, max: f64, solid: bool) -> Option<crate::Ray> {
+        let i = self.info()?;
+        let (yaw, pitch) = ((i.yaw as f64).to_radians(), (i.pitch as f64).to_radians());
+        let dir = [-yaw.sin() * pitch.cos(), -pitch.sin(), yaw.cos() * pitch.cos()];
+        let v = call(json!({"op": "block.ray", "world": i.world, "x": i.pos[0], "y": i.pos[1] + 1.62, "z": i.pos[2], "dir": dir, "max": max, "solid": solid, "skip": self.name}));
+        v["error"].is_null().then(|| crate::Ray::read(&v))
+    }
+
     /// None when the player is not online.
     pub fn info(&self) -> Option<PlayerInfo> {
         let v = self.ask("player.get", json!({}));

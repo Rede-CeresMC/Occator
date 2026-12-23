@@ -118,6 +118,7 @@ impl Server {
         self.tick_punch_effects();
         self.tick_menus();
         self.tick_puppets();
+        self.tick_walkers();
         self.poll_plugin_reload();
         self.tick_plugin_tasks();
 

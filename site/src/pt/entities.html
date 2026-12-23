@@ -1,7 +1,7 @@
 <!-- title: Entidades -->
 <p class="lead">Vendedores, texto flutuante, itens em exposição e projéteis.</p>
 
-<p>Uma entidade de plugin não tem inteligência, não é salva e some quando o plugin é desligado. Só o plugin que a criou pode mudá-la.</p>
+<p>Uma entidade de plugin só faz o que o plugin manda (<a href="#walking">andar</a>, por exemplo), não é salva e some quando o plugin é desligado. Só o plugin que a criou pode mudá-la.</p>
 
 <h2 id="kinds">Como criar</h2>
 <table>
@@ -39,6 +39,7 @@ self.shop = Some(shop);</code></pre>
   <tr><td><code>entity.set_variant(n)</code>, <code>entity.set_mark_variant(n)</code></td><td>números que o pacote da entidade lê em <code>query.variant</code> e <code>query.mark_variant</code> (também no builder)</td></tr>
   <tr><td><code>entity.set_item(Some(&amp;item))</code></td><td>o item em exposição, ou na mão</td></tr>
   <tr><td><code>entity.move_to(pos, yaw, pitch)</code></td><td>move</td></tr>
+  <tr><td><code>entity.walk_to(pos, speed)</code>, <code>entity.follow(&amp;player, speed, near)</code>, <code>entity.stop()</code></td><td>anda sozinha (<a href="#walking">abaixo</a>)</td></tr>
   <tr><td><code>entity.set_viewers(Some(&amp;players))</code></td><td>quem vê (<code>None</code>: todos)</td></tr>
   <tr><td><code>entity.swing()</code>, <code>entity.hurt()</code></td><td>balança o braço, pisca em vermelho</td></tr>
   <tr><td><code>entity.animate("animation.…")</code></td><td>toca uma animação do jogo ou de um pacote</td></tr>
@@ -50,6 +51,19 @@ self.shop = Some(shop);</code></pre>
         player.send_form("shop", &amp;shop_form());
     }
 }</code></pre>
+
+<h2 id="walking">Andar sozinha</h2>
+<p><code>walk_to</code> leva a entidade até um lugar e <code>follow</code> atrás de um jogador, contornando paredes, subindo degraus e descendo desníveis de até três blocos, sem o plugin fazer nada a cada tick. A velocidade é em blocos por segundo: um jogador anda a 4,3 e corre a 5,6. Um lugar sem caminho faz ela desistir depois de alguns segundos.</p>
+<pre><code class="language-rust">fn chase(&amp;mut self, player: &amp;Player) {
+    self.boss.follow(player, 5.0, 2.0); // para a 2 blocos
+}
+
+fn on_entity_arrive(&amp;mut self, entity: Entity, reached: bool) {
+    if entity == self.boss &amp;&amp; reached {
+        entity.swing(); // chegou perto: hora do golpe
+    }
+}</code></pre>
+<p>Seguindo alguém, <code>on_entity_arrive</code> é chamado toda vez que ela alcança o jogador, e uma vez com <code>false</code> se ele morrer, sair ou mudar de mundo.</p>
 
 <h2 id="projectiles">Projéteis</h2>
 <p><code>player.shoot("fireball", 1.2)</code> atira a partir dos olhos do jogador: <code>snowball</code>, <code>egg</code>, <code>ender_pearl</code>, <code>arrow</code>, <code>fireball</code>… <code>shoot_with_gravity</code> também recebe quanto cai. Quando acerta, <a href="events.html#on_projectile_hit"><code>on_projectile_hit</code></a> diz onde e em quem. Quem bate numa <code>fireball</code> a manda de volta e vira o dono dela.</p>

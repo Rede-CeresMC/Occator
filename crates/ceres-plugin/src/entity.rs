@@ -1,5 +1,5 @@
-//! Entities of the plugin: shopkeepers, floating text, items on show. They have no AI and are not
-//! saved; clicks arrive in [`crate::Plugin::on_entity_click`].
+//! Entities of the plugin: shopkeepers, floating text, items on show. They only do what the
+//! plugin says (`walk_to`, `follow`...) and are not saved; clicks arrive in [`crate::Plugin::on_entity_click`].
 
 use crate::{Item, Player, Value, World, call, json, try_call};
 
@@ -109,6 +109,23 @@ impl Entity {
 
     pub fn move_to(self, pos: [f64; 3], yaw: f32, pitch: f32) {
         self.ask("entity.move", json!({"x": pos[0], "y": pos[1], "z": pos[2], "yaw": yaw, "pitch": pitch}));
+    }
+
+    /// Walks to a place by itself, around walls, up steps and down ledges, `speed` blocks a second (a
+    /// player walks 4.3). `on_entity_arrive` says when it got there or gave up.
+    pub fn walk_to(self, pos: [f64; 3], speed: f32) {
+        self.ask("entity.walk", json!({"to": pos, "speed": speed}));
+    }
+
+    /// Goes after a player and stays `near` blocks from them. `on_entity_arrive` is called every time
+    /// it catches up, and once with `false` if they die, leave or change worlds.
+    pub fn follow(self, player: &Player, speed: f32, near: f32) {
+        self.ask("entity.walk", json!({"player": player.name, "speed": speed, "near": near}));
+    }
+
+    /// Stops where it is (and falls to the ground, if it was in the air).
+    pub fn stop(self) {
+        self.ask("entity.walk", json!({}));
     }
 
     /// Only these players see it (None: everyone).

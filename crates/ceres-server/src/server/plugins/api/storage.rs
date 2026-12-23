@@ -16,9 +16,9 @@ pub(super) fn path_of(plugin: &str, file: &str, allow_root: bool) -> Result<Path
     if good { Ok(base.join(file)) } else { Err(format!("bad file name {file:?}")) }
 }
 
-pub(super) fn file_api(plugin: &str, op: &str, a: &Value) -> Result<Value, String> {
-    let file = a["file"].as_str().unwrap_or_default();
-    let path = path_of(plugin, file, op == "file.list")?;
+/// `path_of`, for a file about to be opened: a link would lead out of the folder.
+pub(super) fn open_path(plugin: &str, file: &str, allow_root: bool) -> Result<PathBuf, String> {
+    let path = path_of(plugin, file, allow_root)?;
     // a link inside the folder could point anywhere
     let mut part = path.clone();
     while part.pop() && !part.as_os_str().is_empty() && part != Path::new(ROOT) {
@@ -29,6 +29,12 @@ pub(super) fn file_api(plugin: &str, op: &str, a: &Value) -> Result<Value, Strin
     if path.is_symlink() {
         return Err("links are not followed".into());
     }
+    Ok(path)
+}
+
+pub(super) fn file_api(plugin: &str, op: &str, a: &Value) -> Result<Value, String> {
+    let file = a["file"].as_str().unwrap_or_default();
+    let path = open_path(plugin, file, op == "file.list")?;
     let err = |e: std::io::Error| format!("{file}: {e}");
     match op {
         "file.read" => match std::fs::read_to_string(&path) {
