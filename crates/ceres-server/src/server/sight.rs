@@ -28,6 +28,12 @@ impl Device {
     }
 }
 
+impl Device {
+    pub(crate) fn to_json(&self) -> serde_json::Value {
+        serde_json::json!({"os": self.os, "memory": self.memory, "max_view": self.max_view, "graphics": self.graphics})
+    }
+}
+
 /// Limits of one player; None: as the server or the world says.
 #[derive(Default, Clone, PartialEq)]
 pub(crate) struct Sight {
@@ -41,6 +47,23 @@ pub(crate) struct Sight {
     pub players: Option<f32>,
     /// blocks, for the particles of plugins
     pub particles: Option<f32>,
+}
+
+impl Sight {
+    /// One of the fields plugins set; false when it is another field.
+    pub(crate) fn set(&mut self, field: &str, v: &serde_json::Value) -> bool {
+        let chunks = |least: i64| v.as_i64().map(|n| n.clamp(least, 32) as i32);
+        let blocks = |least: f64| v.as_f64().filter(|n| n.is_finite()).map(|n| n.clamp(least, 512.0) as f32);
+        match field {
+            "view_distance" => self.view = chunks(2),
+            "plant_distance" => self.plants = chunks(0),
+            "entity_distance" => self.entities = blocks(8.0),
+            "player_distance" => self.players = blocks(8.0),
+            "particle_distance" => self.particles = blocks(0.0),
+            _ => return false,
+        }
+        true
+    }
 }
 
 impl Player {
@@ -73,6 +96,18 @@ impl Server {
         p.radius = radius;
         p.out.push(protocol::chunk_radius_updated(radius));
         p.center = None; // force a full re-queue
+        self.update_view(sid);
+    }
+
+    /// The limits of a player are no longer what they were in `before`.
+    pub(crate) fn sight_changed(&mut self, sid: SessionId, before: &Sight) {
+        let Some(p) = self.players.get_mut(&sid) else { return };
+        if p.ext.sight.plants != before.plants {
+            p.ext.bare.clear();
+            p.sent.clear();
+            p.center = None;
+        }
+        self.fit_radius(sid, false);
         self.update_view(sid);
     }
 

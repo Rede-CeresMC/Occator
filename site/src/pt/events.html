@@ -168,7 +168,7 @@
 <p>Estes recebem um evento cujos campos podem ser mudados; a maioria também tem <code>event.cancel()</code>. Quando vários plugins escutam, cada um vê o que os anteriores mudaram.</p>
 <table>
   <tr><th>Evento</th><th>Quando</th><th>O que pode ser mudado</th></tr>
-  <tr><td><code>on_login</code></td><td>alguém está entrando, antes de carregar qualquer coisa: <code>name</code>, <code>xuid</code>, <code>address</code>, <code>verified</code>, <code>op</code></td><td><code>event.refuse("motivo")</code> não deixa entrar</td></tr>
+  <tr><td><code>on_login</code></td><td>alguém está entrando, antes de carregar qualquer coisa: <code>name</code>, <code>xuid</code>, <code>address</code>, <code>verified</code>, <code>op</code>, <code>device</code></td><td><code>event.refuse("motivo")</code> não deixa entrar; <code>event.set_sight(...)</code> limita o que o aparelho recebe (<a href="player.html#performance">celulares fracos</a>)</td></tr>
   <tr><td><code>on_skin_change</code></td><td>um jogador trocou de skin no jogo</td><td>cancelar (ele fica com a antiga)</td></tr>
   <tr><td><code>on_break_event</code></td><td>um jogador quebra um bloco: <code>player</code>, <code>block</code>, o que vai cair e a experiência. Sem ele, vale o <code>on_block_break</code></td><td><code>drops</code>, <code>xp</code>, cancelar</td></tr>
   <tr><td><code>on_damage_event</code></td><td>dano de qualquer tipo, com <code>cause</code>, <code>attacker</code>, <code>projectile</code>, <code>final_amount</code> e <code>is_lethal()</code></td><td><code>amount</code>, <code>knockback</code>, <code>harmless</code> (empurra e pisca, sem tirar vida: sumô, boxe), cancelar</td></tr>

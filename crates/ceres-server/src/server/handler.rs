@@ -154,6 +154,7 @@ impl Server {
                 }
                 let ev = serde_json::json!({
                     "event": "login", "player": name, "xuid": xuid, "verified": verified, "address": ip.to_string(), "op": is_op,
+                    "device": sight::Device::read(&cd).to_json(),
                 });
                 let answer = self.plugins_ask(ev);
                 let refused = match &answer {
@@ -166,6 +167,7 @@ impl Server {
                     self.kick(sid, &reason);
                     return Ok(());
                 }
+                let sight = answer.as_ref().and_then(|a| a.get("sight")).cloned().unwrap_or_default();
                 // The same name is online. The same account (verified) takes its place, and so does
                 // anyone when that connection went quiet: a game that crashed comes back at once
                 // instead of waiting for the timeout. Otherwise the one who is playing stays, or
@@ -192,6 +194,9 @@ impl Server {
                 p.op = is_op;
                 p.name = name;
                 p.ext.device = sight::Device::read(&cd);
+                for (k, v) in sight.as_object().into_iter().flatten() {
+                    p.ext.sight.set(k, v);
+                }
                 p.entity_id = self.next_entity_id;
                 self.next_entity_id += 1;
                 let uuid =

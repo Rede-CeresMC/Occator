@@ -321,8 +321,7 @@ impl Server {
         v["held_slot"] = json!(p.inventory.held_slot);
         v["ghost"] = json!(p.ext.ghost);
         v["riding"] = json!(p.riding);
-        let d = &p.ext.device;
-        v["device"] = json!({"os": d.os, "memory": d.memory, "max_view": d.max_view, "graphics": d.graphics});
+        v["device"] = p.ext.device.to_json();
         v["view_distance"] = json!(p.radius);
         v
     }
@@ -331,6 +330,7 @@ impl Server {
         let mut unknown = Vec::new();
         let (mut vitals, mut state, mut abilities, mut tag) = (false, false, false, false);
         let mut gamemode = None;
+        let (before, mut sight) = (self.players[&sid].ext.sight.clone(), false);
         // the limits first: health is held to the new max_health, flying to the new may_fly
         let mut list: Vec<(&String, &Value)> = fields.as_object().into_iter().flatten().collect();
         list.sort_by_key(|(k, _)| !matches!(k.as_str(), "max_health" | "may_fly" | "xp_level"));
@@ -400,23 +400,7 @@ impl Server {
                 }
                 "score_tag" => put!(p.ext.score_tag, Some(v.as_str().unwrap_or_default().to_string()), tag),
                 "ghost" => put!(p.ext.ghost, b, state),
-                "view_distance" => {
-                    p.ext.sight.view = v.as_i64().map(|n| n.clamp(2, 32) as i32);
-                    self.fit_radius(sid, false);
-                }
-                "plant_distance" => {
-                    let near = v.as_i64().map(|n| n.clamp(0, 32) as i32);
-                    if p.ext.sight.plants != near {
-                        p.ext.sight.plants = near;
-                        p.ext.bare.clear();
-                        p.sent.clear();
-                        p.center = None;
-                        self.update_view(sid);
-                    }
-                }
-                "entity_distance" => p.ext.sight.entities = f.map(|n| n.clamp(8.0, 512.0)),
-                "player_distance" => p.ext.sight.players = f.map(|n| n.clamp(8.0, 512.0)),
-                "particle_distance" => p.ext.sight.particles = f.map(|n| n.clamp(0.0, 256.0)),
+                k if p.ext.sight.set(k, v) => sight = true,
                 "lock_inventory" => p.ext.lock_inventory = b.unwrap_or(false),
                 "held_slot" => {
                     let slot = v.as_u64().filter(|s| *s < 9).ok_or("bad held_slot")? as u8;
@@ -425,6 +409,9 @@ impl Server {
                 }
                 _ => unknown.push(k.clone()),
             }
+        }
+        if sight {
+            self.sight_changed(sid, &before);
         }
         if let Some(m) = gamemode {
             self.set_gamemode(sid, m);

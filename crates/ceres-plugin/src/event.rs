@@ -52,7 +52,10 @@ pub struct LoginEvent {
     pub verified: bool,
     pub address: String,
     pub op: bool,
+    /// {"os", "memory", "max_view", "graphics"}: see the page about the player
+    pub device: Value,
     refused: Option<String>,
+    sight: Value,
 }
 
 impl LoginEvent {
@@ -63,8 +66,17 @@ impl LoginEvent {
             verified: e["verified"] == true,
             address: text(&e["address"]),
             op: e["op"] == true,
+            device: e["device"].clone(),
             refused: None,
+            sight: Value::Null,
         }
+    }
+
+    /// How much of the world they get, before the first chunk is sent: view_distance,
+    /// plant_distance, entity_distance, player_distance and particle_distance, as in
+    /// [`Player::set`](crate::Player::set).
+    pub fn set_sight(&mut self, fields: Value) {
+        self.sight = fields;
     }
 
     /// Does not let them in; `reason` is what they see.
@@ -75,6 +87,8 @@ impl LoginEvent {
     pub(crate) fn finish(self) {
         if let Some(r) = self.refused {
             answer(false, vec![("reason", json!(r))]);
+        } else if !self.sight.is_null() {
+            answer(false, vec![("sight", self.sight)]);
         }
     }
 }
