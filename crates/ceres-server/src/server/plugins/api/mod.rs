@@ -232,7 +232,7 @@ impl Server {
             }
             "form" => {
                 if let Some(sid) = target {
-                    self.send_form(sid, plugin, &text("id"), &a["form"]);
+                    self.send_form(sid, plugin, &text("id"), &a["form"], &a["data"]);
                 }
             }
             "menu_close" => {

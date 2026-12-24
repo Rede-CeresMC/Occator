@@ -54,6 +54,8 @@ pub(crate) struct PendingForm {
     /// buttons (simple) or fields (custom)
     pub entries: usize,
     pub json: String,
+    /// what the plugin wants back with the answer
+    pub data: Value,
     pub at: u64,
 }
 
@@ -408,7 +410,7 @@ impl Server {
         self.players.iter().find(|(_, p)| p.state == State::Spawned && p.name.eq_ignore_ascii_case(name)).map(|(s, _)| *s)
     }
 
-    pub(super) fn send_form(&mut self, sid: SessionId, plugin: &str, id: &str, form: &Value) {
+    pub(super) fn send_form(&mut self, sid: SessionId, plugin: &str, id: &str, form: &Value, data: &Value) {
         let kind = form["type"].as_str().unwrap_or_default().to_string();
         let entries = match kind.as_str() {
             "form" => form["buttons"].as_array().map_or(0, |a| a.len()),
@@ -425,13 +427,15 @@ impl Server {
         let Some(p) = self.players.get_mut(&sid) else { return };
         // the same form again while the first is on its way: one X would not close both
         let now = self.ticks;
-        if p.forms.values().any(|f| f.json == json && now < f.at + SAME_FORM) {
+        if p.forms.values().any(|f| f.json == json && f.data == *data && now < f.at + SAME_FORM) {
             return;
         }
-        if p.forms.len() >= 16 {
-            return; // the client only shows one at a time anyway
+        // the client shows one at a time: one that was never answered gives its place to the new one
+        while p.forms.len() >= 16 {
+            let Some(oldest) = p.forms.iter().min_by_key(|(_, f)| f.at).map(|(id, _)| *id) else { break };
+            p.forms.remove(&oldest);
         }
-        p.forms.insert(form_id, PendingForm { plugin: plugin.to_string(), id: id.to_string(), kind, entries, json: json.clone(), at: now });
+        p.forms.insert(form_id, PendingForm { plugin: plugin.to_string(), id: id.to_string(), kind, entries, json: json.clone(), data: data.clone(), at: now });
         p.out.push(protocol::modal_form_request(form_id, &json));
     }
 
@@ -450,7 +454,7 @@ impl Server {
             _ => Value::Null,
         };
         if let Some(idx) = self.plugins.index_of(&f.plugin) {
-            self.plugin_event(idx, json!({"event": "form", "player": name, "form": f.id, "kind": f.kind, "response": valid}));
+            self.plugin_event(idx, json!({"event": "form", "player": name, "form": f.id, "kind": f.kind, "response": valid, "data": f.data}));
         }
     }
 

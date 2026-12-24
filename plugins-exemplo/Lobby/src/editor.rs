@@ -78,8 +78,7 @@ impl Lobby {
             let extra = v["rank"].as_f64().map(|r| format!(" {r}º {}", text(&v["stat"]))).unwrap_or_default();
             f.button(&format!("{name}§r§8{extra}\n§8{:.0}, {:.0}, {:.0}", v["pos"][0].as_f64().unwrap_or(0.0), v["pos"][1].as_f64().unwrap_or(0.0), v["pos"][2].as_f64().unwrap_or(0.0)))
         });
-        self.editing.insert(me.name.clone(), (kind, None));
-        me.send_form("edit_list", &form);
+        me.send_form("edit_list", &form.data(json!([kind, null, self.list(kind).len()])));
     }
 
     fn open_fields(&self, me: &Player, kind: usize, item: Option<usize>) {
@@ -89,7 +88,7 @@ impl Lobby {
             let shown = v.as_str().map(|s| s.replace('\n', "\\n")).unwrap_or_else(|| if v.is_null() { String::new() } else { v.to_string() });
             f.input(label, example, &shown)
         });
-        me.send_form("edit_fields", &form);
+        me.send_form("edit_fields", &form.data(json!([kind, item, self.list(kind).len()])));
     }
 
     fn place(me: &Player, kind: usize, v: &mut Value) {
@@ -108,7 +107,13 @@ impl Lobby {
         if !me.has_permission(crate::ADMIN) {
             return true;
         }
-        let at = self.editing.get(&me.name).copied();
+        // what the form is about came with it; someone else may have changed the list since
+        let about = form_data();
+        let at = about[0].as_u64().filter(|k| about[2] == self.list(*k as usize).len()).map(|k| (k as usize, about[1].as_u64().map(|i| i as usize)));
+        if about.is_array() && at.is_none() && *response != FormResponse::Closed {
+            me.send_message("§eO lobby mudou nesse meio-tempo. Abra o editor de novo.");
+            return true;
+        }
         match (form, response, at) {
             ("edit", FormResponse::Button(n), _) if (*n as usize) < KINDS.len() => self.open_list(me, *n as usize),
             ("edit", FormResponse::Button(_), _) => {
@@ -119,8 +124,8 @@ impl Lobby {
             }
             ("edit_list", FormResponse::Button(0), Some((kind, _))) => self.open_fields(me, kind, None),
             ("edit_list", FormResponse::Button(n), Some((kind, _))) => {
-                self.editing.insert(me.name.clone(), (kind, Some(*n as usize - 1)));
-                me.send_form("edit_item", &Form::simple(KINDS[kind].1, "").button("Mudar").button("Trazer para onde estou").button("Virar para onde olho").button("§cRemover"));
+                let about = json!([kind, *n - 1, self.list(kind).len()]);
+                me.send_form("edit_item", &Form::simple(KINDS[kind].1, "").button("Mudar").button("Trazer para onde estou").button("Virar para onde olho").button("§cRemover").data(about));
             }
             ("edit_item", FormResponse::Button(n), Some((kind, Some(i)))) => {
                 let mut list = self.list(kind);

@@ -56,7 +56,6 @@ struct Lobby {
     texts: Vec<(Entity, String)>,
     statues: Vec<Statue>,
     /// list and item each admin is changing
-    editing: BTreeMap<String, (usize, Option<usize>)>,
     pads: Vec<Pad>,
     /// when each player was last thrown
     thrown: BTreeMap<String, u64>,
@@ -391,7 +390,6 @@ impl Plugin for Lobby {
     fn on_quit(&mut self, player: &Player) {
         self.thrown.remove(&player.name);
         self.boards.remove(&player.name);
-        self.editing.remove(&player.name);
         // only the skins of who is shown are worth keeping
         if !self.statues.is_empty() {
             self.refresh_statues();

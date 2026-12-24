@@ -122,6 +122,11 @@ impl BedWars {
         if self.config.core.is_empty() { None } else { call_plugin(&self.config.core, request, data).ok() }
     }
 
+    /// In a match of another plugin.
+    fn is_elsewhere(&mut self, player: &Player) -> bool {
+        self.game_of(player).is_none() && self.ask_core("playing", json!({"player": player.name})).is_some_and(|m| m.is_string())
+    }
+
     /// Not in a match, and in the lobby.
     fn is_ours(&self, player: &Player) -> bool {
         player.info().is_some_and(|p| p.world == self.home)
@@ -129,6 +134,9 @@ impl BedWars {
 
     /// The leader of a party takes everyone along; the others wait for the leader.
     fn play(&mut self, player: &Player, mode: Mode, map: Option<&str>) {
+        if self.is_elsewhere(player) {
+            return player.send_message("§cVocê já está em outra partida. Saia dela primeiro.");
+        }
         let party = self.ask_core("party", json!({"player": player.name})).unwrap_or_default();
         let members: Vec<Player> = party["members"].as_array().into_iter().flatten().filter_map(|m| m.as_str().map(Player::new)).collect();
         if members.len() < 2 {
@@ -139,7 +147,7 @@ impl BedWars {
         }
         self.play_alone(player, mode, map, None);
         for m in members.into_iter().filter(|m| m != player && m.is_online()) {
-            if self.game_of(&m).is_some_and(|g| !g.is_out(&m)) {
+            if self.is_elsewhere(&m) || self.game_of(&m).is_some_and(|g| !g.is_out(&m)) {
                 player.send_message(&format!("§e{}§c já está em outra partida.", m.name));
             } else if self.game_of(player).is_some() {
                 self.play_alone(&m, mode, map, Some(player));
@@ -287,8 +295,9 @@ impl BedWars {
             }
             "watch" => {
                 let Some(g) = self.game_of(player) else { return };
-                let form = g.alive_names().iter().fold(Form::simple("Assistir", "Quem você quer acompanhar?"), |f, (_, label)| f.button(label));
-                player.send_form("watch", &form);
+                let alive = g.alive_names();
+                let form = alive.iter().fold(Form::simple("Assistir", "Quem você quer acompanhar?"), |f, (_, label)| f.button(label));
+                player.send_form("watch", &form.data(json!(alive.iter().map(|(p, _)| &p.name).collect::<Vec<_>>())));
             }
             _ => {
                 if let Some(g) = self.game_of(player) {
@@ -510,7 +519,11 @@ impl Plugin for BedWars {
         if form == "team" {
             return g.change_team(player, n as usize);
         }
-        if let Some(info) = g.alive_names().get(n as usize).filter(|_| g.is_out(player)).and_then(|(p, _)| p.info()) {
+        if form != "watch" || !g.is_out(player) {
+            return;
+        }
+        let wanted = form_data()[n as usize].clone();
+        if let Some(info) = g.alive_names().iter().find(|(p, _)| wanted == p.name.as_str()).and_then(|(p, _)| p.info()) {
             player.teleport_to(&World::new(info.world), info.pos, info.yaw, info.pitch);
         }
     }

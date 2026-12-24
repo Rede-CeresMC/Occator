@@ -171,7 +171,7 @@ impl Player {
 
     /// Shows a form (window with buttons or fields). The answer comes in [`Plugin::on_form`].
     pub fn send_form(&self, id: &str, form: &Form) {
-        call(json!({"op": "form", "player": self.name, "id": id, "form": form.0}));
+        call(json!({"op": "form", "player": self.name, "id": id, "form": form.0, "data": form.1}));
     }
 
     /// Closes this player's menu, if it has one.
@@ -259,23 +259,40 @@ impl Menu {
 /// A form: a window with buttons ([`Form::simple`]), yes/no ([`Form::modal`]) or fields
 /// ([`Form::custom`]).
 #[derive(Debug, Clone)]
-pub struct Form(Value);
+pub struct Form(Value, Value);
+
+thread_local! {
+    static FORM_DATA: std::cell::RefCell<Value> = const { std::cell::RefCell::new(Value::Null) };
+}
+
+/// What the form being answered was sent with ([`Form::data`]). Only inside [`Plugin::on_form`].
+pub fn form_data() -> Value {
+    FORM_DATA.with(|d| d.borrow().clone())
+}
 
 impl Form {
     /// Text and a list of buttons; the answer is [`FormResponse::Button`].
     pub fn simple(title: &str, content: &str) -> Self {
-        Form(json!({"type": "form", "title": title, "content": content, "buttons": []}))
+        Form(json!({"type": "form", "title": title, "content": content, "buttons": []}), Value::Null)
     }
 
     /// Text and two buttons; the answer is [`FormResponse::Modal`] (true = first button).
     pub fn modal(title: &str, content: &str, yes: &str, no: &str) -> Self {
-        Form(json!({"type": "modal", "title": title, "content": content, "button1": yes, "button2": no}))
+        Form(json!({"type": "modal", "title": title, "content": content, "button1": yes, "button2": no}), Value::Null)
     }
 
     /// Fields (text boxes, switches, sliders, lists); the answer is [`FormResponse::Custom`],
     /// one value per field in order.
     pub fn custom(title: &str) -> Self {
-        Form(json!({"type": "custom_form", "title": title, "content": []}))
+        Form(json!({"type": "custom_form", "title": title, "content": []}), Value::Null)
+    }
+
+    /// Something to have back with the answer, through [`form_data`]: what each button means, the
+    /// player it is about. It stays on the server. Keep it here and not in the plugin: with two forms
+    /// open, each answer comes with its own.
+    pub fn data(mut self, data: Value) -> Self {
+        self.1 = data;
+        self
     }
 
     pub fn button(mut self, text: &str) -> Self {
@@ -989,7 +1006,9 @@ pub fn dispatch(plugin: &mut dyn Plugin, event: &[u8]) {
                 ("custom_form", Value::Array(a)) => FormResponse::Custom(a.clone()),
                 _ => FormResponse::Closed,
             };
-            plugin.on_form(&player(), e["form"].as_str().unwrap_or_default(), response)
+            FORM_DATA.with(|d| *d.borrow_mut() = e["data"].clone());
+            plugin.on_form(&player(), e["form"].as_str().unwrap_or_default(), response);
+            FORM_DATA.with(|d| *d.borrow_mut() = Value::Null);
         }
         _ => {}
     }
