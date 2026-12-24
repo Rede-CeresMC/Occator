@@ -115,7 +115,8 @@ impl Builder<'_> {
     }
 }
 
-/// A stable UUID for a name.
+/// A stable UUID for a name. Two mods may share a namespace, so the seed has the name of the mod too:
+/// a client that gets two packs with one uuid asks for it twice and is thrown out.
 fn uuid(seed: &str) -> String {
     let a = fnv1_64(seed.as_bytes());
     let b = fnv1_64(format!("{seed}/2").as_bytes());
@@ -264,8 +265,8 @@ pub(super) fn build(
     b.json(
         "manifest.json",
         json!({"format_version": 2,
-            "header": {"name": name, "description": "Occator", "uuid": uuid(&format!("occator/{ns}")), "version": version, "min_engine_version": [1, 21, 0]},
-            "modules": [{"type": "resources", "uuid": uuid(&format!("occator/{ns}/resources")), "version": version}]}),
+            "header": {"name": name, "description": "Occator", "uuid": uuid(&format!("occator/{ns}/{name}")), "version": version, "min_engine_version": [1, 21, 0]},
+            "modules": [{"type": "resources", "uuid": uuid(&format!("occator/{ns}/{name}/resources")), "version": version}]}),
     );
     b.files
 }
