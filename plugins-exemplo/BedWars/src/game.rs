@@ -203,10 +203,11 @@ pub struct Game {
     pub results: Vec<(String, &'static str)>,
     /// told to the other plugins as it is (for effects)
     pub news: Vec<(&'static str, Value)>,
-    /// player -> block of their cage, instead of the glass of the team
+    /// player -> block of their cage, instead of the glass of the team; "entity:my:ship" is a model
+    /// of a mod standing on the floor of the cage, with nobody seeing the walls
     pub cage_blocks: BTreeMap<String, String>,
-    /// cages standing and what they are made of
-    cages: Vec<(Spot, String)>,
+    /// cages standing, what they are made of and the model of those that have one
+    cages: Vec<(Spot, String, Option<Entity>)>,
     /// smaller deeds, for missions of other plugins: (player, what)
     pub deeds: Vec<(String, String)>,
     /// who must go back to the lobby
@@ -351,6 +352,7 @@ impl Game {
         if self.team_members(team).count() >= self.arena.mode.team_size() {
             return player.send_message("§cEsse time está cheio.");
         }
+        self.free_cage(i);
         let shown = self.members.remove(i).shown;
         self.join(player, &shown, Some(team), true);
     }
@@ -370,15 +372,10 @@ impl Game {
         let count = |t: usize| self.team_members(t).count();
         let emptiest = (0..self.teams.len()).filter(|t| count(*t) < size).min_by_key(|t| count(*t));
         let Some(team) = wanted.or(emptiest) else { return false };
-        let spec = &self.arena.teams[team];
         // the first cage of the team nobody is in
         let place = (0..size).find(|n| !self.team_members(team).any(|m| m.cage == *n)).unwrap_or(0);
-        let cage = spec.cages.get(place).copied().unwrap_or_else(|| {
-            let mut s = spec.spawn;
-            s.pos[1] += 4.0;
-            s.pos[0] += place as f64 * 4.0;
-            s
-        });
+        let cage = self.cage_spot(team, place);
+        let spec = &self.arena.teams[team];
         let color = spec.color;
         let block = self.cage_blocks.get(&player.name).cloned().unwrap_or_else(|| color.block("stained_glass"));
         self.cage(cage, &block);
@@ -487,6 +484,7 @@ impl Game {
         match self.phase {
             Phase::Waiting(_) => {
                 self.say(&format!("{label} §esaiu §7({}/{})", self.members.len() - 1, self.arena.max_players()));
+                self.free_cage(i);
                 self.members.remove(i);
             }
             Phase::Running => {
@@ -536,18 +534,72 @@ impl Game {
 
     // ---- cages
 
-    fn cage(&mut self, at: Spot, block: &str) {
-        while let Some(i) = self.cages.iter().position(|(c, _)| cell(c.pos) == cell(at.pos)) {
-            let (at, old) = self.cages.remove(i);
-            self.uncage(at, &old);
-        }
-        let _ = self.world.fill(moved(at, [-1, -1, -1]), moved(at, [1, 3, 1]), block, Some("minecraft:air"));
-        let _ = self.world.fill(moved(at, [0, 0, 0]), moved(at, [0, 2, 0]), "minecraft:air", Some(block));
-        self.cages.push((at, block.into()));
+    fn cage_spot(&self, team: usize, place: usize) -> Spot {
+        let spec = &self.arena.teams[team];
+        spec.cages.get(place).copied().unwrap_or_else(|| {
+            let mut s = spec.spawn;
+            s.pos[1] += 4.0;
+            s.pos[0] += place as f64 * 4.0;
+            s
+        })
     }
 
-    fn uncage(&self, at: Spot, block: &str) {
+    /// Takes away the cage of somebody who leaves before the match.
+    fn free_cage(&mut self, member: usize) {
+        let m = &self.members[member];
+        let spot = cell(self.cage_spot(m.team, m.cage).pos);
+        if let Some(i) = self.cages.iter().position(|(c, ..)| cell(c.pos) == spot) {
+            let (at, block, model) = self.cages.remove(i);
+            self.uncage(at, &block, model);
+        }
+    }
+
+    fn cage(&mut self, at: Spot, block: &str) {
+        while let Some(i) = self.cages.iter().position(|(c, ..)| cell(c.pos) == cell(at.pos)) {
+            let (at, old, model) = self.cages.remove(i);
+            self.uncage(at, &old, model);
+        }
+        let mut model = None;
+        let block = match block.strip_prefix("entity:") {
+            Some(kind) => {
+                let [x, y, z] = cell(at.pos).map(f64::from);
+                // the origin of the model is the bottom of the floor
+                match Entity::of_type(kind).facing(at.yaw, 0.0).spawn(&self.world, [x + 0.5, y - 1.0, z + 0.5]) {
+                    Ok(e) => {
+                        model = Some(e);
+                        "minecraft:barrier"
+                    }
+                    Err(e) => {
+                        log(&format!("cage {kind}: {e}"));
+                        "minecraft:glass"
+                    }
+                }
+            }
+            None => block,
+        };
+        let _ = self.world.fill(moved(at, [-1, -1, -1]), moved(at, [1, 3, 1]), block, Some("minecraft:air"));
+        let _ = self.world.fill(moved(at, [0, 0, 0]), moved(at, [0, 2, 0]), "minecraft:air", Some(block));
+        self.cages.push((at, block.into(), model));
+    }
+
+    fn uncage(&self, at: Spot, block: &str, model: Option<Entity>) {
+        if let Some(e) = model {
+            e.remove();
+        }
         let _ = self.world.fill(moved(at, [-1, -1, -1]), moved(at, [1, 3, 1]), "minecraft:air", Some(block));
+    }
+
+    /// The models that have a "launch" animation (`animation.<id with a dot>.launch`) play it until the
+    /// match starts; the others ignore it.
+    fn launch_cages(&self) {
+        for (player, kind) in &self.cage_blocks {
+            let Some(kind) = kind.strip_prefix("entity:") else { continue };
+            let Some(m) = self.members.iter().find(|m| m.player.name == *player) else { continue };
+            let at = self.cage_spot(m.team, m.cage);
+            if let Some((_, _, Some(e))) = self.cages.iter().find(|(c, ..)| cell(c.pos) == cell(at.pos)) {
+                e.animate(&format!("animation.{}.launch", kind.replace(':', ".")));
+            }
+        }
     }
 
     // ---- the clock
@@ -596,6 +648,9 @@ impl Game {
                 if n <= 5 || n % 10 == 0 {
                     self.say(&format!("§eA partida começa em §c{n}§e segundo{}.", plural(n)));
                 }
+                if n == 4 {
+                    self.launch_cages();
+                }
                 if n <= 5 {
                     self.title(&format!("§c{n}"), "§ePrepare-se!");
                     self.sound("note.pling", 1.0);
@@ -623,8 +678,8 @@ impl Game {
     }
 
     fn start(&mut self) {
-        for (at, block) in std::mem::take(&mut self.cages) {
-            self.uncage(at, &block);
+        for (at, block, model) in std::mem::take(&mut self.cages) {
+            self.uncage(at, &block, model);
         }
         for t in 0..self.teams.len() {
             self.teams[t].playing = self.team_members(t).count() > 0;
