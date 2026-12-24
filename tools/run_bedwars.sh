@@ -2,6 +2,7 @@
 # The BedWars example plugin played by bots, on its own server (port 19240, target/bedwars-run).
 # tools/run_bedwars.sh            a small arena the test builds itself
 # tools/run_bedwars.sh teams      four bots, two teams
+# tools/run_bedwars.sh cheats       what a cheating client may try
 # tools/run_bedwars.sh many [rounds] all the solo maps of this folder at once, 8 bots in each
 # tools/run_bedwars.sh full [rounds] the same with every map in its biggest mode (144 bots)
 # tools/run_bedwars.sh real [map] the arenas and maps of this folder (plugin_data/BedWars, worlds/)
@@ -52,6 +53,7 @@ status=0
 TEST=tools/bedwars_test.py
 if [ "${1:-}" = teams ]; then TEST=tools/bedwars_teams_test.py; fi
 if [ "${1:-}" = many ]; then TEST=tools/bedwars_many_test.py; fi
+if [ "${1:-}" = cheats ]; then TEST=tools/bedwars_cheats_test.py; fi
 export SERVER_PID=$SERVER
 CERES_PORT=$PORT python -I "$TEST" "$@" || status=1
 if grep -E "bad packet|panicked|failed during|unknown item|\[BedWars\].*:" "$RUN/server.out"; then status=1; fi
