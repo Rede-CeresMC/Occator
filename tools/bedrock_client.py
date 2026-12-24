@@ -233,7 +233,7 @@ class Client:
         self.received.append((pid, data))
         if pid == 0x8f:
             self.compression = True
-            auth = json.dumps({"AuthenticationType": 2, "Certificate": "{}", "Token": ""}).encode()
+            auth = json.dumps({"AuthenticationType": 2, "Certificate": "{}", "Token": getattr(self, "token", "")}).encode()
             cd = jwt({"ThirdPartyName": self.name, "SkinId": "test", "SkinImageWidth": 64, "SkinImageHeight": 64,
                       "SkinData": base64.b64encode(getattr(self, "skin", None) or bytes(64 * 64 * 4)).decode(), "DeviceOS": 8, "DeviceId": "bot", **getattr(self, "device", {})}).encode()
             blob = struct.pack("<I", len(auth)) + auth + struct.pack("<I", len(cd)) + cd

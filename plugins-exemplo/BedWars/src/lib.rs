@@ -334,6 +334,17 @@ const OURS: [&str; 8] = [
 ];
 
 impl Plugin for BedWars {
+    /// The core tells when someone comes back with another gamertag.
+    fn on_plugin_event(&mut self, _from: &str, name: &str, data: &Value) {
+        if let ("renamed", Some(from), Some(to)) = (name, data["from"].as_str(), data["to"].as_str()) {
+            if let Some(s) = self.stats.remove(from) {
+                self.stats.insert(to.into(), s);
+                self.stats_changed = true;
+            }
+            shop::Favorites::rename(from, to);
+        }
+    }
+
     fn on_enable(&mut self) {
         self.home = World::loaded().first().map(|w| w.name.clone()).unwrap_or_default();
         self.load();

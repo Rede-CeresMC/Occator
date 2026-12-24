@@ -165,6 +165,14 @@ impl Favorites {
         Favorites { slots, editing: false, pending: None }
     }
 
+    pub fn rename(from: &str, to: &str) {
+        let mut all = Storage::read_json(FAVORITES);
+        if let Some(f) = all.as_object_mut().and_then(|o| o.remove(from)) {
+            all[to] = f;
+            let _ = Storage::write_json(FAVORITES, &all);
+        }
+    }
+
     pub fn save(&self, player: &str) {
         let mut all = Storage::read_json(FAVORITES);
         if !all.is_object() {
