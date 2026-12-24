@@ -198,3 +198,15 @@ player.camera_at([0.5, 120.0, 40.5], CameraLook::At([0.5, 70.0, 0.5]), 5.0);</co
   <tr><td><code>close_menu()</code></td><td><a href="items-menus.html#close_menu">Menus</a></td></tr>
   <tr><td><code>send_form(id, &amp;Form)</code></td><td><a href="forms.html">Forms</a></td></tr>
 </table>
+
+<h2 id="performance">Weak phones</h2>
+<p>A device draws everything the server sends. These fields of <code>set</code> cut that down for one player; <code>null</code> goes back to what the server says:</p>
+<table>
+  <tr><th>Field</th><th>Meaning</th></tr>
+  <tr><td><code>view_distance</code></td><td>chunks</td></tr>
+  <tr><td><code>plant_distance</code></td><td>chunks; further ones come without grass and flowers, and come back whole when the player gets close</td></tr>
+  <tr><td><code>entity_distance</code></td><td>blocks, for entities of plugins and mobs</td></tr>
+  <tr><td><code>player_distance</code></td><td>blocks, for the other players (without it, everyone in the world). Not for fights</td></tr>
+  <tr><td><code>particle_distance</code></td><td>blocks, for the particles of plugins</td></tr>
+</table>
+<p><code>player.info()?.raw["device"]</code> tells the device: <code>os</code> (1 Android, 2 iOS, 7 Windows), <code>memory</code> (0 not told, 1 very little to 5 a lot), <code>max_view</code> and <code>graphics</code>.</p>

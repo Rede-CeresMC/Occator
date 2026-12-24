@@ -144,7 +144,7 @@ Os eventos de bloco também vêm sem jogador (`player.name` vazio) quando não f
   - `give(item)` e `clear_inventory()`;
   - `transfer(endereço, porta)`: manda para outro servidor (atrás da proxy, o endereço pode ser o nome do servidor);
   - `open_menu(menu)`, `set_menu_item(slot, item)`, `close_menu()`;
-  - `send_form(id, form)`;
+  - `send_form(id, form)`; `form.data(json)` guarda dados que voltam em `form_data()` dentro do `on_form`;
   - `set_scoreboard(título, &[linhas])` e `clear_scoreboard()`: placar na lateral, até 15 linhas, de cima para baixo;
   - `set_bossbar(título, progresso 0.0 a 1.0, cor)` e `clear_bossbar()`.
 - **Itens (`Item`):** `Item::new("minecraft:...")` com `.count(n)`, `.meta(n)`, `.name("§a...")` e `.lore(&[...])`.

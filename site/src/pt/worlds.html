@@ -15,7 +15,7 @@
   <tr><td><code>.delete()</code></td><td>apaga um mundo fechado que um plugin criou ou copiou (nunca um que você colocou lá)</td></tr>
   <tr><td><code>.players()</code></td><td>quem está nele</td></tr>
   <tr><td><code>.entities()</code></td><td>o resto que está nele: o que os plugins puseram e os animais e monstros. Cada um traz <code>entity</code>, <code>kind</code> (<code>"minecraft:pig"</code>, ou <code>"text"</code>, <code>"item"</code>, <code>"block"</code>, <code>"person"</code>), <code>name</code>, <code>plugin</code> (<code>None</code> nos animais) e <code>pos</code></td></tr>
-  <tr><td><code>.set(json!({"time": 6000, "daylight": false}))</code></td><td><code>time</code>, <code>daylight</code>, <code>autosave</code>, <code>spawn</code></td></tr>
+  <tr><td><code>.set(json!({"time": 6000, "daylight": false}))</code></td><td><code>time</code>, <code>daylight</code>, <code>autosave</code>, <code>spawn</code>, <code>view_distance</code> (chunks vistos neste mundo; <code>null</code>: como o servidor diz)</td></tr>
   <tr><td><code>.block(x, y, z)</code></td><td>nome de um bloco</td></tr>
   <tr><td><code>.block_state(x, y, z)</code></td><td>o bloco com os estados: <code>"minecraft:oak_stairs[weirdo_direction=2,upside_down_bit=true]"</code>. Esse texto serve em todo lugar que pede um bloco (<code>set_block</code>, <code>fill</code>, <code>set_blocks</code>…); os estados que você não citar ficam no normal</td></tr>
   <tr><td><code>.top_block(x, z, solid)</code></td><td>o bloco mais alto da coluna e o nome dele; com <code>solid</code>, o mais alto em que dá para pisar</td></tr>

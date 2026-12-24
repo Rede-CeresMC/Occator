@@ -38,6 +38,8 @@ mkdir worlds            # put world folders with level.dat + db/ here
   <tr><td><code>level-name</code></td><td><code>world</code></td><td>the default world folder in <code>worlds/</code></td></tr>
   <tr><td><code>load-worlds</code></td><td><code>all</code></td><td>worlds opened when the server starts, separated by commas (the default one always is). Leave out the maps that plugins load by themselves, such as minigame arenas</td></tr>
   <tr><td><code>view-distance</code></td><td><code>10</code></td><td>chunks around each player (2–32)</td></tr>
+  <tr><td><code>view-distance.&lt;world&gt;</code></td><td></td><td>the distance in one world only: <code>view-distance.Lobby=16</code></td></tr>
+  <tr><td><code>entity-distance</code></td><td><code>64</code></td><td>how many blocks away players get mobs, floating text and the other entities (big ones, from further)</td></tr>
   <tr><td><code>white-list</code></td><td><code>off</code></td><td>only names in the whitelist can join</td></tr>
   <tr><td><code>pvp</code></td><td><code>on</code></td><td>players can hurt each other</td></tr>
   <tr><td><code>anticheat</code></td><td><code>alert</code></td><td><code>off</code>, <code>alert</code> or <code>on</code>: see <a href="anticheat.html">anti-cheat</a></td></tr>

@@ -69,6 +69,15 @@ player.send_form("perfil", &amp;form);</code></pre>
     }
 }</code></pre>
 
+<h2 id="data">Dados do formulário</h2>
+<p>Quando os botões vêm de uma lista (jogadores, ilhas, itens à venda), guarde a lista <strong>no formulário</strong>, não no plugin: ela volta com a resposta. Assim um segundo menu aberto por cima, ou a lista mudando enquanto o jogador lê, nunca troca o alvo do botão.</p>
+<pre><code class="language-rust">let form = nomes.iter().fold(Form::simple("Ir até", ""), |f, n| f.button(n));
+player.send_form("ir", &amp;form.data(json!(nomes)));
+
+// na resposta: form_data() só vale dentro de on_form
+("ir", FormResponse::Button(n)) =&gt; if let Some(nome) = form_data()[n as usize].as_str() { /* ... */ }</code></pre>
+<p>O jogador não recebe nem consegue mudar esses dados. Confira de novo o que pode ter mudado: o jogador ainda está online? O preço ainda é esse?</p>
+
 <h2 id="validation">O que o servidor confere</h2>
 <p>A resposta vem do cliente do jogador, então o servidor confere com o formulário que mandou antes de entregar para você:</p>
 <ul>
@@ -82,7 +91,7 @@ player.send_form("perfil", &amp;form);</code></pre>
 <h2 id="limits">Limites</h2>
 <ul>
   <li>O JSON de um formulário pode ter no máximo 256 KB; formulários maiores não são enviados.</li>
-  <li>No máximo 16 formulários esperando resposta por jogador; os seguintes não são enviados. O cliente mostra um de cada vez.</li>
+  <li>No máximo 16 formulários esperando resposta por jogador; quando chega mais um, o mais antigo é esquecido. O cliente mostra um de cada vez.</li>
   <li>Formulários ainda abertos quando o plugin é desligado são esquecidos: as respostas são ignoradas.</li>
   <li>A resposta volta para o plugin que mandou o formulário, mesmo que outro plugin tenha aberto um formulário depois.</li>
 </ul>

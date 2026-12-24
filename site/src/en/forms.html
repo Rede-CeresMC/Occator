@@ -69,6 +69,15 @@ player.send_form("profile", &amp;form);</code></pre>
     }
 }</code></pre>
 
+<h2 id="data">Data of the form</h2>
+<p>When the buttons come from a list (players, islands, items for sale), keep the list <strong>in the form</strong>, not in the plugin: it comes back with the answer. A second menu opened on top, or the list changing while the player reads, then never changes what a button points to.</p>
+<pre><code class="language-rust">let form = names.iter().fold(Form::simple("Go to", ""), |f, n| f.button(n));
+player.send_form("go", &amp;form.data(json!(names)));
+
+// in the answer: form_data() only works inside on_form
+("go", FormResponse::Button(n)) =&gt; if let Some(name) = form_data()[n as usize].as_str() { /* ... */ }</code></pre>
+<p>The player neither gets this data nor can change it. Check again what may have changed: is that player still online? Is that still the price?</p>
+
 <h2 id="validation">What the server checks</h2>
 <p>The answer comes from the player's client, so the server checks it against the form it sent before giving it to you:</p>
 <ul>
@@ -82,7 +91,7 @@ player.send_form("profile", &amp;form);</code></pre>
 <h2 id="limits">Limits</h2>
 <ul>
   <li>A form's JSON can be at most 256 KB; bigger forms are not sent.</li>
-  <li>At most 16 forms can wait for an answer per player; more are not sent. The client shows one at a time.</li>
+  <li>At most 16 forms can wait for an answer per player; when one more comes, the oldest is forgotten. The client shows one at a time.</li>
   <li>Forms still open when the plugin is disabled are forgotten: their answers are ignored.</li>
   <li>The answer goes back to the plugin that sent the form, even if another plugin opened a form later.</li>
 </ul>

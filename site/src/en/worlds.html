@@ -15,7 +15,7 @@
   <tr><td><code>.delete()</code></td><td>deletes a closed world that a plugin made or copied (never one you put there)</td></tr>
   <tr><td><code>.players()</code></td><td>who is in it</td></tr>
   <tr><td><code>.entities()</code></td><td>everything else in it: what plugins put there and the animals and monsters. Each has <code>entity</code>, <code>kind</code> (<code>"minecraft:pig"</code>, or <code>"text"</code>, <code>"item"</code>, <code>"block"</code>, <code>"person"</code>), <code>name</code>, <code>plugin</code> (<code>None</code> for animals) and <code>pos</code></td></tr>
-  <tr><td><code>.set(json!({"time": 6000, "daylight": false}))</code></td><td><code>time</code>, <code>daylight</code>, <code>autosave</code>, <code>spawn</code></td></tr>
+  <tr><td><code>.set(json!({"time": 6000, "daylight": false}))</code></td><td><code>time</code>, <code>daylight</code>, <code>autosave</code>, <code>spawn</code>, <code>view_distance</code> (chunks seen in this world; <code>null</code>: as the server says)</td></tr>
   <tr><td><code>.block(x, y, z)</code></td><td>name of a block</td></tr>
   <tr><td><code>.block_state(x, y, z)</code></td><td>the block with its states: <code>"minecraft:oak_stairs[weirdo_direction=2,upside_down_bit=true]"</code>. This text works wherever a block is asked for (<code>set_block</code>, <code>fill</code>, <code>set_blocks</code>…); the states you leave out are the usual ones</td></tr>
   <tr><td><code>.top_block(x, z, solid)</code></td><td>the highest block of a column and its name; with <code>solid</code>, the highest one that holds a player</td></tr>

@@ -198,3 +198,15 @@ player.camera_at([0.5, 120.0, 40.5], CameraLook::At([0.5, 70.0, 0.5]), 5.0);</co
   <tr><td><code>close_menu()</code></td><td><a href="items-menus.html#close_menu">Menus</a></td></tr>
   <tr><td><code>send_form(id, &amp;Form)</code></td><td><a href="forms.html">Formulários</a></td></tr>
 </table>
+
+<h2 id="performance">Celulares fracos</h2>
+<p>O aparelho desenha tudo o que o servidor manda. Estes campos de <code>set</code> diminuem isso para um jogador só; <code>null</code> volta ao que o servidor diz:</p>
+<table>
+  <tr><th>Campo</th><th>Significado</th></tr>
+  <tr><td><code>view_distance</code></td><td>chunks</td></tr>
+  <tr><td><code>plant_distance</code></td><td>chunks; os mais longe vêm sem grama e flores, e voltam inteiros quando o jogador chega perto</td></tr>
+  <tr><td><code>entity_distance</code></td><td>blocos, para entidades de plugins e mobs</td></tr>
+  <tr><td><code>player_distance</code></td><td>blocos, para os outros jogadores (sem ele, todos do mundo). Não use em luta</td></tr>
+  <tr><td><code>particle_distance</code></td><td>blocos, para as partículas de plugins</td></tr>
+</table>
+<p><code>player.info()?.raw["device"]</code> diz o aparelho: <code>os</code> (1 Android, 2 iOS, 7 Windows), <code>memory</code> (0 não informou, 1 muito pouca a 5 muita), <code>max_view</code> e <code>graphics</code>.</p>
