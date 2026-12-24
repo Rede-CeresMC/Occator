@@ -20,6 +20,10 @@ pub(crate) struct PlayerExt {
     /// entity ids taken away from this one because they are far (sight.rs)
     pub far: HashSet<i64>,
     pub sight: Sight,
+    /// came through one of the `proxies`
+    pub proxied: bool,
+    /// what the proxy measured to the player (ms)
+    pub proxy_ping: Option<u32>,
     pub device: Device,
     /// chunks sent without their small plants
     pub bare: HashSet<(i32, i32)>,
@@ -69,6 +73,8 @@ impl Default for PlayerExt {
             hidden: HashSet::new(),
             far: HashSet::new(),
             sight: Sight::default(),
+            proxied: false,
+            proxy_ping: None,
             device: Device::default(),
             bare: HashSet::new(),
             on_ground: true,

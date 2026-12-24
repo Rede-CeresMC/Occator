@@ -24,7 +24,7 @@ Player::new("Steve").send_message("§eHi from the console!");</code></pre>
 
 <h3 id="proxy_value"><code>proxy_value</code></h3>
 <div class="sig">fn proxy_value(&amp;self, channel: &amp;str) -&gt; Option&lt;String&gt;</div>
-<p>The latest value the proxy (WaterdogPE with the CeresTroca plugin) sent on a <code>ceres:*</code> channel through <strong>this player's</strong> connection: what the proxy knows about the player. Today it sends <code>ceres:beta</code> to the lobby (<code>"1"</code> = bought the Semi-Anarquia beta, <code>"0"</code> = did not). <code>None</code> outside the proxy or before the first message. For values about the whole network, see the free function <a href="functions.html#proxy_value"><code>proxy_value</code></a>.</p>
+<p>The latest value the proxy (WaterdogPE with the CeresTroca plugin) sent on a <code>ceres:*</code> channel through <strong>this player's</strong> connection: what the proxy knows about the player. Today it sends <code>ceres:beta</code> to the lobby (<code>"1"</code> = bought the Semi-Anarquia beta, <code>"0"</code> = did not). <code>None</code> outside the proxy or before the first message. For values about the whole network, see the free function <a href="functions.html#proxy_value"><code>proxy_value</code></a>. It only counts when the proxy is in <code>proxies</code> (server.properties).</p>
 <pre><code class="language-rust">if player.proxy_value("ceres:beta").as_deref() == Some("1") {
     player.transfer("anarquia", 19132);
 }</code></pre>

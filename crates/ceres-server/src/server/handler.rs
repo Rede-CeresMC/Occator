@@ -105,7 +105,10 @@ impl Server {
 
                 // Xbox Live verification: the token's gamertag and XUID replace whatever the client claims
                 let keys = self.auth_keys.read().unwrap().clone();
-                if keys.is_none() && self.cfg.xbox_auth {
+                // A proxy of ours checked the account and says whose it is (WaterdogPE, use_login_extras)
+                let from = self.players[&sid].addr.ip().to_canonical();
+                let proxied = self.cfg.proxies.contains(&from).then(|| proxy_word(&cd)).flatten();
+                if keys.is_none() && self.cfg.xbox_auth && proxied.is_none() {
                     // Mojang's keys are still downloading (server just started): hold the login
                     // one held login per session, and a bounded queue overall
                     self.pending_logins.retain(|(other, _, _)| *other != sid);
@@ -125,6 +128,16 @@ impl Server {
                 }
                 let mut cpk = None;
                 let verified = match result {
+                    _ if proxied.is_some() => {
+                        let (id, address) = proxied.unwrap();
+                        xuid = id;
+                        let p = self.players.get_mut(&sid).unwrap();
+                        p.ext.proxied = true;
+                        if let Some(address) = address {
+                            p.addr.set_ip(address); // bans and plugins see the player's, not the proxy's
+                        }
+                        true
+                    }
                     Ok(v) => {
                         name = v.gamertag;
                         xuid = v.xuid;
@@ -278,7 +291,13 @@ impl Server {
                 // ScriptMessage: the proxy talks to the server through the player's connection ("ceres:*")
                 let channel = r.string()?;
                 let value = r.string()?;
-                if channel.starts_with("ceres:") && channel != "ceres:ping" && value.len() <= 4096 {
+                // only from the proxy: a player who is not behind it could say anything
+                if !self.players[&sid].ext.proxied {
+                } else if channel == "ceres:ping" {
+                    // here only the way to the proxy is measured
+                    let ping = value.parse::<u32>().ok().filter(|v| *v < 100_000);
+                    self.players.get_mut(&sid).unwrap().ext.proxy_ping = ping;
+                } else if channel.starts_with("ceres:") && value.len() <= 4096 {
                     // per player (what the proxy knows about this player, e.g. "ceres:beta") and per server
                     if let Some(p) = self.players.get_mut(&sid) {
                         if p.proxy_values.len() < 32 || p.proxy_values.contains_key(&channel) {
@@ -481,6 +500,12 @@ pub(crate) fn jwt_payload(token: &[u8]) -> Option<serde_json::Value> {
     let part = s.split('.').nth(1)?;
     let bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(part.trim_end_matches('=')).ok()?;
     serde_json::from_slice(&bytes).ok()
+}
+
+/// The XUID and address a proxy wrote in the client data of the login.
+fn proxy_word(cd: &serde_json::Value) -> Option<(String, Option<std::net::IpAddr>)> {
+    let xuid = cd["Waterdog_XUID"].as_str().filter(|x| (1..=20).contains(&x.len()) && x.bytes().all(|b| b.is_ascii_digit()))?;
+    Some((xuid.to_string(), cd["Waterdog_IP"].as_str().and_then(|a| a.parse().ok())))
 }
 
 /// Extracts `(displayName, XUID, identityUUID)` from the Xbox/OpenID login auth JSON if present.

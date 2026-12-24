@@ -167,9 +167,9 @@ class Client:
         # a server that wants proof of our address gives a cookie, to be sent back
         cookie = d[26:30] + b"\x00" if d[25] else b""
         mtu = struct.unpack(">H", d[-2:])[0]
-        port = self.addr[1]
+        port, guid = self.addr[1], random.getrandbits(63)
         second = (b"\x07" + MAGIC + cookie + b"\x04" + bytes([128, 255, 255, 254]) + struct.pack(">H", port)
-                  + struct.pack(">H", mtu) + struct.pack(">Q", random.getrandbits(63)))
+                  + struct.pack(">H", mtu) + struct.pack(">Q", guid))
         for attempt in range(4):
             self.s.sendto(second, self.addr)
             try:
@@ -181,7 +181,7 @@ class Client:
                 if attempt == 3:
                     raise
         assert d[0] == 0x08, d
-        self._frame(b"\x09" + struct.pack(">QQ", 42, 0) + b"\x00")
+        self._frame(b"\x09" + struct.pack(">QQ", guid, 0) + b"\x00")
         for _ in range(5):
             if any(b[0] == 0x10 for b in self._recv(2)):
                 break

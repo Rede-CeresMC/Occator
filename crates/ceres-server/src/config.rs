@@ -70,6 +70,8 @@ pub struct Config {
     pub allow_unverified_ops: bool,
     /// Verify Xbox Live logins (OpenID token + client data signature) and refuse the ones that fail.
     pub xbox_auth: bool,
+    /// proxies (WaterdogPE) that already checked the account: their word for the XUID and address is taken
+    pub proxies: Vec<std::net::IpAddr>,
     /// Encrypt verified logins (ECDH + AES-256-CTR); this is what proves the player holds the key
     /// in their Xbox Live token, so a captured login can't be replayed (`auto` = when xbox-auth is on)
     pub encryption: bool,
@@ -161,6 +163,12 @@ impl Config {
             max_batch_bytes: get("max-batch-bytes", "2097152").parse().unwrap_or(2 * 1024 * 1024).max(65536),
             allow_unverified_ops: flag(&get("allow-unverified-ops", "off")),
             xbox_auth: flag(&get("xbox-auth", "on")),
+            proxies: get("proxies", "")
+                .split(',')
+                .map(str::trim)
+                .filter(|a| !a.is_empty())
+                .filter_map(|a| a.parse().map_err(|_| eprintln!("[Config] proxies: {a} is not an address")).ok())
+                .collect(),
             nethernet_udp_ports: {
                 let v = get("nethernet-udp-ports", "19300-19399");
                 let parsed = v.split_once('-').and_then(|(a, b)| Some((a.trim().parse().ok()?, b.trim().parse().ok()?)));

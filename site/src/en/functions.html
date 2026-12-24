@@ -124,7 +124,7 @@ run_console_command("time day");</code></pre>
 
 <h2 id="proxy_value"><code>proxy_value</code></h2>
 <div class="sig">fn proxy_value(channel: &amp;str) -&gt; Option&lt;String&gt;</div>
-<p>The latest value the proxy (WaterdogPE with the CeresTroca plugin) sent on a <code>ceres:*</code> channel. Today it sends <code>ceres:online</code> to the lobby every 2 seconds: the players on each server of the proxy as JSON, e.g. <code>{"lobby":3,"minigames":12}</code>. <code>None</code> outside the proxy or before the first message.</p>
+<p>The latest value the proxy (WaterdogPE with the CeresTroca plugin) sent on a <code>ceres:*</code> channel. Today it sends <code>ceres:online</code> to the lobby every 2 seconds: the players on each server of the proxy as JSON, e.g. <code>{"lobby":3,"minigames":12}</code>. <code>None</code> outside the proxy or before the first message. It only counts when the proxy is in <code>proxies</code> (server.properties).</p>
 <pre><code class="language-rust">if let Some(json) = proxy_value("ceres:online") {
     let online: Value = json.parse().unwrap_or_default();
     log(&amp;format!("minigames: {}", online["minigames"]));
