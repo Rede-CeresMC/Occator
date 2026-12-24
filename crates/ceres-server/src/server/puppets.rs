@@ -75,7 +75,19 @@ impl Puppet {
         size.map(|s| s * self.scale)
     }
 
+    /// The client of this player has it.
     fn seen_by(&self, p: &Player) -> bool {
+        self.allowed(p) && !p.ext.far.contains(&self.eid)
+    }
+
+    /// How many times further than others it is seen from.
+    pub(super) fn stature(&self) -> f32 {
+        let huge = matches!(&self.look, Look::Entity(k) if ["dragon", "wither", "ghast"].iter().any(|n| k.contains(n)));
+        if huge { 4.0 } else { (self.body()[1] / 3.0).max(1.0) }
+    }
+
+    /// It is there for this player, however far.
+    pub(super) fn allowed(&self, p: &Player) -> bool {
         p.world == self.world && self.viewers.as_ref().is_none_or(|v| v.contains(&p.name.to_ascii_lowercase()))
     }
 
@@ -125,7 +137,7 @@ impl Puppet {
         m
     }
 
-    fn packets(&self, air: i32) -> Vec<Vec<u8>> {
+    pub(super) fn packets(&self, air: i32) -> Vec<Vec<u8>> {
         let meta = self.meta(air);
         // no bar over the hotbar while the jump key is held
         let attributes: &[_] = if self.vehicle { &[("minecraft:horse.jump_strength", 0.0, 0.0, 0.0)] } else { &[] };
@@ -189,9 +201,22 @@ impl Server {
     }
 
     fn show_puppet(&mut self, i: usize) {
+        self.leave_out_far(i);
         let mut pks = self.puppets[i].packets(self.gd.air_id);
         pks.extend(self.rider_packets(i));
         self.to_viewers(i, pks);
+    }
+
+    /// Those too far from a puppet will not be told about it until they come closer.
+    fn leave_out_far(&mut self, i: usize) {
+        let (pup, range) = (&self.puppets[i], self.cfg.entity_distance);
+        for p in self.players.values_mut().filter(|p| p.state == State::Spawned && p.world == pup.world) {
+            if p.riding != Some(pup.eid) && p.too_far(pup.pos, p.ext.sight.entities.unwrap_or(range) * pup.stature(), pup.eid) {
+                p.ext.far.insert(pup.eid);
+            } else {
+                p.ext.far.remove(&pup.eid);
+            }
+        }
     }
 
     fn hide_puppet(&mut self, i: usize) {
@@ -212,6 +237,9 @@ impl Server {
         // a plugin may have answered by removing others
         let Some(i) = self.puppets.iter().position(|p| p.eid == eid) else { return };
         self.hide_puppet(i);
+        for p in self.players.values_mut() {
+            p.ext.far.remove(&eid);
+        }
         self.puppets.swap_remove(i);
     }
 
@@ -231,12 +259,18 @@ impl Server {
     /// Who sees it from now on. Those who already saw it and still do get nothing: no flicker.
     pub(crate) fn change_viewers(&mut self, i: usize, viewers: Option<HashSet<String>>) {
         let before = std::mem::replace(&mut self.puppets[i].viewers, viewers);
+        let range = self.cfg.entity_distance;
         let mut show = self.puppets[i].packets(self.gd.air_id);
         show.extend(self.rider_packets(i));
         let pup = &self.puppets[i];
         let hide = protocol::remove_actor(pup.eid);
         for p in self.players.values_mut().filter(|p| p.state == State::Spawned && p.world == pup.world) {
-            let saw = before.as_ref().is_none_or(|v| v.contains(&p.name.to_ascii_lowercase()));
+            let saw = before.as_ref().is_none_or(|v| v.contains(&p.name.to_ascii_lowercase())) && !p.ext.far.contains(&pup.eid);
+            if !saw && p.riding != Some(pup.eid) && p.too_far(pup.pos, p.ext.sight.entities.unwrap_or(range) * pup.stature(), pup.eid) {
+                p.ext.far.insert(pup.eid);
+            } else {
+                p.ext.far.remove(&pup.eid);
+            }
             match (saw, pup.seen_by(p)) {
                 (false, true) => p.out.extend(show.iter().cloned()),
                 (true, false) => p.out.push(hide.clone()),
@@ -274,7 +308,14 @@ impl Server {
     }
 
     pub(crate) fn send_world_puppets(&mut self, sid: SessionId) {
-        let Some(p) = self.players.get(&sid) else { return };
+        let Some(p) = self.players.get_mut(&sid) else { return };
+        let range = p.ext.sight.entities.unwrap_or(self.cfg.entity_distance);
+        for pup in self.puppets.iter().filter(|pup| pup.world == p.world) {
+            if p.riding != Some(pup.eid) && p.too_far(pup.pos, range * pup.stature(), pup.eid) {
+                p.ext.far.insert(pup.eid);
+            }
+        }
+        let p = &self.players[&sid];
         let mut out = Vec::new();
         for (i, pup) in self.puppets.iter().enumerate().filter(|(_, pup)| pup.seen_by(p)) {
             out.extend(pup.packets(self.gd.air_id));

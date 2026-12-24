@@ -205,7 +205,8 @@ impl World {
         self.ask("world.rules", json!({"rules": rules})).map(|_| ())
     }
 
-    /// Fields: time, daylight (whether time passes), autosave, spawn ([x, y, z]).
+    /// Fields: time, daylight (whether time passes), autosave, spawn ([x, y, z]), view_distance (chunks seen in
+    /// this world, 2 to 32; null: as the server says).
     pub fn set(&self, fields: Value) -> Result<(), String> {
         self.ask("world.set", json!({"fields": fields})).map(|_| ())
     }

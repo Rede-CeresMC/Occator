@@ -2,6 +2,7 @@
 //! server keeps for them (clicks per second, speed, ping).
 
 use super::*;
+use sight::{Device, Sight};
 
 pub(crate) struct PlayerExt {
     pub max_health: f32,
@@ -16,6 +17,12 @@ pub(crate) struct PlayerExt {
     pub score_tag: String,
     /// entity ids of players this one does not see
     pub hidden: HashSet<i64>,
+    /// entity ids taken away from this one because they are far (sight.rs)
+    pub far: HashSet<i64>,
+    pub sight: Sight,
+    pub device: Device,
+    /// chunks sent without their small plants
+    pub bare: HashSet<(i32, i32)>,
     /// on the ground, as the server sees it
     pub on_ground: bool,
     /// movement in the last input (blocks per tick)
@@ -60,6 +67,10 @@ impl Default for PlayerExt {
             nametag: None,
             score_tag: String::new(),
             hidden: HashSet::new(),
+            far: HashSet::new(),
+            sight: Sight::default(),
+            device: Device::default(),
+            bare: HashSet::new(),
             on_ground: true,
             velocity: [0.0; 3],
             clicks: VecDeque::new(),
@@ -110,6 +121,7 @@ impl Server {
         let (eid, world) = (t.entity_id, t.world);
         let bundle = if visible { self.add_player_bundle(t) } else { None };
         let Some(v) = self.players.get_mut(&viewer) else { return };
+        v.ext.far.remove(&eid);
         let changed = if visible { v.ext.hidden.remove(&eid) } else { v.ext.hidden.insert(eid) };
         if !changed || v.world != world || v.state != State::Spawned {
             return;

@@ -124,7 +124,7 @@ impl Server {
                 let (world, eid) = (p.world, p.entity_id);
                 // no xuid: the player's own game plays it too
                 let pk = protocol::emote(eid, &id, 0, "", "", 3);
-                self.broadcast(&pk, |_, q| q.world == world && !q.ext.hidden.contains(&eid));
+                self.broadcast(&pk, |_, q| q.world == world && q.sees(eid));
             }
             "player.camera" => {
                 let place = |k: &str| combat::json_vec3(&a[k]);
@@ -321,6 +321,9 @@ impl Server {
         v["held_slot"] = json!(p.inventory.held_slot);
         v["ghost"] = json!(p.ext.ghost);
         v["riding"] = json!(p.riding);
+        let d = &p.ext.device;
+        v["device"] = json!({"os": d.os, "memory": d.memory, "max_view": d.max_view, "graphics": d.graphics});
+        v["view_distance"] = json!(p.radius);
         v
     }
 
@@ -397,6 +400,23 @@ impl Server {
                 }
                 "score_tag" => put!(p.ext.score_tag, Some(v.as_str().unwrap_or_default().to_string()), tag),
                 "ghost" => put!(p.ext.ghost, b, state),
+                "view_distance" => {
+                    p.ext.sight.view = v.as_i64().map(|n| n.clamp(2, 32) as i32);
+                    self.fit_radius(sid, false);
+                }
+                "plant_distance" => {
+                    let near = v.as_i64().map(|n| n.clamp(0, 32) as i32);
+                    if p.ext.sight.plants != near {
+                        p.ext.sight.plants = near;
+                        p.ext.bare.clear();
+                        p.sent.clear();
+                        p.center = None;
+                        self.update_view(sid);
+                    }
+                }
+                "entity_distance" => p.ext.sight.entities = f.map(|n| n.clamp(8.0, 512.0)),
+                "player_distance" => p.ext.sight.players = f.map(|n| n.clamp(8.0, 512.0)),
+                "particle_distance" => p.ext.sight.particles = f.map(|n| n.clamp(0.0, 256.0)),
                 "lock_inventory" => p.ext.lock_inventory = b.unwrap_or(false),
                 "held_slot" => {
                     let slot = v.as_u64().filter(|s| *s < 9).ok_or("bad held_slot")? as u8;
@@ -425,7 +445,7 @@ impl Server {
             let p = &self.players[&sid];
             let (world, eid) = (p.world, p.entity_id);
             let pk = protocol::set_actor_metadata(eid, &[protocol::Meta::Str(84, p.ext.score_tag.clone())]);
-            self.broadcast(&pk, |o, q| o != sid && q.world == world && !q.ext.hidden.contains(&eid));
+            self.broadcast(&pk, |o, q| o != sid && q.world == world && q.sees(eid));
         }
         Ok(json!({"ok": true, "unknown": unknown}))
     }

@@ -616,7 +616,7 @@ impl Server {
         out
     }
 
-    fn spawn_packets(&self, m: &Mob) -> Vec<Vec<u8>> {
+    pub(crate) fn spawn_packets(&self, m: &Mob) -> Vec<Vec<u8>> {
         let meta = self.mob_meta(m);
         let mut attrs = vec![("minecraft:health", 0.0, m.health.max(0.0), m.t.max_health), ("minecraft:movement", 0.0, m.t.speed, 1024.0)];
         if let Some(j) = m.jump_strength {
@@ -632,9 +632,15 @@ impl Server {
     pub(crate) fn send_world_mobs(&mut self, sid: SessionId) {
         let Some(world) = self.players.get(&sid).map(|p| p.world) else { return };
         let mut pks: Vec<Vec<u8>> = self.knot_packets(world);
-        pks.extend(self.mobs.iter().filter(|m| m.world == world && m.alive()).flat_map(|m| self.spawn_packets(m)));
+        let p = &self.players[&sid];
+        let range = self.entity_range(p);
+        let (near, far): (Vec<&Mob>, Vec<&Mob>) =
+            self.mobs.iter().filter(|m| m.world == world && m.alive()).partition(|m| !p.too_far(m.pos, range * (m.t.height / 2.0).max(1.0), m.entity_id));
+        let far: Vec<i64> = far.iter().map(|m| m.entity_id).collect();
+        pks.extend(near.into_iter().flat_map(|m| self.spawn_packets(m)));
         if let Some(p) = self.players.get_mut(&sid) {
             p.out.extend(pks);
+            p.ext.far.extend(far);
         }
     }
 
@@ -678,7 +684,7 @@ impl Server {
             let pk = protocol::move_entity(m.entity_id, m.pos, m.pitch, m.yaw + flip, m.head_yaw + flip, m.on_ground);
             // the rider's client moves its vehicle itself
             let rail = m.comps.contains_key("minecraft:rail_movement");
-            self.broadcast(&pk, |s, q| q.world == m.world && (rail || !m.riders.contains(&s)));
+            self.broadcast(&pk, |s, q| q.world == m.world && (rail || !m.riders.contains(&s)) && !q.ext.far.contains(&m.entity_id));
         }
     }
 

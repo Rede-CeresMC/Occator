@@ -11,6 +11,7 @@ gamemode=survival
 difficulty=normal
 level-name=world
 view-distance=10
+entity-distance=64
 white-list=off
 pvp=on
 keep-inventory=off
@@ -33,6 +34,10 @@ pub struct Config {
     pub nethernet: bool,
     pub max_players: usize,
     pub view_distance: i32,
+    /// `view-distance.<world folder>`: chunks seen in that world instead
+    pub world_view: HashMap<String, i32>,
+    /// blocks from which players see mobs, floating text and the other entities (big ones, further)
+    pub entity_distance: f32,
     pub gamemode: i32,
     pub difficulty: i32,
     pub level_name: String,
@@ -116,6 +121,11 @@ impl Config {
             nethernet: flag(&get("nethernet", "on")),
             max_players: get("max-players", "20").parse().unwrap_or(20),
             view_distance: get("view-distance", "10").parse().unwrap_or(10).clamp(2, 32),
+            world_view: props
+                .iter()
+                .filter_map(|(k, v)| Some((k.strip_prefix("view-distance.")?.to_lowercase(), v.parse::<i32>().ok()?.clamp(2, 32))))
+                .collect(),
+            entity_distance: get("entity-distance", "64").parse::<f32>().ok().filter(|v| v.is_finite()).unwrap_or(64.0).clamp(16.0, 512.0),
             gamemode: match get("gamemode", "survival").as_str() {
                 "creative" | "1" => 1,
                 "adventure" | "2" => 2,

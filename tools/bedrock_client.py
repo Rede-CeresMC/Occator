@@ -227,13 +227,15 @@ class Client:
     def _handle(self, pid, data):
         if pid == 0x3a:
             self.chunks += 1
+            if getattr(self, "keep_chunks", False):
+                self.received.append((pid, data))
             return
         self.received.append((pid, data))
         if pid == 0x8f:
             self.compression = True
             auth = json.dumps({"AuthenticationType": 2, "Certificate": "{}", "Token": ""}).encode()
             cd = jwt({"ThirdPartyName": self.name, "SkinId": "test", "SkinImageWidth": 64, "SkinImageHeight": 64,
-                      "SkinData": base64.b64encode(getattr(self, "skin", None) or bytes(64 * 64 * 4)).decode(), "DeviceOS": 8, "DeviceId": "bot"}).encode()
+                      "SkinData": base64.b64encode(getattr(self, "skin", None) or bytes(64 * 64 * 4)).decode(), "DeviceOS": 8, "DeviceId": "bot", **getattr(self, "device", {})}).encode()
             blob = struct.pack("<I", len(auth)) + auth + struct.pack("<I", len(cd)) + cd
             self.send(uvarint(0x01) + struct.pack(">I", PROTOCOL) + uvarint(len(blob)) + blob)
         elif pid == 0x06:

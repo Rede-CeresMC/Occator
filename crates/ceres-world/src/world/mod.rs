@@ -84,7 +84,7 @@ pub struct World {
     pub autosave: bool,
     columns: HashMap<(i32, i32), Column>,
     /// compressed LevelChunk batch per chunk and protocol
-    cache: HashMap<(i32, i32), HashMap<u32, Rc<Vec<u8>>>>,
+    cache: HashMap<(i32, i32), HashMap<(u32, bool), Rc<Vec<u8>>>>,
     /// for flat worlds: what an ungenerated chunk looks like
     flat_template: Option<Column>,
     /// what chunks that are not on disk yet look like
@@ -93,6 +93,8 @@ pub struct World {
     java: Option<java_gen::JavaGen>,
     /// fluids in chunks just generated that must start flowing (springs); the server drains it
     pub fluid_ticks: Vec<[i32; 3]>,
+    /// chunks players see in this world, instead of what the server says
+    pub view_distance: Option<i32>,
     /// server tick, set by the server, for `changes`
     pub now: u64,
     /// last blocks changed
@@ -134,6 +136,7 @@ impl World {
             weather_ticks: 0,
             flat,
             void_world,
+            view_distance: None,
             level_dat_version,
             level_dat: ld,
             level_dat_dirty: false,
@@ -459,22 +462,22 @@ impl World {
     }
 
     /// Ready-to-send batch payload (compression prefix included) for one chunk, for a client on
-    /// `protocol`.
-    pub fn chunk_batch(&mut self, x: i32, z: i32, gd: &GameData, protocol: u32) -> Rc<Vec<u8>> {
-        if let Some(b) = self.cache.get(&(x, z)).and_then(|c| c.get(&protocol)) {
+    /// `protocol`. `bare`: without grass, flowers and the like, for chunks seen from afar.
+    pub fn chunk_batch(&mut self, x: i32, z: i32, gd: &GameData, protocol: u32, bare: bool) -> Rc<Vec<u8>> {
+        if let Some(b) = self.cache.get(&(x, z)).and_then(|c| c.get(&(protocol, bare))) {
             return b.clone();
         }
         self.shape_chunk(x, z, gd);
         let dim = self.bedrock_dimension();
         let (first, sections) = dimension_sections(dim);
         let ids = gd.client_blocks(protocol);
-        let (count, payload) = self.column(x, z, gd).network_payload_range(gd, ids, first, sections);
+        let (count, payload) = self.column(x, z, gd).network_payload_range(gd, ids, first, sections, bare);
         let mut pk = protocol::level_chunk(x, z, dim as i32, count, &payload);
         if let Some(other) = protocol::compat::layout(protocol, &pk) {
             pk = other;
         }
         let batch = Rc::new(protocol::encode_batch(&[pk], true));
-        self.cache.entry((x, z)).or_default().insert(protocol, batch.clone());
+        self.cache.entry((x, z)).or_default().insert((protocol, bare), batch.clone());
         batch
     }
 

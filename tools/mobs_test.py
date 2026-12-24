@@ -629,7 +629,8 @@ check(ys and ys[-1] < G + 1.0, f"it falls to the ground ({ys[-1] if ys else None
 # a third player joining later sees it as well
 late = Client("BotMobs3")
 late.join()
-late.pump(0.5)
+command(c, f"/tp BotMobs3 {X + 2} {G} {Z}")
+late.pump(1.5)
 check(eid in mob_adds(late, 0, "minecraft:cow"), "a player who joins later sees it")
 late.close()
 

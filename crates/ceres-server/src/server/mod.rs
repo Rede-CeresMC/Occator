@@ -70,6 +70,7 @@ mod skin;
 mod spawners;
 mod structures;
 mod seats;
+mod sight;
 mod support;
 mod sleep;
 mod xp;
@@ -192,6 +193,8 @@ pub(crate) struct Player {
     /// last window id handed out (1..=99) for block containers
     window_counter: u8,
     radius: i32,
+    /// what the client asked for, before the limits (sight.rs)
+    asked_radius: i32,
     center: Option<(i32, i32)>,
     sent: HashSet<(i32, i32)>,
     queue: VecDeque<(i32, i32)>,
@@ -476,6 +479,7 @@ impl Server {
                             shield_block_cooldown: 0,
                             window_counter: 0,
                             radius: 0,
+                            asked_radius: 0,
                             center: None,
                             sent: HashSet::new(),
                             queue: VecDeque::new(),

@@ -305,6 +305,7 @@ impl Server {
                 return Ok(json!({
                     "name": w.folder, "time": w.time, "daylight": w.do_daylight_cycle, "autosave": w.autosave,
                     "weather": match w.weather { Weather::Clear => "clear", Weather::Rain => "rain", Weather::Thunder => "thunder" },
+                    "view_distance": w.view_distance,
                     "spawn": w.spawn, "players": players, "rules": self.rules(world).to_json(),
                 }));
             }
@@ -330,6 +331,13 @@ impl Server {
                 if let Some(s) = combat::json_vec3(&f["spawn"]) {
                     w.spawn = s.map(|v| v.floor() as i32);
                 }
+                if let Some(v) = f.get("view_distance") {
+                    w.view_distance = v.as_i64().map(|v| v.clamp(2, 32) as i32);
+                    for sid in self.players.iter().filter(|(_, p)| p.world == world).map(|(s, _)| *s).collect::<Vec<_>>() {
+                        self.fit_radius(sid, false);
+                    }
+                }
+                let w = &mut self.worlds.worlds[world];
                 let time = f["time"].as_i64();
                 if let Some(t) = time {
                     w.time = t;
@@ -398,6 +406,7 @@ impl Server {
                         continue;
                     }
                     let eye = p.pos;
+                    let range = p.ext.sight.particles.map_or(range, |r| r.min(range));
                     let near = |at: &[f32; 3]| (0..3).map(|i| (at[i] - eye[i]).powi(2)).sum::<f32>() <= range * range;
                     p.out.extend(list.iter().filter(|(at, _)| near(at)).map(|(_, pk)| pk.clone()));
                 }

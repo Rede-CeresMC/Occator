@@ -149,6 +149,10 @@ impl Player {
     /// fly_speed, may_fly, flying, noclip, gamemode, fire_ticks, invisible, immobile, hide_nametag,
     /// scale, nametag, score_tag, held_slot, spawn, ghost (no one can touch them nor be touched:
     /// blocks go where they stand and move them out; walls still stop them).
+    ///
+    /// For weak phones, null to go back to what the server says: view_distance (chunks),
+    /// plant_distance (chunks; further ones come without grass and flowers), entity_distance,
+    /// player_distance and particle_distance (blocks). `info().raw["device"]` has the os, memory and graphics of theirs.
     pub fn set(&self, fields: Value) {
         self.ask("player.set", json!({"fields": fields}));
     }

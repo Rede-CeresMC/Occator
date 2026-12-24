@@ -457,6 +457,8 @@ impl Server {
         p.world = world;
         p.sent.clear();
         p.queue.clear();
+        p.ext.far.clear();
+        p.ext.bare.clear();
         p.center = None;
         p.fall_start_y = None;
         p.pos = [feet[0], feet[1] + EYE_HEIGHT, feet[2]];
@@ -464,6 +466,7 @@ impl Server {
         p.out.push(protocol::set_world_spawn(spawn));
         self.sync_recipes(sid);
         self.show_players_in_world(sid);
+        self.fit_radius(sid, false);
         self.teleport(sid, feet);
         let ev = serde_json::json!({
             "event": "world_change", "player": self.players[&sid].name,

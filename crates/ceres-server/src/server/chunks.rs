@@ -20,6 +20,16 @@ impl Server {
         }
         p.center = Some(c);
         let r = p.radius;
+        // close enough to see the grass that was left out
+        let near = p.ext.sight.plants.unwrap_or(i32::MAX);
+        let (bare, sent) = (&mut p.ext.bare, &mut p.sent);
+        bare.retain(|(x, z)| {
+            let keep = near != i32::MAX && (x - c.0).pow(2) + (z - c.1).pow(2) > near * near;
+            if !keep {
+                sent.remove(&(*x, *z));
+            }
+            keep
+        });
         p.sent.retain(|(x, z)| (x - c.0).pow(2) + (z - c.1).pow(2) <= (r + 1) * (r + 1));
         let mut want: Vec<(i32, i32)> = Vec::new();
         for dx in -r..=r {
@@ -118,6 +128,7 @@ impl Server {
         self.tick_punch_effects();
         self.tick_menus();
         self.tick_puppets();
+        self.tick_sight();
         self.tick_walkers();
         self.poll_plugin_reload();
         self.tick_plugin_tasks();
@@ -153,6 +164,7 @@ impl Server {
             let Some(p) = self.players.get_mut(&sid) else { continue };
             let budget = if p.spawn_sent { self.cfg.chunks_per_tick } else { self.cfg.chunks_per_tick * 4 };
             let world = &mut self.worlds.worlds[p.world];
+            let (center, near) = (p.center.unwrap_or_default(), p.ext.sight.plants.unwrap_or(i32::MAX));
             let ti = self.owner.get(&sid).copied();
             // chunks the Java generator is still making wait in the queue, in order
             let mut waiting = Vec::new();
@@ -167,8 +179,14 @@ impl Server {
                     continue;
                 }
                 sent += 1;
-                let batch = world.chunk_batch(x, z, &self.gd, p.protocol);
+                let bare = near != i32::MAX && (x - center.0).pow(2) + (z - center.1).pow(2) > near * near;
+                let batch = world.chunk_batch(x, z, &self.gd, p.protocol, bare);
                 p.sent.insert((x, z));
+                if bare {
+                    p.ext.bare.insert((x, z));
+                } else {
+                    p.ext.bare.remove(&(x, z));
+                }
                 if let (Some(ti), Some(batch)) = (ti, p.seal(&batch)) {
                     self.transports[ti].send(sid, &batch);
                 }

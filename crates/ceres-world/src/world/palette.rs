@@ -183,6 +183,24 @@ impl Storage {
         (used.iter().map(|i| &self.palette[*i]).collect(), idx)
     }
 
+    /// The same blocks with `gone` changed to `air`.
+    pub(crate) fn without(&self, gone: &std::collections::HashSet<i32>, air: PaletteEntry) -> std::borrow::Cow<'_, Storage> {
+        if !self.palette.iter().any(|e| gone.contains(&e.id)) {
+            return std::borrow::Cow::Borrowed(self);
+        }
+        let mut s = self.clone();
+        let at = s.palette.iter().position(|e| e.id == air.id).unwrap_or_else(|| {
+            s.palette.push(air);
+            s.palette.len() - 1
+        });
+        for v in s.idx.iter_mut() {
+            if gone.contains(&s.palette[*v as usize].id) {
+                *v = at as u16;
+            }
+        }
+        std::borrow::Cow::Owned(s)
+    }
+
     pub(crate) fn write_network(&self, w: &mut W, ids: &BlockIds) {
         let (palette, idx) = self.compacted();
         let bits = bits_for(palette.len());

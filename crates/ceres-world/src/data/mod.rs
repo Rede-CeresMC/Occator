@@ -49,6 +49,8 @@ pub struct GameData {
     /// network id -> little-endian NBT {name, states, version} as stored in worlds
     pub state_nbt: HashMap<i32, Rc<[u8]>>,
     pub air_id: i32,
+    /// grass, flowers and the like: left out of chunks seen from afar when a player asks
+    pub small_plants: std::collections::HashSet<i32>,
     /// what stands for a block nobody knows: never the "update!" block, which shows as an error
     pub fallback_id: i32,
     upgrader: upgrade::Upgrader,
@@ -259,6 +261,13 @@ impl GameData {
             nbt::write_root(&mut w, "", &disk, Flavor::LittleEndian);
             state_nbt.insert(nid, Rc::from(w.0));
         }
+        const PLANTS: [&str; 27] = [
+            "short_grass", "tall_grass", "fern", "large_fern", "short_dry_grass", "tall_dry_grass", "deadbush", "bush", "firefly_bush", "leaf_litter",
+            "wildflowers", "pink_petals", "dandelion", "poppy", "blue_orchid", "allium", "azure_bluet", "oxeye_daisy", "cornflower",
+            "lily_of_the_valley", "brown_mushroom", "red_mushroom", "sweet_berry_bush", "lilac", "rose_bush", "peony", "sunflower",
+        ];
+        let small = |name: &str| name.strip_prefix("minecraft:").is_some_and(|n| PLANTS.contains(&n) || n.ends_with("_tulip"));
+        let small_plants = block_states.iter().filter(|(_, b)| small(&b.name)).map(|(id, _)| *id).collect();
         let air_id = *block_ids.get("minecraft:air").ok_or("no air in palette")?;
         let fallback_id = default_blocks.get("minecraft:stone").copied().unwrap_or(air_id);
 
@@ -442,6 +451,7 @@ impl GameData {
             jigsaw_structures,
             creative_content,
             creative_item_count,
+            small_plants,
         })
     }
 

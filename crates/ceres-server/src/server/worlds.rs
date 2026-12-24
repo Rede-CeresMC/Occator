@@ -50,6 +50,7 @@ impl Server {
         for sid in self.players_in(world) {
             if let Some(p) = self.players.get_mut(&sid) {
                 p.sent.clear();
+                p.ext.bare.clear();
                 p.queue.clear();
                 p.center = None;
             }

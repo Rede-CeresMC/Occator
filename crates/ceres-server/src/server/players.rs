@@ -187,7 +187,7 @@ impl Server {
         self.broadcast(&list_add, |other, _| other != sid);
         if let Some(bundle) = my_bundle {
             for pk in bundle {
-                self.broadcast(&pk, |other, p| other != sid && p.world == world && !p.ext.hidden.contains(&my_eid));
+                self.broadcast(&pk, |other, p| other != sid && p.world == world && p.sees(my_eid));
             }
         }
         let me = self.players.get_mut(&sid).unwrap();
@@ -219,7 +219,7 @@ impl Server {
             .collect();
         if let Some(bundle) = my_bundle {
             for pk in bundle {
-                self.broadcast(&pk, |other, p| other != sid && p.world == world && !p.ext.hidden.contains(&my_eid));
+                self.broadcast(&pk, |other, p| other != sid && p.world == world && p.sees(my_eid));
             }
         }
         self.players.get_mut(&sid).unwrap().out.extend(others);
@@ -237,7 +237,7 @@ impl Server {
         let Some(bundle) = self.add_player_bundle(me) else { return };
         self.broadcast(&protocol::remove_actor(eid), |other, q| other != sid && q.world == world);
         for pk in bundle {
-            self.broadcast(&pk, |other, q| other != sid && q.world == world && !q.ext.hidden.contains(&eid));
+            self.broadcast(&pk, |other, q| other != sid && q.world == world && q.sees(eid));
         }
     }
 
@@ -319,7 +319,7 @@ impl Server {
             // as their own game says; one that says nothing (a bot) counts as standing
             let on_ground = tail.as_ref().map_or(true, |t| t.flags.is_empty() || t.has_flag(input_flag::VERTICAL_COLLISION));
             let pk = protocol::move_entity(eid, pos, pitch, yaw, head_yaw, on_ground);
-            self.broadcast(&pk, |other, q| other != sid && q.world == world && !q.ext.hidden.contains(&eid));
+            self.broadcast(&pk, |other, q| other != sid && q.world == world && q.sees(eid));
         }
         self.update_view(sid);
         if !spawned {

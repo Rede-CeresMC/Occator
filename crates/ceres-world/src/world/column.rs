@@ -158,7 +158,7 @@ impl Column {
     /// (subchunk count, LevelChunk payload)
     /// Payload for a dimension whose lowest section is `first` (index into `subs`) and that has
     /// `sections` of them (the nether and the end start at y 0).
-    pub(crate) fn network_payload_range(&self, gd: &GameData, ids: &BlockIds, first: usize, sections: usize) -> (u32, Vec<u8>) {
+    pub(crate) fn network_payload_range(&self, gd: &GameData, ids: &BlockIds, first: usize, sections: usize, bare: bool) -> (u32, Vec<u8>) {
         let subs = &self.subs[first.min(self.subs.len())..(first + sections).min(self.subs.len())];
         let count = subs
             .iter()
@@ -172,7 +172,10 @@ impl Column {
                 Some(sub) => {
                     w.u8(sub.layers.len() as u8);
                     for l in &sub.layers {
-                        l.write_network(&mut w, ids);
+                        match bare {
+                            true => l.without(&gd.small_plants, gd.entry(gd.air_id)).write_network(&mut w, ids),
+                            false => l.write_network(&mut w, ids),
+                        }
                     }
                 }
                 None => w.u8(0),

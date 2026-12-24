@@ -191,6 +191,7 @@ impl Server {
                 let p = self.players.get_mut(&sid).unwrap();
                 p.op = is_op;
                 p.name = name;
+                p.ext.device = sight::Device::read(&cd);
                 p.entity_id = self.next_entity_id;
                 self.next_entity_id += 1;
                 let uuid =
@@ -247,11 +248,8 @@ impl Server {
             }
             (State::PreSpawn | State::Spawned, id::REQUEST_CHUNK_RADIUS) => {
                 let requested = r.varint()?;
-                let radius = requested.clamp(2, self.cfg.view_distance);
-                p.radius = radius;
-                p.out.push(protocol::chunk_radius_updated(radius));
-                p.center = None; // force a full re-queue
-                self.update_view(sid);
+                p.asked_radius = requested.clamp(2, 96);
+                self.fit_radius(sid, true);
             }
             (State::PreSpawn, id::SET_LOCAL_PLAYER_AS_INITIALIZED) => {
                 p.state = State::Spawned;
@@ -468,8 +466,8 @@ impl Server {
         self.send_pre_spawn_players(sid);
         self.send_available_commands(sid);
         let p = self.players.get_mut(&sid).unwrap();
-        p.radius = self.cfg.view_distance.min(8);
-        self.update_view(sid);
+        p.asked_radius = 8;
+        self.fit_radius(sid, true);
     }
 }
 
