@@ -43,6 +43,8 @@ pub(crate) struct Sight {
     pub plants: Option<i32>,
     /// blocks
     pub entities: Option<f32>,
+    /// so many mobs and nameless entities, the closest ones
+    pub crowd: Option<usize>,
     /// blocks (players are seen from anywhere unless this is set)
     pub players: Option<f32>,
     /// blocks, for the particles of plugins
@@ -58,6 +60,7 @@ impl Sight {
             "view_distance" => self.view = chunks(2),
             "plant_distance" => self.plants = chunks(0),
             "entity_distance" => self.entities = blocks(8.0),
+            "entity_limit" => self.crowd = v.as_u64().map(|n| n.min(10_000) as usize),
             "player_distance" => self.players = blocks(8.0),
             "particle_distance" => self.particles = blocks(0.0),
             _ => return false,
@@ -125,6 +128,28 @@ impl Server {
         }
     }
 
+    /// The mobs and nameless entities beyond the number this player gets, the furthest ones.
+    fn crowd_of(&self, p: &Player, range: f32) -> HashSet<i64> {
+        let Some(limit) = p.ext.sight.crowd.or((self.cfg.entity_limit > 0).then_some(self.cfg.entity_limit)) else { return HashSet::new() };
+        let puppets = self.puppets.iter().filter(|e| e.name.is_empty() && matches!(e.look, puppets::Look::Entity(_)) && e.allowed(p)).map(|e| (e.eid, e.pos));
+        let mobs = self.mobs.iter().filter(|m| m.world == p.world && m.alive()).map(|m| (m.entity_id, m.pos));
+        let mut near: Vec<(f32, i64)> = puppets
+            .chain(mobs)
+            .filter(|(eid, _)| p.riding != Some(*eid))
+            .map(|(eid, pos)| {
+                let d = (0..3).map(|i| (p.pos[i] - pos[i]).powi(2)).sum::<f32>().sqrt();
+                // whoever is already there stays until another is clearly closer
+                (if p.ext.far.contains(&eid) { d + EDGE } else { d }, eid)
+            })
+            .filter(|(d, _)| *d <= range + EDGE)
+            .collect();
+        if near.len() <= limit {
+            return HashSet::new();
+        }
+        near.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
+        near[limit..].iter().map(|(_, eid)| *eid).collect()
+    }
+
     pub(crate) fn look_around(&mut self, sid: SessionId) {
         let Some(p) = self.players.get(&sid) else { return };
         let range = self.entity_range(p);
@@ -132,9 +157,10 @@ impl Server {
             true => self.puppets.iter().map(|e| e.eid).chain(self.mobs.iter().map(|m| m.entity_id)).chain(self.players.values().map(|q| q.entity_id)).collect(),
             false => HashSet::new(),
         };
+        let crowd = self.crowd_of(p, range);
         let mut out = Vec::new();
         let (mut left, mut back) = (Vec::new(), Vec::new());
-        let mut check = |eid: i64, pos: [f32; 3], range: f32| match (p.too_far(pos, range, eid), p.ext.far.contains(&eid)) {
+        let mut check = |eid: i64, pos: [f32; 3], range: f32| match (p.too_far(pos, range, eid) || crowd.contains(&eid), p.ext.far.contains(&eid)) {
             (true, false) => {
                 left.push(eid);
                 false

@@ -12,6 +12,8 @@ difficulty=normal
 level-name=world
 view-distance=10
 entity-distance=64
+# at most so many mobs per player, the closest ones (0: all)
+entity-limit=0
 white-list=off
 pvp=on
 keep-inventory=off
@@ -38,6 +40,7 @@ pub struct Config {
     pub world_view: HashMap<String, i32>,
     /// blocks from which players see mobs, floating text and the other entities (big ones, further)
     pub entity_distance: f32,
+    pub entity_limit: usize,
     pub gamemode: i32,
     pub difficulty: i32,
     pub level_name: String,
@@ -125,6 +128,7 @@ impl Config {
                 .iter()
                 .filter_map(|(k, v)| Some((k.strip_prefix("view-distance.")?.to_lowercase(), v.parse::<i32>().ok()?.clamp(2, 32))))
                 .collect(),
+            entity_limit: get("entity-limit", "0").parse().unwrap_or(0),
             entity_distance: get("entity-distance", "64").parse::<f32>().ok().filter(|v| v.is_finite()).unwrap_or(64.0).clamp(16.0, 512.0),
             gamemode: match get("gamemode", "survival").as_str() {
                 "creative" | "1" => 1,

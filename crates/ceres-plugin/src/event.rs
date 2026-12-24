@@ -73,7 +73,7 @@ impl LoginEvent {
     }
 
     /// How much of the world they get, before the first chunk is sent: view_distance,
-    /// plant_distance, entity_distance, player_distance and particle_distance, as in
+    /// plant_distance, entity_distance, entity_limit, player_distance and particle_distance, as in
     /// [`Player::set`](crate::Player::set).
     pub fn set_sight(&mut self, fields: Value) {
         self.sight = fields;

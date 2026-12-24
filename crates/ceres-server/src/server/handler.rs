@@ -417,7 +417,7 @@ impl Server {
                 let (ty, severity, packet) = (r.varint()?, r.varint()?, r.varint()?);
                 let msg = r.string()?;
                 eprintln!(
-                    "[Game] {} reports a bad packet 0x{packet:02x} (type {ty}, severity {severity}): {msg}",
+                    "[Game] {} reports a bad packet 0x{packet:02x} (type {ty}, severity {severity}): {msg:?}",
                     p.name
                 );
             }

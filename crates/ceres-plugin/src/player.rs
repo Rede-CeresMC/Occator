@@ -152,7 +152,7 @@ impl Player {
     ///
     /// For weak phones, null to go back to what the server says: view_distance (chunks),
     /// plant_distance (chunks; further ones come without grass and flowers), entity_distance,
-    /// player_distance and particle_distance (blocks). `info().raw["device"]` has the os, memory and graphics of theirs.
+    /// player_distance and particle_distance (blocks), entity_limit (the closest mobs, at most). `info().raw["device"]` has the os, memory and graphics of theirs.
     pub fn set(&self, fields: Value) {
         self.ask("player.set", json!({"fields": fields}));
     }
