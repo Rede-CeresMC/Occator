@@ -112,6 +112,8 @@ impl Server {
                 }
                 let size = match &look {
                     Look::Entity(kind) => ceres_world::mods::entity(kind).and_then(|m| m.size),
+                    // no one should bump into it, nor hit it instead of who stands behind
+                    Look::Person(_) if a["lying"] == true => Some([0.1, 0.1]),
                     _ => None,
                 };
                 let pup = Puppet {
@@ -134,6 +136,7 @@ impl Server {
                     size,
                     riders: Vec::new(),
                     vehicle: a["vehicle"] == true,
+                    lying: a["lying"] == true,
                     walk: None,
                 };
                 return Ok(json!({"entity": self.add_puppet(pup)}));

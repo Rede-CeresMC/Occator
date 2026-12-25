@@ -48,6 +48,8 @@ pub(crate) struct Puppet {
     pub riders: Vec<(SessionId, [f32; 3])>,
     /// steered by whoever sits in front: the jump key does not throw them off
     pub vehicle: bool,
+    /// a person stretched out on the ground, as in a bed
+    pub lying: bool,
     /// on its way somewhere
     pub walk: Option<walkers::Walk>,
 }
@@ -158,7 +160,8 @@ impl Puppet {
                     fly_speed: 0.05,
                     walk_speed: 0.1,
                 };
-                let state = ActorState { immobile: true, ..Default::default() };
+                let sleeping = self.lying.then(|| self.pos.map(|c| c.floor() as i32));
+                let state = ActorState { immobile: true, sleeping, ..Default::default() };
                 vec![
                     protocol::player_list_add(&[info]),
                     protocol::add_player(info, self.pos, self.pitch, self.yaw, self.yaw, 0, &self.hand, &self.name, &state, &abilities),

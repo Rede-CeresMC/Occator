@@ -189,6 +189,11 @@ impl EntityBuilder {
         self.with("vehicle", json!(true))
     }
 
+    /// A person stretched out on the ground, as in a bed: a body, someone asleep.
+    pub fn lying(self) -> Self {
+        self.with("lying", json!(true))
+    }
+
     pub fn only_for(self, players: &[Player]) -> Self {
         let names: Vec<&str> = players.iter().map(|p| p.name.as_str()).collect();
         self.with("viewers", json!(names))
