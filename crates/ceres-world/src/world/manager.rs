@@ -116,12 +116,13 @@ impl WorldManager {
         Ok(self.add(w))
     }
 
-    /// Copies a world that is not loaded (a map kept as a template) to a new folder.
+    /// Copies a world (a map kept as a template) to a new folder. When it is loaded, somebody may be
+    /// looking at it: the copy is what was last saved, with nothing of what is only in memory.
     pub fn copy_world(&mut self, from: &str, to: &str) -> Res<()> {
         valid_folder(from)?;
         valid_folder(to)?;
-        if self.index_of(from).is_some() {
-            return Err(format!("world \"{from}\" is loaded: unload it before copying"));
+        if let Some(i) = self.index_of(from) {
+            self.worlds[i].flush()?;
         }
         let (src, dst) = (self.root.join(from), self.root.join(to));
         if !src.join("level.dat").is_file() {

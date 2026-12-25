@@ -630,6 +630,11 @@ impl World {
         Ok(n)
     }
 
+    /// Hands to the disk what the database still holds in its own buffer, so its files can be copied.
+    pub fn flush(&mut self) -> Res<()> {
+        self.db.as_mut().map_or(Ok(()), |db| db.flush().map_err(|e| format!("leveldb flush: {e}")))
+    }
+
     /// Forgets chunks nobody is near. Changed chunks stay until they have been saved.
     pub fn evict_except(&mut self, keep: impl Fn(i32, i32) -> bool) {
         self.cache.retain(|(x, z), _| keep(*x, *z));
