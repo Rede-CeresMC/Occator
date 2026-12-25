@@ -172,6 +172,18 @@ op.received.clear()
 command(op, "/world arena")
 op.pump(4.0, lambda: op.chunks > 0 and any(p == 0x2b for p, _ in op.received))
 check(any(p == 0x2b for p, _ in op.received), "/world create + /world arena switches to newly created void world")
+def said(line, needle):
+    op.received.clear()
+    command(op, line)
+    peer.pump(0.1)  # the other bot stays alive
+    op.pump(4.0, lambda: any(p in (0x09, 0x4f) and needle.encode() in d for p, d in op.received))
+    return any(p in (0x09, 0x4f) and needle.encode() in d for p, d in op.received)
+check(said("/world unload arena", "arena fechado"), "/world unload closes a world")
+check(said("/world arena", "foi para o mundo arena"), "/world opens a closed world and goes there")
+check(said("/world unload arena", "arena fechado"), "/world unload sends its players away")
+check(said("/world load arena", "arena aberto"), "/world load opens it again")
+check(said("/world naoexiste", "existe essa pasta"), "/world refuses a folder that does not exist")
+check(said("/world ../players", "existe essa pasta"), "/world stays inside the worlds folder")
 command(op, "/world world")
 op.pump(2.0)
 

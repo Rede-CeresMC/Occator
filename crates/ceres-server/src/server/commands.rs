@@ -56,7 +56,7 @@ impl Server {
 
     fn builtin_commands(&self) -> (Vec<CommandSpec>, Vec<(String, Vec<String>)>) {
         use ParamType as T;
-        let worlds: Vec<String> = self.worlds.worlds.iter().map(|w| w.folder.clone()).collect();
+        let worlds: Vec<String> = self.worlds.folders();
         let enums = vec![
             (
                 "GameMode".to_string(),
@@ -151,12 +151,13 @@ impl Server {
             ),
             cmd(
                 "world",
-                "Vai para outro mundo ou cria um mundo (create <nome> [flat|void])",
+                "Vai para outro mundo (load/unload <nome> abre e fecha; create <nome> [flat|void] cria)",
                 vec![
                     vec![Param::new("mundo", T::Enum("World".into())), Param::opt("jogador", T::Target)],
                     vec![
+                        // also any world name: one copied to the folder now is not in the list above
                         Param::new("subcomando", T::String),
-                        Param::new("nome", T::String),
+                        Param::opt("nome", T::String),
                         Param::opt("tipo", T::String),
                     ],
                 ],
@@ -537,6 +538,7 @@ impl Server {
                     .worlds
                     .iter()
                     .enumerate()
+                    .filter(|(_, w)| w.is_open())
                     .map(|(i, w)| {
                         let n = self.players.values().filter(|p| p.world == i && p.state == State::Spawned).count();
                         format!(
@@ -549,6 +551,10 @@ impl Server {
                     })
                     .collect();
                 self.reply(sender, &format!("§6Mundos:§r {}", list.join(", ")));
+                let closed: Vec<String> = self.worlds.folders().into_iter().filter(|f| self.world_index(f).is_none()).collect();
+                if !closed.is_empty() {
+                    self.reply(sender, &format!("§7Fechados (/world <nome> abre): {}", closed.join(", ")));
+                }
             }
             "ac" => self.cmd_anticheat(sender, &args),
             "tps" | "status" => {
@@ -787,11 +793,30 @@ impl Server {
                     return;
                 }
                 let Some(wname) = args.first() else {
-                    return self.reply(sender, "§cUso: /world <mundo> [jogador] | /world create <nome> [normal|flat|void]");
+                    return self.reply(sender, "§cUso: /world <mundo> [jogador] | /world load|unload <mundo> | /world create <nome> [normal|flat|void]");
                 };
-                let Some(wi) = self.worlds.worlds.iter().position(|w| w.folder.eq_ignore_ascii_case(wname)) else {
-                    return self.reply(sender, &format!("§cMundo não encontrado: {wname}. Veja /worlds"));
+                // `load` and `unload` are also fine names for a world: they count only with a name after
+                if let (true, Some(name)) = (wname.eq_ignore_ascii_case("unload"), args.get(1)) {
+                    let Some(wi) = self.world_index(name) else {
+                        return self.reply(sender, &format!("§cO mundo {name} não está aberto. Veja /worlds"));
+                    };
+                    let folder = self.worlds.worlds[wi].folder.clone();
+                    match self.unload_world(wi) {
+                        Ok(()) => self.reply(sender, &format!("§aMundo {folder} fechado: a pasta dele já pode ser trocada.")),
+                        Err(e) => self.reply(sender, &format!("§cNão deu para fechar {folder}: {e}")),
+                    }
+                    return self.broadcast_available_commands();
+                }
+                let only_load = wname.eq_ignore_ascii_case("load") && args.len() > 1;
+                let wname = if only_load { &args[1] } else { wname };
+                let wi = match self.open_world(wname) {
+                    Ok(wi) => wi,
+                    Err(e) => return self.reply(sender, &format!("§cNão deu para abrir {wname}: {e}. Veja /worlds")),
                 };
+                if only_load {
+                    let folder = self.worlds.worlds[wi].folder.clone();
+                    return self.reply(sender, &format!("§aMundo {folder} aberto! Use /world {folder}"));
+                }
                 let targets = self.resolve_targets(sender, args.get(1).copied());
                 let folder = self.worlds.worlds[wi].folder.clone();
                 for target in targets {

@@ -93,6 +93,15 @@ impl WorldManager {
         self.worlds.iter().position(|w| w.is_open() && w.folder.eq_ignore_ascii_case(folder))
     }
 
+    /// Every world folder on disk, loaded or not, in alphabetical order.
+    pub fn folders(&self) -> Vec<String> {
+        let dirs = std::fs::read_dir(&self.root).into_iter().flatten().flatten();
+        let mut l: Vec<String> =
+            dirs.filter(|e| e.path().join("level.dat").is_file() && e.path().join("db").is_dir()).filter_map(|e| e.file_name().into_string().ok()).collect();
+        l.sort();
+        l
+    }
+
     /// Opens a world folder that is not loaded.
     pub fn load_world(&mut self, folder: &str) -> Res<usize> {
         if let Some(i) = self.index_of(folder) {

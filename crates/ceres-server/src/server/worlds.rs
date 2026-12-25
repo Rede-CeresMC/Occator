@@ -73,12 +73,25 @@ impl Server {
         Ok(())
     }
 
-    /// Closes a world; whoever is in it goes to the default one.
+    /// A world by name, opened now when it is only a folder in `worlds/` (copied there while the
+    /// server runs, or left out of `load-worlds`).
+    pub(crate) fn open_world(&mut self, name: &str) -> Result<usize, String> {
+        if let Some(i) = self.world_index(name) {
+            return Ok(i);
+        }
+        let folder = self.worlds.folders().into_iter().find(|f| f.eq_ignore_ascii_case(name)).ok_or("não existe essa pasta em worlds/")?;
+        let i = self.worlds.load_world(&folder)?;
+        self.world_news(&folder, true);
+        self.broadcast_available_commands();
+        Ok(i)
+    }
+
     /// Tells the plugins that a world was loaded or unloaded.
     pub(crate) fn world_news(&mut self, folder: &str, loaded: bool) {
         self.plugin_event_all(serde_json::json!({"event": "world", "world": folder, "loaded": loaded}));
     }
 
+    /// Closes a world; whoever is in it goes to the default one.
     pub(crate) fn unload_world(&mut self, world: usize) -> Result<(), String> {
         if world == self.worlds.default {
             return Err("the default world cannot be unloaded".into());
