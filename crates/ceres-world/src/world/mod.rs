@@ -648,6 +648,15 @@ pub fn dimension_sections(dim: u8) -> (usize, usize) {
     }
 }
 
+/// A LevelChunk without a single block, to wipe a chunk the client still holds.
+pub fn empty_chunk(x: i32, z: i32, dim: u8) -> Vec<u8> {
+    let (first, sections) = dimension_sections(dim);
+    let mut w = W::with_capacity(64);
+    encode_biomes_range(None, first, sections, &mut w);
+    w.u8(0); // border blocks
+    protocol::level_chunk(x, z, dim as i32, 0, &w.0)
+}
+
 /// Height ranges given to the client (DimensionData): nether 0..256 (Incendium uses up to 192),
 /// end 0..384 (Nullscape).
 pub const DIMENSION_HEIGHTS: [(&str, i32, i32, i32); 2] = [("minecraft:nether", 0, 256, 2), ("minecraft:the_end", 0, 384, 3)];

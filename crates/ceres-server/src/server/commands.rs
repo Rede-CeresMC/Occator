@@ -453,6 +453,14 @@ impl Server {
             let at = [feet[0], feet[1] + EYE_HEIGHT, feet[2]];
             p.out.push(protocol::change_dimension(dimension as i32, at, false));
             p.dimension = dimension;
+        } else {
+            // same dimension: the client keeps the terrain of the old world and would show it on the
+            // horizon of the new one. It is emptied before the chunk publisher moves, because chunks
+            // out of its range are not accepted; the ones about to be sent again are left alone.
+            let (x, z, r) = ((feet[0].floor() as i32) >> 4, (feet[2].floor() as i32) >> 4, p.radius.max(0));
+            for (cx, cz) in p.sent.iter().filter(|(cx, cz)| (cx - x).pow(2) + (cz - z).pow(2) > r * r) {
+                p.out.push(ceres_world::empty_chunk(*cx, *cz, dimension));
+            }
         }
         p.world = world;
         p.sent.clear();
