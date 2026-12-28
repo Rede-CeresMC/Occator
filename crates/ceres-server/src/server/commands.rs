@@ -326,7 +326,7 @@ impl Server {
     }
 
     /// Resolves selectors (`@s`, `@p`, `@a`, `@r`) or a player name into matching online sessions.
-    fn resolve_targets(&mut self, sender: Sender, arg: Option<&str>) -> Vec<SessionId> {
+    pub(crate) fn resolve_targets(&mut self, sender: Sender, arg: Option<&str>) -> Vec<SessionId> {
         let spawned_sids = |srv: &Server| -> Vec<SessionId> {
             srv.players.iter().filter(|(_, p)| p.state == State::Spawned).map(|(&sid, _)| sid).collect()
         };
@@ -511,9 +511,7 @@ impl Server {
     pub(crate) fn run_command(&mut self, sender: Sender, line: &str) {
         let line = &self.with_real_names(line);
         let line = line.trim().trim_start_matches('/');
-        let mut args = arguments(line, |name| self.players.values().any(|p| p.name.eq_ignore_ascii_case(name))).into_iter();
-        let Some(name) = args.next().map(|s| s.to_ascii_lowercase()) else { return };
-        let args: Vec<&str> = args.collect();
+        let Some(name) = line.split_whitespace().next().map(|s| s.to_ascii_lowercase()) else { return };
         if let Sender::Player(sid) = sender {
             if let Some(p) = self.players.get(&sid) {
                 println!("[Command] {}: /{line}", p.name);
@@ -526,6 +524,14 @@ impl Server {
             let rest = line[name.len()..].trim_start();
             return self.run_plugin_command(sender, &name, rest, command);
         }
+        self.run_builtin(sender, line);
+    }
+
+    /// One of the server's own commands, after the plugins had their say.
+    pub(crate) fn run_builtin(&mut self, sender: Sender, line: &str) {
+        let mut args = arguments(line, |name| self.players.values().any(|p| p.name.eq_ignore_ascii_case(name))).into_iter();
+        let Some(name) = args.next().map(|s| s.to_ascii_lowercase()) else { return };
+        let args: Vec<&str> = args.collect();
         let node = match name.as_str() {
             "?" => "help",
             "status" => "tps",
@@ -851,8 +857,9 @@ impl Server {
                 }
                 let only_load = wname.eq_ignore_ascii_case("load") && args.len() > 1;
                 let wname = if only_load { &args[1] } else { wname };
-                let wi = match self.open_world(wname) {
-                    Ok(wi) => wi,
+                let wi = match self.world_for_command(wname, sender, line) {
+                    Ok(Some(wi)) => wi,
+                    Ok(None) => return,
                     Err(e) => return self.reply(sender, &format!("§cNão deu para abrir {wname}: {e}. Veja /worlds")),
                 };
                 if only_load {
@@ -1194,38 +1201,7 @@ impl Server {
                 self.reply(sender, "§cDesligando o servidor...");
                 self.shutdown("O servidor foi desligado");
             }
-            "op" | "deop" => {
-                let Some(pname) = args.first() else {
-                    return self.reply(sender, &format!("§cUso: /{name} <jogador>"));
-                };
-                let give = name == "op";
-                let lower = pname.to_ascii_lowercase();
-                if give {
-                    self.ops.insert(lower.clone());
-                } else {
-                    self.ops.remove(&lower);
-                }
-                self.save_ops();
-                let effective = give && self.cfg.allow_unverified_ops;
-                if give && !effective {
-                    self.reply(
-                        sender,
-                        "§eSalvo no ops.txt, mas só vale depois da verificação Xbox (ou com allow-unverified-ops=on).",
-                    );
-                }
-                if let Some(sid) = self.find_player(pname) {
-                    if let Some(p) = self.players.get_mut(&sid) {
-                        p.op = effective;
-                    }
-                    let abilities = protocol::update_abilities(&self.abilities_of(self.players.get(&sid).unwrap()));
-                    self.players.get_mut(&sid).unwrap().out.push(abilities);
-                    self.send_available_commands(sid);
-                    self.sync_actor_state(sid);
-                    let msg = if give { "§aVocê agora é operador." } else { "§eVocê não é mais operador." };
-                    self.reply(Sender::Player(sid), msg);
-                }
-                self.reply(sender, &format!("§a{pname} {} operador.", if give { "agora é" } else { "não é mais" }));
-            }
+            "op" | "deop" => self.op_command(sender, name == "op", &args),
             _ => self.reply(sender, &format!("§cComando desconhecido: /{name}. Use /help")),
         }
     }

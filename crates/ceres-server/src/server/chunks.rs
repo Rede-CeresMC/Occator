@@ -101,6 +101,7 @@ impl Server {
         }
         use crate::prof::time;
         time("tick: worlds", || self.tick_worlds());
+        time("tick: opening worlds", || self.tick_opening_worlds());
         time("tick: players survival", || self.tick_players_survival());
         time("tick: furnaces", || self.tick_furnaces());
         time("tick: beacons", || self.tick_beacons());

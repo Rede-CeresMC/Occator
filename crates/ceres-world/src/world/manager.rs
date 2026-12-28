@@ -1,6 +1,8 @@
 //! All loaded worlds (multi-world) and dynamic world creation.
 
 use super::*;
+use std::sync::mpsc::{Receiver, TryRecvError, channel};
+use std::sync::{Arc, Mutex};
 
 pub struct WorldManager {
     pub root: PathBuf,
@@ -10,8 +12,29 @@ pub struct WorldManager {
     pub spread: bool,
     /// number of the place to try first: a place just left is the last to be used again
     next_place: usize,
-    /// where the chunks of the maps opened before are, by the stamp of their files
-    known: HashMap<u64, Vec<place::Area>>,
+    /// where the chunks of the maps opened before are
+    known: Arc<Mutex<place::Known>>,
+    /// worlds another thread is opening
+    opening: Vec<(String, Receiver<Res<World>>)>,
+}
+
+/// Opens a world and finds out where its chunks are, for which a map that was never opened here is
+/// gone through whole: from a tenth of a second to many seconds, by its size.
+fn open_to_place(dir: &Path, spread: bool, known: &Mutex<place::Known>) -> Res<World> {
+    let stamp = if spread { place::stamp(dir) } else { None }; // opening changes the files
+    let mut w = World::open(dir)?;
+    // terrain without end is not moved (see `place`)
+    if spread && matches!(w.generator, Generator::None) {
+        let before = stamp.and_then(|s| known.lock().unwrap().get(s));
+        w.areas = before.unwrap_or_else(|| {
+            let areas = w.read_areas();
+            if let Some(s) = stamp {
+                known.lock().unwrap().add(s, &areas);
+            }
+            areas
+        });
+    }
+    Ok(w)
 }
 
 impl WorldManager {
@@ -20,6 +43,7 @@ impl WorldManager {
     pub fn load_all(root: &Path, default_name: &str, wanted: &dyn Fn(&str) -> bool, spread: bool, gd: &GameData) -> Res<WorldManager> {
         std::fs::create_dir_all(root).map_err(|e| format!("{}: {e}", root.display()))?;
         let mut worlds = Vec::new();
+        let known = Arc::new(Mutex::new(place::Known::read(root)));
         let mut dirs: Vec<PathBuf> = std::fs::read_dir(root)
             .map_err(|e| format!("{}: {e}", root.display()))?
             .flatten()
@@ -30,7 +54,7 @@ impl WorldManager {
         dirs.sort();
         let mut failed = Vec::new();
         for d in dirs {
-            match World::open(&d) {
+            match open_to_place(&d, spread, &known) {
                 Ok(w) => {
                     println!(
                         "[Worlds] loaded \"{}\" ({}) spawn={:?}{}{}",
@@ -66,15 +90,15 @@ impl WorldManager {
             eprintln!("[Worlds] level-name \"{default_name}\" not found, using \"{}\"", worlds[0].folder);
             0
         });
-        let mut all = WorldManager { root: root.to_path_buf(), worlds, default, spread, next_place: 0, known: HashMap::new() };
+        let mut all = WorldManager { root: root.to_path_buf(), worlds, default, spread, next_place: 0, known, opening: Vec::new() };
         for i in 0..all.worlds.len() {
-            all.place(i, None);
+            all.place(i);
         }
         Ok(all)
     }
 
     /// Finds where to put a world just opened. The default one stays where it is on disk.
-    fn place(&mut self, i: usize, stamp: Option<u64>) {
+    fn place(&mut self, i: usize) {
         if !self.spread {
             return;
         }
@@ -85,15 +109,8 @@ impl WorldManager {
             return;
         }
         let w = &mut self.worlds[i];
-        w.areas = match stamp.and_then(|s| self.known.get(&s)) {
-            Some(a) => a.clone(),
-            None => w.read_areas(),
-        };
-        if let Some(s) = stamp {
-            if self.known.len() >= 256 {
-                self.known.clear();
-            }
-            self.known.insert(s, w.areas.clone());
+        if endless {
+            w.areas = w.read_areas();
         }
         if i == self.default {
             return;
@@ -122,11 +139,11 @@ impl WorldManager {
             return Err(format!("the folder \"{folder}\" already exists"));
         }
         let w = World::create(&self.root.join(folder), folder, generator, gd)?;
-        Ok(self.add(w, None))
+        Ok(self.add(w))
     }
 
     /// Puts a world in a free place (one left by an unloaded world) or at the end.
-    fn add(&mut self, w: World, stamp: Option<u64>) -> usize {
+    fn add(&mut self, w: World) -> usize {
         let i = match self.worlds.iter().position(|o| !o.is_open()) {
             Some(i) => {
                 self.worlds[i] = w;
@@ -137,7 +154,7 @@ impl WorldManager {
                 self.worlds.len() - 1
             }
         };
-        self.place(i, stamp);
+        self.place(i);
         i
     }
 
@@ -154,19 +171,60 @@ impl WorldManager {
         l
     }
 
-    /// Opens a world folder that is not loaded.
+    /// Opens a world folder that is not loaded, at once.
     pub fn load_world(&mut self, folder: &str) -> Res<usize> {
         if let Some(i) = self.index_of(folder) {
             return Ok(i);
         }
+        // another thread is at it: nobody else can open the same files
+        if let Some(at) = self.opening.iter().position(|(f, _)| f.eq_ignore_ascii_case(folder)) {
+            let (_, done) = self.opening.swap_remove(at);
+            let w = done.recv().unwrap_or_else(|_| Err("it could not be opened".into()))?;
+            return Ok(self.add(w));
+        }
+        let w = open_to_place(&self.closed_folder(folder)?, self.spread, &self.known)?;
+        Ok(self.add(w))
+    }
+
+    fn closed_folder(&self, folder: &str) -> Res<PathBuf> {
         valid_folder(folder)?;
         let dir = self.root.join(folder);
-        if !dir.join("level.dat").is_file() {
-            return Err(format!("there is no world \"{folder}\""));
+        if dir.join("level.dat").is_file() { Ok(dir) } else { Err(format!("there is no world \"{folder}\"")) }
+    }
+
+    /// Opens a world folder in another thread; `opened` tells when it is there.
+    pub fn open_aside(&mut self, folder: &str) -> Res<()> {
+        if self.index_of(folder).is_some() || self.opening.iter().any(|(f, _)| f.eq_ignore_ascii_case(folder)) {
+            return Ok(());
         }
-        let stamp = if self.spread { place::stamp(&dir) } else { None }; // opening changes the files
-        let w = World::open(&dir)?;
-        Ok(self.add(w, stamp))
+        let dir = self.closed_folder(folder)?;
+        let (tell, done) = channel();
+        let (spread, known) = (self.spread, self.known.clone());
+        let run = move || {
+            let _ = tell.send(open_to_place(&dir, spread, &known));
+        };
+        std::thread::Builder::new().name("world-open".into()).spawn(run).map_err(|e| e.to_string())?;
+        self.opening.push((folder.to_string(), done));
+        Ok(())
+    }
+
+    /// The worlds of `open_aside` that are open now, or could not be.
+    pub fn opened(&mut self) -> Vec<(String, Res<usize>)> {
+        let mut out = Vec::new();
+        let mut i = 0;
+        while i < self.opening.len() {
+            let done = match self.opening[i].1.try_recv() {
+                Err(TryRecvError::Empty) => {
+                    i += 1;
+                    continue;
+                }
+                Err(TryRecvError::Disconnected) => Err("it could not be opened".into()),
+                Ok(done) => done,
+            };
+            let (folder, _) = self.opening.swap_remove(i);
+            out.push((folder, done.map(|w| self.add(w))));
+        }
+        out
     }
 
     /// Copies a world (a map kept as a template) to a new folder. When it is loaded, somebody may be

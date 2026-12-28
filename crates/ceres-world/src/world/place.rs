@@ -55,27 +55,71 @@ pub(crate) fn move_block_entity(tag: &mut Tag, dx: i32, dz: i32) {
     }
 }
 
-/// What identifies the saved data of a world folder that is closed: the files, and what is in the
-/// small ones (the list of tables with their first and last keys, and the log). The copies of one
-/// map have the same, so only the first is gone through to know where its chunks are.
+/// What identifies the saved data of a world folder that is closed: the tables (their size and their
+/// end, which is the list of the blocks with a check of each one) and the log. The copies of one map
+/// have the same, and opening it without changes keeps it: only the first time is it gone through to
+/// know where its chunks are.
 pub(crate) fn stamp(dir: &Path) -> Option<u64> {
-    use std::hash::{Hash, Hasher};
+    use std::io::{Seek, SeekFrom};
     let mut files: Vec<PathBuf> = std::fs::read_dir(dir.join("db")).ok()?.flatten().map(|e| e.path()).filter(|p| p.is_file()).collect();
     files.sort();
-    let mut h = std::hash::DefaultHasher::new();
+    let mut found = Vec::new();
     for f in files {
         let name = f.file_name()?.to_str()?;
-        if name == "LOCK" || name.starts_with("LOG") {
-            continue;
-        }
-        name.hash(&mut h);
         if name.ends_with(".ldb") || name.ends_with(".sst") {
-            f.metadata().ok()?.len().hash(&mut h);
-        } else {
-            std::fs::read(&f).ok()?.hash(&mut h);
+            let mut file = std::fs::File::open(&f).ok()?;
+            let size = file.metadata().ok()?.len();
+            found.extend_from_slice(name.as_bytes());
+            found.extend_from_slice(&size.to_le_bytes());
+            file.seek(SeekFrom::Start(size.saturating_sub(4096))).ok()?;
+            file.read_to_end(&mut found).ok()?;
+        } else if name.ends_with(".log") {
+            found.extend(std::fs::read(&f).ok()?);
         }
     }
-    Some(h.finish())
+    // (one that is the same in every version: it is kept in a file)
+    Some(found.iter().fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ *b as u64).wrapping_mul(0x100_0000_01b3)))
+}
+
+/// Where the chunks of the maps opened before are, by the stamp of their files. Kept in a file, or
+/// each start would go through every map again.
+#[derive(Default)]
+pub(crate) struct Known {
+    file: PathBuf,
+    /// the last one used at the end
+    maps: Vec<(u64, Vec<Area>)>,
+}
+
+const KNOWN_FILE: &str = ".map-areas";
+const MOST_KNOWN: usize = 512;
+
+impl Known {
+    pub(crate) fn read(root: &Path) -> Known {
+        let file = root.join(KNOWN_FILE);
+        let line = |l: &str| -> Option<(u64, Vec<Area>)> {
+            let (stamp, areas) = l.split_once(' ')?;
+            let area = |a: &str| -> Option<Area> { a.split(',').map(|n| n.parse().ok()).collect::<Option<Vec<i32>>>()?.try_into().ok() };
+            Some((u64::from_str_radix(stamp, 16).ok()?, areas.split_whitespace().map(area).collect::<Option<_>>()?))
+        };
+        let maps = std::fs::read_to_string(&file).unwrap_or_default().lines().filter_map(line).collect();
+        Known { file, maps }
+    }
+
+    pub(crate) fn get(&self, stamp: u64) -> Option<Vec<Area>> {
+        self.maps.iter().find(|(s, _)| *s == stamp).map(|(_, a)| a.clone())
+    }
+
+    pub(crate) fn add(&mut self, stamp: u64, areas: &[Area]) {
+        self.maps.retain(|(s, _)| *s != stamp);
+        if self.maps.len() >= MOST_KNOWN {
+            self.maps.remove(0);
+        }
+        self.maps.push((stamp, areas.to_vec()));
+        let area = |a: &Area| format!("{},{},{},{} ", a[0], a[1], a[2], a[3]);
+        let text: String = self.maps.iter().map(|(s, a)| format!("{s:x} {}\n", a.iter().map(area).collect::<String>())).collect();
+        // it only saves time: without it the maps are gone through again
+        let _ = std::fs::write(&self.file, text);
+    }
 }
 
 /// The saved chunks of a database, in groups.
@@ -171,6 +215,32 @@ mod tests {
             }
         }
         lost.len()
+    }
+
+    /// What was found in a map is remembered: for its copies, after it was opened, and at the next start.
+    #[test]
+    fn known_maps() {
+        let root = std::env::temp_dir().join(format!("occator-known-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let gd = GameData::load(Path::new("../../data")).expect("data");
+        let mut w = World::create(&root.join("a"), "a", &Generator::None, &gd).unwrap();
+        let areas = w.read_areas();
+        drop(w);
+        let first = stamp(&root.join("a")).unwrap();
+        drop(World::open(&root.join("a")).unwrap());
+        assert_eq!(stamp(&root.join("a")), Some(first), "opened and closed: the same map");
+        let mut known = Known::read(&root);
+        assert!(known.get(first).is_none());
+        known.add(first, &areas);
+        known.add(7, &[]);
+        let again = Known::read(&root);
+        assert_eq!((again.get(first), again.get(7), again.get(8)), (Some(areas), Some(vec![]), None));
+        let mut w = World::open(&root.join("a")).unwrap();
+        w.set_block([500, 5, 500], gd.default_block("minecraft:stone").unwrap(), &gd);
+        w.save_now(&gd).unwrap();
+        drop(w);
+        assert_ne!(stamp(&root.join("a")), Some(first), "it has another chunk");
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// Emptying one part of a chunk and saving must not hide the parts next to it.

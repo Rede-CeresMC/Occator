@@ -34,6 +34,8 @@ pub(crate) struct PlayerExt {
     /// entity ids of mobs and puppets taken away from this one because they are far (sight.rs)
     pub far: HashSet<i64>,
     pub sight: Sight,
+    /// the login proved to be of the account it says
+    pub verified: bool,
     /// came through one of the `proxies`
     pub proxied: bool,
     /// what the proxy measured to the player (ms)
@@ -163,6 +165,7 @@ impl Default for PlayerExt {
             step: None,
             far: HashSet::new(),
             sight: Sight::default(),
+            verified: false,
             proxied: false,
             proxy_ping: None,
             device: Device::default(),

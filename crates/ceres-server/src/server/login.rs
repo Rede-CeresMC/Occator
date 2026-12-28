@@ -202,13 +202,13 @@ impl Server {
         let verified = verified.is_ok();
         let p = self.players.get_mut(&sid).unwrap();
         p.ext.proxied = proxied;
+        p.ext.verified = verified;
         if let Some(address) = address {
             p.addr.set_ip(address); // bans and plugins see the player's, not the proxy's
         }
 
         // operators need a verified account (or allow-unverified-ops for local tests)
-        let is_op =
-            (verified || self.cfg.allow_unverified_ops) && self.ops.contains(&name.to_ascii_lowercase());
+        let is_op = self.op_at_login(&name, verified);
         let ip = self.players[&sid].addr.ip();
         if let Err(reason) = self.moderation.check_login(&name, ip, self.cfg.white_list, is_op) {
             self.kick(sid, &reason);

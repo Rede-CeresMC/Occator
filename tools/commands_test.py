@@ -55,6 +55,31 @@ check(wait_text(user, "permiss"), "a non-operator is refused")
 command(op, "/naoexiste")
 check(wait_text(op, "desconhecido"), "unknown commands get an answer")
 
+# becoming an operator (and no longer being one) counts at once, for who is playing
+def abilities(c):
+    me = next(read_uvarint(d, 0)[0] for p, d in c.received if p == 0x0b)
+    me = struct.pack("<q", (me >> 1) ^ -(me & 1))
+    d = [d for p, d in c.received if p == 0xbb and d[:8] == me]  # (it is also told about the others)
+    return tuple(d[-1][8:10]) if d else None  # player permission, command permission
+def commands_known(c):
+    return [d for p, d in c.received if p == 0x4c][-1]
+check(abilities(op) == (2, 1), f"the client of an operator is told so ({abilities(op)})")
+check(abilities(user) == (1, 0) and b"gamemode" not in commands_known(user), f"and the others are not ({abilities(user)})")
+command(op, "/op BotUs")
+check(wait_text(op, "BotUs ") and abilities(user) == (1, 0), "/op with part of a name gives nothing to who is online")
+command(op, "/op botuser")
+user.pump(4.0, lambda: abilities(user) == (2, 1)); user.pump(1.0)
+check(abilities(user) == (2, 1), f"/op reaches the client at once ({abilities(user)})")
+check(b"gamemode" in commands_known(user), "with the commands of an operator")
+command(user, "/gamemode creative")
+user.pump(4.0, lambda: any(p == 0x3e and d[0] == 2 for p, d in user.received))
+check(any(p == 0x3e and d[0] == 2 for p, d in user.received), "which work")
+command(user, "/deop @s")
+user.pump(4.0, lambda: abilities(user) == (1, 0)); user.pump(1.0)
+check(abilities(user) == (1, 0) and b"gamemode" not in commands_known(user), f"/deop takes it all back at once ({abilities(user)})")
+command(op, "/deop BotUs")
+check(wait_text(op, "BotUs n"), "and the name that never joined leaves the list")
+
 op.close(); user.close()
 print("PASS" if ok else "FAILED")
 sys.exit(0 if ok else 1)

@@ -28,6 +28,7 @@ mod beacon;
 mod pistons;
 mod backup;
 mod metrics;
+mod ops;
 mod recorder;
 mod permissions;
 mod redstone;
@@ -341,6 +342,8 @@ pub struct Server {
     world_mb: Vec<f32>,
     /// worlds put in the folder while it runs
     arrivals: std::sync::mpsc::Receiver<arrivals::News>,
+    /// commands about worlds that are still opening
+    awaiting_world: Vec<worlds::AwaitingWorld>,
     software: String,
     /// resource packs sent to the players (resource_packs/)
     packs: Vec<crate::packs::Pack>,
@@ -422,12 +425,13 @@ impl Server {
             growing: Default::default(),
             started_at: Instant::now(),
             now: Instant::now(),
-            ops: load_ops(),
+            ops: ops::load_ops(),
             perms: permissions::Permissions::load().unwrap_or_else(|e| {
                 eprintln!("[Permissions] {e} (using only the default group until it is fixed and /perm reload)");
                 permissions::Permissions::default_file()
             }),
             arrivals: arrivals::watch(std::path::PathBuf::from("worlds")),
+            awaiting_world: Vec::new(),
             console,
             commands: Default::default(),
             world_mb: Vec::new(),
@@ -715,27 +719,7 @@ pub(crate) use arrivals::unpack as unpack_world;
 /// Set by Ctrl+C; the main loop saves and exits.
 pub static SHUTDOWN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-const OPS_FILE: &str = "ops.txt";
-
-fn load_ops() -> HashSet<String> {
-    std::fs::read_to_string(OPS_FILE)
-        .unwrap_or_default()
-        .lines()
-        .map(|l| l.trim().to_ascii_lowercase())
-        .filter(|l| !l.is_empty() && !l.starts_with('#'))
-        .collect()
-}
-
 impl Server {
-    pub(crate) fn save_ops(&self) {
-        let mut names: Vec<&String> = self.ops.iter().collect();
-        names.sort();
-        let text: String = names.iter().map(|n| format!("{n}\n")).collect();
-        if let Err(e) = std::fs::write(OPS_FILE, text) {
-            eprintln!("[Server] could not write {OPS_FILE}: {e}");
-        }
-    }
-
     /// Saves every world and player, disconnects everyone and exits.
     pub(crate) fn shutdown(&mut self, reason: &str) -> ! {
         self.disable_all_plugins();

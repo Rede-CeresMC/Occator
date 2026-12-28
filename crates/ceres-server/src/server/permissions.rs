@@ -269,7 +269,7 @@ impl Server {
 
     /// Resolved permissions of a player by name (online or not).
     pub(crate) fn resolved_of(&mut self, name: &str) -> Arc<Resolved> {
-        let op = self.ops.contains(&name.to_ascii_lowercase());
+        let op = self.is_op(name);
         self.perms.resolve(name, op)
     }
 
@@ -285,6 +285,7 @@ impl Server {
                 Ok(mut p) => {
                     p.granted = std::mem::take(&mut self.perms.granted);
                     self.perms = p;
+                    self.reload_ops();
                     self.broadcast_available_commands();
                     "§aPermissões recarregadas.".into()
                 }
@@ -367,7 +368,7 @@ impl Server {
             ["user", u, "info"] => {
                 let groups = self.perms.groups_of(u);
                 let own = self.perms.users.get(*u).map(|x| x.permissions.join(", ")).unwrap_or_default();
-                let op = self.ops.contains(*u);
+                let op = self.is_op(u);
                 format!(
                     "§6{u}§r{}\n§7grupos:§r {}\n§7permissões próprias:§r {}",
                     if op { " §c(operador: tem todas)" } else { "" },

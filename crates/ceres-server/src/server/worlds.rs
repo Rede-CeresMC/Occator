@@ -2,6 +2,16 @@
 //! and put back as they were after a match.
 
 use super::*;
+use crate::lang::tr;
+
+/// A command that waits for a world another thread is opening.
+pub(crate) struct AwaitingWorld {
+    folder: String,
+    sender: commands::Sender,
+    line: String,
+    since: Instant,
+    told: bool,
+}
 
 /// Left in the folders plugins make, the only ones a plugin may delete.
 pub(super) const MADE_BY_PLUGIN: &str = ".occator-temp";
@@ -69,17 +79,52 @@ impl Server {
         Ok(())
     }
 
-    /// A world by name, opened now when it is only a folder in `worlds/` (copied there while the
-    /// server runs, or left out of `load-worlds`).
-    pub(crate) fn open_world(&mut self, name: &str) -> Result<usize, String> {
+    /// The world a command names. When it is only a folder in `worlds/` (copied there while the server
+    /// runs, or left out of `load-worlds`) another thread opens it, however big it is, and the
+    /// command runs again when it is open: until then, None.
+    pub(crate) fn world_for_command(&mut self, name: &str, sender: commands::Sender, line: &str) -> Result<Option<usize>, String> {
         if let Some(i) = self.world_index(name) {
-            return Ok(i);
+            return Ok(Some(i));
         }
         let folder = self.worlds.folders().into_iter().find(|f| f.eq_ignore_ascii_case(name)).ok_or("não existe essa pasta em worlds/")?;
-        let i = self.worlds.load_world(&folder)?;
-        self.world_news(&folder, true);
-        self.broadcast_available_commands();
-        Ok(i)
+        self.worlds.open_aside(&folder)?;
+        self.awaiting_world.push(AwaitingWorld { folder, sender, line: line.to_string(), since: Instant::now(), told: false });
+        Ok(None)
+    }
+
+    /// Worlds that finished opening, and the commands that waited for them.
+    pub(crate) fn tick_opening_worlds(&mut self) {
+        let mut failed = Vec::new();
+        for (folder, done) in self.worlds.opened() {
+            match done {
+                Ok(_) => {
+                    self.world_news(&folder, true);
+                    self.broadcast_available_commands();
+                }
+                Err(e) => failed.push((folder, e)),
+            }
+        }
+        if self.awaiting_world.is_empty() {
+            return;
+        }
+        for mut w in std::mem::take(&mut self.awaiting_world) {
+            if matches!(w.sender, commands::Sender::Player(sid) if !self.players.contains_key(&sid)) {
+                continue;
+            }
+            let folder = &w.folder;
+            // (a plugin may have opened it meanwhile)
+            if self.world_index(folder).is_some() {
+                self.run_builtin(w.sender, &w.line);
+            } else if let Some((_, e)) = failed.iter().find(|(f, _)| f == folder) {
+                self.reply(w.sender, &tr!("§cNão deu para abrir {folder}: {e}", "§cCould not open {folder}: {e}"));
+            } else {
+                if !w.told && w.since.elapsed() >= Duration::from_millis(700) {
+                    w.told = true;
+                    self.reply(w.sender, &tr!("§7Abrindo o mundo {folder}...", "§7Opening the world {folder}..."));
+                }
+                self.awaiting_world.push(w);
+            }
+        }
     }
 
     /// Tells the plugins that a world was loaded or unloaded.
