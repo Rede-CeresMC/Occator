@@ -5,6 +5,7 @@
 use super::*;
 use ceres_protocol::{ItemDesc, Meta, PlayerInfo, meta_key};
 use serde_json::json;
+use std::cell::Cell;
 
 const CLICK_REACH: f32 = 8.0;
 /// metadata: which seat steers
@@ -50,6 +51,10 @@ pub(crate) struct Puppet {
     pub vehicle: bool,
     /// a person stretched out on the ground, as in a bed
     pub lying: bool,
+    /// how many more times to say so: a game still loading the skin forgets the pose
+    pub lay_again: Cell<u8>,
+    /// blocks it is seen from, whatever the player asked for: a landmark. None: like any entity
+    pub range: Option<f32>,
     /// on its way somewhere
     pub walk: Option<walkers::Walk>,
 }
@@ -78,7 +83,7 @@ impl Puppet {
     }
 
     /// The client of this player has it.
-    fn seen_by(&self, p: &Player) -> bool {
+    pub(super) fn seen_by(&self, p: &Player) -> bool {
         self.allowed(p) && !p.ext.far.contains(&self.eid)
     }
 
@@ -86,6 +91,11 @@ impl Puppet {
     pub(super) fn stature(&self) -> f32 {
         let huge = matches!(&self.look, Look::Entity(k) if ["dragon", "wither", "ghast"].iter().any(|n| k.contains(n)));
         if huge { 4.0 } else { (self.body()[1] / 3.0).max(1.0) }
+    }
+
+    /// Blocks it is seen from, by someone who gets entities up to `range`.
+    pub(super) fn reach(&self, range: f32) -> f32 {
+        self.range.unwrap_or(range * self.stature())
     }
 
     /// It is there for this player, however far.
@@ -139,6 +149,12 @@ impl Puppet {
         m
     }
 
+    /// Lays a person down. With only the "sleeping" flag and no bed the game left it standing: it is told to
+    /// play the animation instead (never both: it would turn twice).
+    fn lay_packet(&self) -> Vec<u8> {
+        protocol::animate_entity("animation.player.sleeping", "default", "0", "ceres_lying", 0.0, &[self.eid])
+    }
+
     pub(super) fn packets(&self, air: i32) -> Vec<Vec<u8>> {
         let meta = self.meta(air);
         // no bar over the hotbar while the jump key is held
@@ -160,15 +176,23 @@ impl Puppet {
                     fly_speed: 0.05,
                     walk_speed: 0.1,
                 };
-                let sleeping = self.lying.then(|| self.pos.map(|c| c.floor() as i32));
-                let state = ActorState { immobile: true, sleeping, ..Default::default() };
-                vec![
+                let state = ActorState { immobile: true, ..Default::default() };
+                let mut pos = self.pos;
+                if self.lying {
+                    pos[1] += 0.13 * self.scale; // half the thickness of a body
+                }
+                let mut out = vec![
                     protocol::player_list_add(&[info]),
-                    protocol::add_player(info, self.pos, self.pitch, self.yaw, self.yaw, 0, &self.hand, &self.name, &state, &abilities),
+                    protocol::add_player(info, pos, self.pitch, self.yaw, self.yaw, 0, &self.hand, &self.name, &state, &abilities),
                     protocol::set_actor_metadata(self.eid, &meta),
                     // out of the tab list: it was only needed for the skin
                     protocol::player_list_remove(&info.uuid),
-                ]
+                ];
+                if self.lying {
+                    out.push(self.lay_packet());
+                    self.lay_again.set(3);
+                }
+                out
             }
         };
         if matches!(self.look, Look::Entity(_) | Look::Person(_)) {
@@ -214,7 +238,7 @@ impl Server {
     fn leave_out_far(&mut self, i: usize) {
         let (pup, range) = (&self.puppets[i], self.cfg.entity_distance);
         for p in self.players.values_mut().filter(|p| p.state == State::Spawned && p.world == pup.world) {
-            if p.riding != Some(pup.eid) && p.too_far(pup.pos, p.ext.sight.entities.unwrap_or(range) * pup.stature(), pup.eid) {
+            if p.riding != Some(pup.eid) && p.too_far(pup.pos, pup.reach(p.ext.sight.entities.unwrap_or(range)), pup.eid) {
                 p.ext.far.insert(pup.eid);
             } else {
                 p.ext.far.remove(&pup.eid);
@@ -269,7 +293,7 @@ impl Server {
         let hide = protocol::remove_actor(pup.eid);
         for p in self.players.values_mut().filter(|p| p.state == State::Spawned && p.world == pup.world) {
             let saw = before.as_ref().is_none_or(|v| v.contains(&p.name.to_ascii_lowercase())) && !p.ext.far.contains(&pup.eid);
-            if !saw && p.riding != Some(pup.eid) && p.too_far(pup.pos, p.ext.sight.entities.unwrap_or(range) * pup.stature(), pup.eid) {
+            if !saw && p.riding != Some(pup.eid) && p.too_far(pup.pos, pup.reach(p.ext.sight.entities.unwrap_or(range)), pup.eid) {
                 p.ext.far.insert(pup.eid);
             } else {
                 p.ext.far.remove(&pup.eid);
@@ -314,7 +338,7 @@ impl Server {
         let Some(p) = self.players.get_mut(&sid) else { return };
         let range = p.ext.sight.entities.unwrap_or(self.cfg.entity_distance);
         for pup in self.puppets.iter().filter(|pup| pup.world == p.world) {
-            if p.riding != Some(pup.eid) && p.too_far(pup.pos, range * pup.stature(), pup.eid) {
+            if p.riding != Some(pup.eid) && p.too_far(pup.pos, pup.reach(range), pup.eid) {
                 p.ext.far.insert(pup.eid);
             }
         }
@@ -322,7 +346,7 @@ impl Server {
         let mut out = Vec::new();
         for (i, pup) in self.puppets.iter().enumerate().filter(|(_, pup)| pup.seen_by(p)) {
             out.extend(pup.packets(self.gd.air_id));
-            out.extend(self.rider_packets(i));
+            out.extend(self.seat_packets(i, |r| r == sid || p.ext.near.contains(&r)));
         }
         self.players.get_mut(&sid).unwrap().out.extend(out);
     }
@@ -351,6 +375,12 @@ impl Server {
             return;
         }
         for i in 0..self.puppets.len() {
+            let pup = &self.puppets[i];
+            if self.ticks % 20 == 0 && pup.lay_again.get() > 0 {
+                pup.lay_again.set(pup.lay_again.get() - 1);
+                let pk = pup.lay_packet();
+                self.to_viewers(i, vec![pk]);
+            }
             let pup = &self.puppets[i];
             if pup.watches <= 0.0 || pup.walk.is_some() {
                 continue;

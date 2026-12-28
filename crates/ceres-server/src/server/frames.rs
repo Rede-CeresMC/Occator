@@ -44,7 +44,7 @@ impl Server {
 
     fn store_holder(&mut self, world: usize, pos: [i32; 3], tag: Tag) {
         self.worlds.worlds[world].set_block_entity(pos, tag.clone(), &self.gd);
-        self.broadcast(&protocol::block_actor_data(pos, &tag), |_, q| q.world == world);
+        self.tell_world(world, &protocol::block_actor_data(pos, &tag));
     }
 
     /// Puts an item (or nothing) in the frame that is there, turned this much.
@@ -67,7 +67,7 @@ impl Server {
 
     fn holder_sound(&mut self, world: usize, pos: [i32; 3], event: i32) {
         let at = [pos[0] as f32 + 0.5, pos[1] as f32 + 0.5, pos[2] as f32 + 0.5];
-        self.broadcast(&protocol::level_event(event, at, 0), |_, q| q.world == world);
+        self.tell_world(world, &protocol::level_event(event, at, 0));
     }
 
     /// Use button on an item frame or a lectern. True when it was one of them.
@@ -127,7 +127,7 @@ impl Server {
             self.consume_held(sid, gm);
         }
         let at = [clicked[0] as f32 + 0.5, clicked[1] as f32 + 1.0, clicked[2] as f32 + 0.5];
-        self.broadcast(&protocol::level_sound_event("item.book.put", at, -1), |_, q| q.world == world);
+        self.tell_world(world, &protocol::level_sound_event("item.book.put", at, -1));
         self.swing_arm(sid);
         true
     }

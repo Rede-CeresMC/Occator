@@ -106,6 +106,6 @@ impl Server {
         let Some(c) = self.players.get(&sid).and_then(|p| p.inventory.container.as_ref()) else { return };
         let (world, pos) = (c.world, c.pos);
         let center = [pos[0] as f32 + 0.5, pos[1] as f32 + 0.5, pos[2] as f32 + 0.5];
-        self.broadcast(&protocol::level_sound_event("block.cartography_table.use", center, -1), |_, q| q.world == world);
+        self.tell_world(world, &protocol::level_sound_event("block.cartography_table.use", center, -1));
     }
 }

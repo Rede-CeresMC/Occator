@@ -20,8 +20,8 @@ impl Server {
     pub(crate) fn strike_lightning(&mut self, world: usize, pos: [f32; 3]) {
         let eid = self.next_entity_id;
         self.next_entity_id += 1;
-        self.broadcast(&protocol::add_entity(eid, "minecraft:lightning_bolt", pos, [0.0; 3], 0.0, 0.0, 0.0, &[], &[]), |_, q| q.world == world);
-        self.broadcast(&protocol::level_sound_event("thunder", pos, -1), |_, q| q.world == world);
+        self.tell_world(world, &protocol::add_entity(eid, "minecraft:lightning_bolt", pos, [0.0; 3], 0.0, 0.0, 0.0, &[], &[]));
+        self.tell_world(world, &protocol::level_sound_event("thunder", pos, -1));
         self.bolts.push(Bolt { entity_id: eid, world, age: 0 });
         for e in self.entities_near(world, pos, 3.0, None) {
             match e {
@@ -87,7 +87,7 @@ impl Server {
         }
         for i in gone.into_iter().rev() {
             let b = self.bolts.swap_remove(i);
-            self.broadcast(&protocol::remove_actor(b.entity_id), |_, q| q.world == b.world);
+            self.tell_world(b.world, &protocol::remove_actor(b.entity_id));
         }
         let near: Vec<(usize, [f32; 3])> = self
             .players
@@ -119,7 +119,7 @@ impl Server {
             self.gd.is_solid(id)
         });
         if !covered {
-            self.broadcast(&protocol::level_sound_event("item.trident.thunder", pos, -1), |_, q| q.world == world);
+            self.tell_world(world, &protocol::level_sound_event("item.trident.thunder", pos, -1));
             self.strike_lightning(world, pos);
         }
     }

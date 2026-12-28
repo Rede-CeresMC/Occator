@@ -2,21 +2,12 @@
 //! sneaking/sprinting/swimming/gliding, emotes, skin changes), joining/leaving and chat.
 
 use super::*;
-use ceres_protocol::{Abilities, PlayerInfo, input_flag, level_event};
+use ceres_protocol::{Abilities, input_flag, level_event};
 use ceres_world::Weather;
 
 const EYE_HEIGHT: f32 = 1.62;
 
 impl Server {
-    /// Queues a packet for every spawned player matching `filter`.
-    pub(crate) fn broadcast(&mut self, pk: &[u8], filter: impl Fn(SessionId, &Player) -> bool) {
-        for (sid, p) in self.players.iter_mut() {
-            if p.state == State::Spawned && filter(*sid, p) {
-                p.out.push(pk.to_vec());
-            }
-        }
-    }
-
     pub(crate) fn nametag_of(&self, p: &Player) -> String {
         if let Some(tag) = &p.ext.nametag {
             return tag.clone();
@@ -40,13 +31,14 @@ impl Server {
 
     pub(crate) fn sync_actor_state(&mut self, sid: SessionId) {
         let Some(p) = self.players.get(&sid) else { return };
-        let (world, eid, state) = (p.world, p.entity_id, p.actor_state);
+        let (eid, state) = (p.entity_id, p.actor_state);
         let tag = self.nametag_of(p);
         let pk = protocol::set_actor_data_state(eid, &tag, &state);
         if let Some(me) = self.players.get_mut(&sid) {
-            me.out.push(pk.clone());
+            me.out.push(pk);
         }
-        self.broadcast(&pk, |other, q| other != sid && q.world == world);
+        let pk = protocol::set_actor_data_state(eid, &tag, &state.as_others_see());
+        self.tell_watchers(sid, &pk);
     }
 
     /// Every tick: what others see the player doing that no packet of its client announces (using an
@@ -67,17 +59,20 @@ impl Server {
         if new == old {
             return;
         }
-        let (world, eid) = (p.world, p.entity_id);
+        let (eid, tag) = (p.entity_id, self.nametag_of(p));
         if let Some(p) = self.players.get_mut(&sid) {
             p.actor_state = new;
         }
-        if (ActorState { using_item: old.using_item, ..new }) == old {
-            // the player's own game started it: hearing it back late would undo a quick second use
-            let pk = protocol::set_actor_data_change(eid, &old, &new, 0);
-            self.broadcast(&pk, |other, q| other != sid && q.world == world);
-        } else {
-            let pk = protocol::set_actor_data_change(eid, &old, &new, 0);
-            self.broadcast(&pk, |_, q| q.world == world);
+        // its own using_item the game started: hearing it back late would undo a quick second use
+        if (ActorState { using_item: old.using_item, ..new }) != old {
+            if let Some(p) = self.players.get_mut(&sid) {
+                p.out.push(protocol::set_actor_data_change(eid, &tag, &old, &new, 0));
+            }
+        }
+        let pk = protocol::set_actor_data_change(eid, &tag, &old.as_others_see(), &new.as_others_see(), 0);
+        self.tell_watchers(sid, &pk);
+        if new.unseen != old.unseen {
+            self.broadcast_equipment(sid);
         }
     }
 
@@ -92,9 +87,9 @@ impl Server {
             p.ext.clicks.pop_front();
         }
         p.ext.clicks.push_back(tick);
-        let (world, eid) = (p.world, p.entity_id);
+        let eid = p.entity_id;
         let pk = protocol::animate_swing(eid);
-        self.broadcast(&pk, |other, q| other != sid && q.world == world);
+        self.tell_watchers(sid, &pk);
         if self.any_listener("swing") {
             let name = self.players.get(&sid).map(|p| p.name.clone()).unwrap_or_default();
             self.plugin_event_all(serde_json::json!({"event": "swing", "player": name}));
@@ -123,9 +118,9 @@ impl Server {
             p.rot[1],
             p.rot[2],
             p.gamemode,
-            p.inventory.held_item(),
+            p.shown_item(),
             &nametag,
-            &p.actor_state,
+            &p.actor_state.as_others_see(),
             &abilities,
         )];
         out.extend(self.equipment_packets_of(p));
@@ -156,47 +151,20 @@ impl Server {
     pub(crate) fn send_pre_spawn_players(&mut self, sid: SessionId) {
         let Some(me) = self.players.get(&sid) else { return };
         let abilities = protocol::update_abilities(&self.abilities_of(me));
-        let infos: Vec<&PlayerInfo> = self
-            .players
-            .iter()
-            .filter(|(other, p)| **other == sid || p.state == State::Spawned)
-            .filter_map(|(_, p)| p.info.as_ref())
-            .collect();
-        let list = protocol::player_list_add(&infos);
-        let me = self.players.get_mut(&sid).unwrap();
-        me.out.push(abilities);
-        me.out.push(list);
+        self.players.get_mut(&sid).unwrap().out.push(abilities);
+        self.introduce_all(sid);
     }
 
     /// The client finished loading: show it to everyone and everyone (+ world items + weather) to it.
     pub(crate) fn on_spawned(&mut self, sid: SessionId) {
         let Some(me) = self.players.get(&sid) else { return };
         let Some(info) = me.info.clone() else { return };
-        let (world, my_eid) = (me.world, me.entity_id);
-        let list_add = protocol::player_list_add(&[&info]);
-        let my_bundle = self.add_player_bundle(me);
-
-        let others: Vec<Vec<u8>> = self
-            .players
-            .iter()
-            .filter(|(other, p)| **other != sid && p.state == State::Spawned && p.world == world && !me.ext.hidden.contains(&p.entity_id))
-            .filter_map(|(_, p)| self.add_player_bundle(p))
-            .flatten()
-            .collect();
-
-        self.broadcast(&list_add, |other, _| other != sid);
-        if let Some(bundle) = my_bundle {
-            for pk in bundle {
-                self.broadcast(&pk, |other, p| other != sid && p.world == world && p.sees(my_eid));
-            }
-        }
-        let me = self.players.get_mut(&sid).unwrap();
-        me.out.extend(others);
-
-        self.send_world_items(sid);
+        self.metrics().joins += 1;
+        self.introduce_all(sid);
+        self.look_for_things(sid);
         self.send_world_mobs(sid);
-        self.send_world_orbs(sid);
         self.send_world_puppets(sid);
+        self.appear(sid);
         self.send_weather_to(sid);
 
         self.plugin_event_all(serde_json::json!({"event": "join", "player": info.name}));
@@ -205,56 +173,27 @@ impl Server {
         }
     }
 
-    /// AddPlayer + equipment between `sid` and everyone already in its world (used when changing worlds).
+    /// Everything in the player's world, for them, and them for the others (used when changing worlds).
     pub(crate) fn show_players_in_world(&mut self, sid: SessionId) {
-        let Some(me) = self.players.get(&sid) else { return };
-        let (world, my_eid) = (me.world, me.entity_id);
-        let my_bundle = self.add_player_bundle(me);
-        let others: Vec<Vec<u8>> = self
-            .players
-            .iter()
-            .filter(|(other, p)| **other != sid && p.state == State::Spawned && p.world == world && !me.ext.hidden.contains(&p.entity_id))
-            .filter_map(|(_, p)| self.add_player_bundle(p))
-            .flatten()
-            .collect();
-        if let Some(bundle) = my_bundle {
-            for pk in bundle {
-                self.broadcast(&pk, |other, p| other != sid && p.world == world && p.sees(my_eid));
-            }
-        }
-        self.players.get_mut(&sid).unwrap().out.extend(others);
-        self.send_world_items(sid);
+        self.look_for_things(sid);
         self.send_world_mobs(sid);
-        self.send_world_orbs(sid);
         self.send_world_puppets(sid);
+        self.appear(sid);
         self.send_weather_to(sid);
     }
 
-    /// Removes and adds `sid` again for the other players in its world (after respawning).
-    pub(crate) fn respawn_for_others(&mut self, sid: SessionId) {
-        let Some(me) = self.players.get(&sid) else { return };
-        let (world, eid) = (me.world, me.entity_id);
-        let Some(bundle) = self.add_player_bundle(me) else { return };
-        self.broadcast(&protocol::remove_actor(eid), |other, q| other != sid && q.world == world);
-        for pk in bundle {
-            self.broadcast(&pk, |other, q| other != sid && q.world == world && q.sees(eid));
-        }
-    }
-
     /// The session is gone: save its data and remove it from everyone's list and world.
-    pub(crate) fn on_left(&mut self, p: &Player) {
+    pub(crate) fn on_left(&mut self, sid: SessionId, p: &Player) {
         self.save_player_state_of(p);
+        self.forget_player(sid, p);
         let Some(info) = &p.info else { return };
         if p.state != State::Spawned {
             return;
         }
-        let world = p.world;
         if let Some(m) = &p.menu {
             self.menu_closed_event(&p.name, m);
         }
         self.plugin_event_all(serde_json::json!({"event": "quit", "player": p.name}));
-        self.broadcast(&protocol::player_list_remove(&info.uuid), |_, _| true);
-        self.broadcast(&protocol::remove_actor(info.entity_id), |_, q| q.world == world);
         if let Some(msg) = self.quit_message.as_ref().map(|m| m.replace("{player}", &info.name)) {
             self.broadcast(&protocol::system_message(&msg), |_, _| true);
         }
@@ -268,17 +207,20 @@ impl Server {
         let move_x = r.f32_le()?;
         let move_z = r.f32_le()?;
         let head_yaw = r.f32_le()?;
-        if !pos.iter().chain([pitch, yaw, head_yaw].iter()).all(|v| v.is_finite()) {
+        if !pos.iter().chain([pitch, yaw, head_yaw, move_x, move_z].iter()).all(|v| v.is_finite()) {
+            self.guard_found(sid, Some(("bad_packet", "a place that is not a number".into())));
             return Ok(());
         }
+        let tail = self.read_tail(sid, r);
         if let Some(p) = self.players.get_mut(&sid) {
-            p.move_forward = if move_z.is_finite() { move_z.clamp(-1.0, 1.0) } else { 0.0 };
+            p.move_forward = move_z.clamp(-1.0, 1.0);
         }
         // the world border: nothing beyond 30 million blocks (or far above/below the world)
         if pos[0].abs() > 30_000_000.0 || pos[2].abs() > 30_000_000.0 || pos[1].abs() > 20_000.0 {
             return Ok(());
         }
         let Some(p) = self.players.get_mut(&sid) else { return Ok(()) };
+        p.ext.guard.ticked();
         if p.dead {
             p.ext.guard.moved_by_server(40);
             return Ok(());
@@ -292,14 +234,15 @@ impl Server {
         if let Some(t) = p.teleport_to {
             let d2: f32 = (0..3).map(|i| (pos[i] - t[i]).powi(2)).sum();
             if d2 > 1.0 {
-                self.keys_only(sid, r); // still moving from before the teleport
+                self.keys_only(sid, &tail); // still moving from before the teleport
                 return Ok(());
             }
             p.teleport_to = None;
             p.ext.guard.arrived(t);
         }
-        if !self.guard_input(sid, pos, pitch) || !self.move_allowed(sid, pos) {
-            self.keys_only(sid, r);
+        let judged = self.guard_input(sid, pos, [pitch, yaw, head_yaw], [move_x, move_z], tail.as_ref().ok());
+        if !judged || !self.move_allowed(sid, pos) {
+            self.keys_only(sid, &tail);
             return Ok(());
         }
         let Some(p) = self.players.get_mut(&sid) else { return Ok(()) };
@@ -313,13 +256,16 @@ impl Server {
         p.ext.velocity = std::array::from_fn(|i| pos[i] - p.pos[i]);
         p.pos = pos;
         p.rot = [pitch, yaw, head_yaw];
-        let (world, eid, spawned) = (p.world, p.entity_id, p.state == State::Spawned);
-        let tail = self.read_tail(sid, r);
+        p.ext.trail.put(self.lot, [pos[0], pos[1] - EYE_HEIGHT, pos[2]]);
+        let spawned = p.state == State::Spawned;
         if moved && spawned {
             // as their own game says; one that says nothing (a bot) counts as standing
             let on_ground = tail.as_ref().map_or(true, |t| t.flags.is_empty() || t.has_flag(input_flag::VERTICAL_COLLISION));
-            let pk = protocol::move_entity(eid, pos, pitch, yaw, head_yaw, on_ground);
-            self.broadcast(&pk, |other, q| other != sid && q.world == world && q.sees(eid));
+            if let Some(p) = self.players.get_mut(&sid)
+                && p.ext.step.replace(on_ground).is_none()
+            {
+                self.walked.push(sid);
+            }
         }
         self.update_view(sid);
         if !spawned {
@@ -359,11 +305,11 @@ impl Server {
 
     /// An input whose position does not count. The game tells only once that a key was pressed or let
     /// go: without this, whoever stops sneaking during a teleport stays sneaking.
-    fn keys_only(&mut self, sid: SessionId, r: &mut R) {
+    fn keys_only(&mut self, sid: SessionId, tail: &Res<protocol::AuthInputTail>) {
         if self.players.get(&sid).is_some_and(|p| p.state == State::Spawned)
-            && let Ok(tail) = self.read_tail(sid, r)
+            && let Ok(tail) = tail
         {
-            self.apply_input_flags(sid, &tail);
+            self.apply_input_flags(sid, tail);
         }
     }
 
@@ -372,6 +318,9 @@ impl Server {
             return;
         }
         if tail.has_flag(input_flag::MISSED_SWING) {
+            if let Some(p) = self.players.get_mut(&sid) {
+                p.ext.guard.clicked();
+            }
             self.swing_arm(sid);
         }
         if tail.has_flag(input_flag::START_JUMPING) {
@@ -427,10 +376,11 @@ impl Server {
         }
         let (new, stopped_flying) = (p.actor_state, was_flying && !p.flying);
         if new != old {
-            let (world, eid) = (p.world, p.entity_id);
-            p.out.push(protocol::set_actor_data_change(eid, &old, &new, tail.tick));
-            let pk = protocol::set_actor_data_change(eid, &old, &new, 0);
-            self.broadcast(&pk, |other, q| other != sid && q.world == world);
+            let eid = p.entity_id;
+            // none of these poses hides the name
+            p.out.push(protocol::set_actor_data_change(eid, "", &old, &new, tail.tick));
+            let pk = protocol::set_actor_data_change(eid, "", &old.as_others_see(), &new.as_others_see(), 0);
+            self.tell_watchers(sid, &pk);
         }
         if stopped_flying {
             self.toggle_allowed(sid, "fly", false);
@@ -462,14 +412,14 @@ impl Server {
             return Ok(());
         }
         let Some(p) = self.players.get(&sid) else { return Ok(()) };
-        let (world, eid) = (p.world, p.entity_id);
+        let eid = p.entity_id;
         let xuid = p.info.as_ref().map(|i| i.xuid.clone()).unwrap_or_default();
         // nothing to undo when refused: the player's own game already plays it
         if !self.plugins_allow(serde_json::json!({"event": "emote", "player": p.name, "emote": emote_id})) {
             return Ok(());
         }
         let pk = protocol::emote(eid, &emote_id, ticks, &xuid, "", flags | 1);
-        self.broadcast(&pk, |other, q| other != sid && q.world == world);
+        self.tell_watchers(sid, &pk);
         Ok(())
     }
 
@@ -505,9 +455,9 @@ impl Server {
             p.out.push(pk);
             return Ok(());
         }
-        info.skin = std::rc::Rc::new(skin_bytes.clone());
         let pk = protocol::player_skin(&uuid, &skin_bytes, &old_name, &new_name);
-        self.broadcast(&pk, |_, _| true);
+        self.change_info(sid, |info| info.skin = std::rc::Rc::new(skin_bytes));
+        self.tell_acquaintances(sid, &pk);
         Ok(())
     }
 
@@ -525,9 +475,9 @@ impl Server {
                 None => return,
             },
         };
-        info.skin = new;
-        let pk = protocol::player_skin(&info.uuid, &info.skin, "", "");
-        self.broadcast(&pk, |_, _| true);
+        let pk = protocol::player_skin(&info.uuid, &new, "", "");
+        self.change_info(sid, |info| info.skin = new);
+        self.tell_acquaintances(sid, &pk);
     }
 
     pub(crate) fn on_text(&mut self, sid: SessionId, r: &mut R) -> Res<()> {

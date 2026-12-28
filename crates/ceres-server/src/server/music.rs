@@ -56,8 +56,8 @@ impl Server {
             .unwrap_or(0)
             .clamp(0, 24) as i32;
         let center = [pos[0] as f32 + 0.5, pos[1] as f32 + 0.5, pos[2] as f32 + 0.5];
-        self.broadcast(&protocol::block_event(pos, inst, pitch), |_, q| q.world == world);
-        self.broadcast(&protocol::level_sound_event("note", center, (inst << 8) | pitch), |_, q| q.world == world);
+        self.tell_world(world, &protocol::block_event(pos, inst, pitch));
+        self.tell_world(world, &protocol::level_sound_event("note", center, (inst << 8) | pitch));
     }
 
     /// Note block hit (left click): plays its note. Returns true if it is a note block.
@@ -121,8 +121,8 @@ impl Server {
         let handle = self.next_sound_handle;
         self.next_sound_handle += 1;
         self.jukebox_sounds.insert((world, pos), handle);
-        self.broadcast(&protocol::play_sound_with_handle(&sound, center, handle), |_, q| q.world == world);
-        self.broadcast(&protocol::record_started(pos, handle), |_, q| q.world == world);
+        self.tell_world(world, &protocol::play_sound_with_handle(&sound, center, handle));
+        self.tell_world(world, &protocol::record_started(pos, handle));
         self.swing_arm(sid);
         true
     }
@@ -137,10 +137,10 @@ impl Server {
     /// Stops the record a jukebox is playing, if any.
     pub(crate) fn stop_record(&mut self, world: usize, pos: [i32; 3]) {
         if let Some(handle) = self.jukebox_sounds.remove(&(world, pos)) {
-            self.broadcast(&protocol::stop_sound_handle(handle), |_, q| q.world == world);
+            self.tell_world(world, &protocol::stop_sound_handle(handle));
         }
         // older clients still listen to the stop-record sound
         let center = [pos[0] as f32 + 0.5, pos[1] as f32 + 0.5, pos[2] as f32 + 0.5];
-        self.broadcast(&protocol::level_sound_event("record.null", center, -1), |_, q| q.world == world);
+        self.tell_world(world, &protocol::level_sound_event("record.null", center, -1));
     }
 }

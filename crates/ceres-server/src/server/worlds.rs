@@ -9,14 +9,10 @@ const MADE_BY_PLUGIN: &str = ".occator-temp";
 impl Server {
     /// Removes everything that lives in a world but its players.
     pub(crate) fn clear_entities(&mut self, world: usize) {
-        let mut gone: Vec<i64> = Vec::new();
-        gone.extend(self.items.iter().filter(|e| e.world == world).map(|e| e.entity_id));
-        gone.extend(self.mobs.iter().filter(|e| e.world == world).map(|e| e.entity_id));
-        gone.extend(self.xp_orbs.iter().filter(|e| e.world == world).map(|e| e.entity_id));
-        gone.extend(self.projectiles.iter().filter(|e| e.world == world).map(|e| e.eid()));
-        gone.extend(self.mob_projectiles.iter().filter(|e| e.world == world).map(|e| e.entity_id));
-        for eid in gone {
-            self.broadcast(&protocol::remove_actor(eid), |_, q| q.world == world);
+        self.things_go(world);
+        let mobs: Vec<i64> = self.mobs.iter().filter(|e| e.world == world).map(|e| e.entity_id).collect();
+        for eid in mobs {
+            self.tell_world(world, &protocol::remove_actor(eid));
         }
         self.items.retain(|e| e.world != world);
         for m in self.mobs.iter_mut().filter(|m| m.world == world) {
@@ -105,8 +101,9 @@ impl Server {
             self.switch_world(sid, self.worlds.default);
         }
         if self.worlds.worlds[world].autosave {
-            self.save_mobs();
+            self.save_mobs(world);
         }
+        self.disk.flush(); // the folder may be copied, opened or deleted next
         self.clear_entities(world);
         self.mobs.retain(|m| m.world != world);
         self.reindex();

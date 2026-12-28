@@ -6,6 +6,8 @@ use ceres_protocol::{ItemDesc, level_event, window};
 
 const DESPAWN_TICKS: u32 = 6000; // 5 minutes at 20 TPS
 const GRAVITY: f32 = 0.04;
+/// stacks this close become one
+const MERGE_DISTANCE: f32 = 1.2;
 
 pub(crate) struct ItemEntity {
     pub(crate) entity_id: i64,
@@ -34,7 +36,7 @@ impl Server {
         let eid = self.next_entity_id;
         self.next_entity_id += 1;
         let pk = protocol::add_item_actor(eid, &item, pos, motion);
-        self.broadcast(&pk, |_, p| p.world == world);
+        self.thing_appears(eid, world, pos, pk);
         self.items.push(ItemEntity {
             entity_id: eid,
             world,
@@ -56,17 +58,49 @@ impl Server {
         self.spawn_item(world, [pos[0], pos[1] - 0.3, pos[2]], motion, item, 40);
     }
 
-    /// Sends all active dropped items in `sid`'s world to `sid`.
-    pub(crate) fn send_world_items(&mut self, sid: SessionId) {
-        let Some(world) = self.players.get(&sid).map(|p| p.world) else { return };
-        let pks: Vec<Vec<u8>> = self
-            .items
-            .iter()
-            .filter(|it| it.world == world)
-            .map(|it| protocol::add_item_actor(it.entity_id, &it.item, it.pos, it.motion))
-            .collect();
-        if let Some(p) = self.players.get_mut(&sid) {
-            p.out.extend(pks);
+    /// Stacks of the same thing lying together become one.
+    fn merge_items(&mut self) {
+        // only those that could: not full, by world, kind and place
+        let mut alike: FastMap<(usize, i16), Vec<usize>> = FastMap::default();
+        for (i, it) in self.items.iter().enumerate() {
+            if it.item.count < self.gd.max_stack(it.item.id) as u16 {
+                alike.entry((it.world, it.item.id)).or_default().push(i);
+            }
+        }
+        let mut gone: Vec<usize> = Vec::new();
+        for mut group in alike.into_values().filter(|g| g.len() > 1) {
+            group.sort_unstable_by(|a, b| self.items[*a].pos[0].total_cmp(&self.items[*b].pos[0]));
+            for n in 0..group.len() {
+                let i = group[n];
+                if self.items[i].item.is_empty() {
+                    continue; // already in another one
+                }
+                let max = self.gd.max_stack(self.items[i].item.id) as u16;
+                let before = self.items[i].item.count;
+                for &j in group[n + 1..].iter() {
+                    let (a, b) = (&self.items[i], &self.items[j]);
+                    if b.pos[0] - a.pos[0] > MERGE_DISTANCE {
+                        break;
+                    }
+                    let d2: f32 = (0..3).map(|k| (a.pos[k] - b.pos[k]).powi(2)).sum();
+                    if b.item.is_empty() || d2 > MERGE_DISTANCE * MERGE_DISTANCE || a.item.count + b.item.count > max || !a.item.same_type(&b.item) {
+                        continue;
+                    }
+                    self.items[i].item.count += b.item.count;
+                    self.items[j].item.count = 0;
+                    gone.push(j);
+                    self.thing_goes(self.items[j].entity_id);
+                }
+                if self.items[i].item.count != before {
+                    let it = &self.items[i];
+                    let (eid, world, pos) = (it.entity_id, it.world, it.pos);
+                    self.thing_appears(eid, world, pos, protocol::add_item_actor(eid, &it.item, pos, [0.0; 3]));
+                }
+            }
+        }
+        gone.sort_unstable();
+        for j in gone.into_iter().rev() {
+            self.items.swap_remove(j);
         }
     }
 
@@ -77,7 +111,7 @@ impl Server {
 
         // 1. Physics + despawn
         let mut expired = Vec::new();
-        let mut moved_packets: Vec<(usize, Vec<u8>)> = Vec::new();
+        let mut moved: Vec<(i64, [f32; 3], bool)> = Vec::new();
         for i in 0..self.items.len() {
             self.items[i].age += 1;
             if self.items[i].pickup_delay > 0 {
@@ -126,10 +160,7 @@ impl Server {
                 self.items[i].pos = pos;
                 self.items[i].motion = mot;
                 if self.items[i].age % 2 == 0 {
-                    moved_packets.push((
-                        world,
-                        protocol::move_actor_absolute(self.items[i].entity_id, pos, self.items[i].on_ground, false),
-                    ));
+                    moved.push((self.items[i].entity_id, pos, self.items[i].on_ground));
                 }
             } else {
                 self.items[i].motion = [0.0; 3];
@@ -137,68 +168,18 @@ impl Server {
         }
         for i in expired.into_iter().rev() {
             let dead = self.items.swap_remove(i);
-            self.broadcast(&protocol::remove_actor(dead.entity_id), |_, p| p.world == dead.world);
+            self.thing_goes(dead.entity_id);
         }
-        for (world, pk) in moved_packets {
-            self.broadcast(&pk, |_, p| p.world == world);
+        for (eid, pos, on_ground) in moved {
+            self.thing_moves(eid, pos, &protocol::move_actor_absolute(eid, pos, on_ground, false));
         }
 
         // 2. Stack merging (every 10 ticks)
         if self.ticks % 10 == 0 && self.items.len() > 1 {
-            let mut merged_away: Vec<usize> = Vec::new();
-            for i in 0..self.items.len() {
-                if merged_away.contains(&i) {
-                    continue;
-                }
-                let max_stack = self.gd.max_stack(self.items[i].item.id) as u16;
-                if self.items[i].item.count >= max_stack {
-                    continue;
-                }
-                for j in (i + 1)..self.items.len() {
-                    if merged_away.contains(&j) || self.items[i].world != self.items[j].world {
-                        continue;
-                    }
-                    if !self.items[i].item.same_type(&self.items[j].item) {
-                        continue;
-                    }
-                    let dx = self.items[i].pos[0] - self.items[j].pos[0];
-                    let dy = self.items[i].pos[1] - self.items[j].pos[1];
-                    let dz = self.items[i].pos[2] - self.items[j].pos[2];
-                    if dx * dx + dy * dy + dz * dz <= 1.2 * 1.2
-                        && self.items[i].item.count + self.items[j].item.count <= max_stack
-                    {
-                        self.items[i].item.count += self.items[j].item.count;
-                        merged_away.push(j);
-                        let (w, pos, it, eid) = (
-                            self.items[i].world,
-                            self.items[i].pos,
-                            self.items[i].item.clone(),
-                            self.items[i].entity_id,
-                        );
-                        let dead_eid = self.items[j].entity_id;
-                        self.broadcast(&protocol::remove_actor(dead_eid), |_, p| p.world == w);
-                        self.broadcast(&protocol::remove_actor(eid), |_, p| p.world == w);
-                        self.broadcast(&protocol::add_item_actor(eid, &it, pos, [0.0; 3]), |_, p| p.world == w);
-                        if self.items[i].item.count >= max_stack {
-                            break;
-                        }
-                    }
-                }
-            }
-            merged_away.sort_unstable();
-            for j in merged_away.into_iter().rev() {
-                self.items.swap_remove(j);
-            }
+            self.merge_items();
         }
 
         // 3. Player pickup
-        let collectors: Vec<(SessionId, i64, usize, [f32; 3], i32)> = self
-            .players
-            .iter()
-            .filter(|(_, p)| p.state == State::Spawned && !p.dead && !p.bodiless())
-            .map(|(&sid, p)| (sid, p.entity_id, p.world, [p.pos[0], p.pos[1] - 1.62, p.pos[2]], p.gamemode))
-            .collect();
-
         let mut picked_indices: Vec<usize> = Vec::new();
         for idx in 0..self.items.len() {
             if self.items[idx].pickup_delay > 0 {
@@ -209,10 +190,9 @@ impl Server {
             let item_eid = self.items[idx].entity_id;
             let item_stack = self.items[idx].item.clone();
 
-            for &(sid, taker_eid, world, feet, gm) in &collectors {
-                if world != item_world {
-                    continue;
-                }
+            for sid in self.bodies_around(item_world, item_pos, 1.6) {
+                let Some(p) = self.players.get(&sid) else { continue };
+                let (taker_eid, world, feet, gm) = (p.entity_id, p.world, [p.pos[0], p.pos[1] - 1.62, p.pos[2]], p.gamemode);
                 let dx = feet[0] - item_pos[0];
                 let dy = (feet[1] + 0.9) - item_pos[1];
                 let dz = feet[2] - item_pos[2];
@@ -241,11 +221,9 @@ impl Server {
                 let held_changed = changed.contains(&p.inventory.held_slot);
                 if rem == 0 || gm == 1 {
                     picked_indices.push(idx);
-                    self.broadcast(&protocol::take_item_actor(item_eid, taker_eid), |_, q| q.world == world);
-                    self.broadcast(&protocol::remove_actor(item_eid), |_, q| q.world == world);
-                    self.broadcast(&protocol::level_event(level_event::SOUND_POP, item_pos, 0), |_, q| {
-                        q.world == world
-                    });
+                    self.tell_thing(item_eid, &protocol::take_item_actor(item_eid, taker_eid));
+                    self.thing_goes(item_eid);
+                    self.tell_world(world, &protocol::level_event(level_event::SOUND_POP, item_pos, 0));
                 } else {
                     self.items[idx].item.count = rem;
                 }

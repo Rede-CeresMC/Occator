@@ -237,7 +237,7 @@ impl Server {
         if name != "minecraft:potion" && name != "minecraft:milk_bucket" && name != "minecraft:honey_bottle" {
             if let Some(p) = self.players.get(&sid) {
                 let (world, pos) = (p.world, p.pos);
-                self.broadcast(&protocol::level_sound_event("burp", pos, -1), |_, q| q.world == world);
+                self.tell_world(world, &protocol::level_sound_event("burp", pos, -1));
             }
         }
         for &(id, amp, secs, chance) in food_effects(&name) {
@@ -294,8 +294,8 @@ impl Server {
                     if ticks.saturating_sub(start) % 4 == 0 {
                         let held = p.inventory.held_item();
                         let data = ((held.id as i32) << 16) | (held.meta as i32 & 0xffff);
-                        let (world, eid) = (p.world, p.entity_id);
-                        self.broadcast(&protocol::actor_event(eid, ACTOR_EVENT_EATING_ITEM, data), |_, q| q.world == world);
+                        let eid = p.entity_id;
+                        self.tell_both(sid, &protocol::actor_event(eid, ACTOR_EVENT_EATING_ITEM, data));
                     }
                 }
                 None => p.eating = None, // switched to something that is not food
@@ -404,9 +404,9 @@ impl Server {
                     if !self.teleport_allowed(sid, world, to, "chorus") {
                         return;
                     }
-                    self.broadcast(&protocol::level_sound_event("teleport", from, -1), |_, q| q.world == world);
+                    self.tell_world(world, &protocol::level_sound_event("teleport", from, -1));
                     self.teleport(sid, to);
-                    self.broadcast(&protocol::level_sound_event("teleport", to, -1), |_, q| q.world == world);
+                    self.tell_world(world, &protocol::level_sound_event("teleport", to, -1));
                     return;
                 }
             }

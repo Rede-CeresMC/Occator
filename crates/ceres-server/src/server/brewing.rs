@@ -138,7 +138,7 @@ impl Server {
                         }
                         changed = true;
                         let center = [pos[0] as f32 + 0.5, pos[1] as f32 + 0.5, pos[2] as f32 + 0.5];
-                        self.broadcast(&protocol::level_sound_event("potion.brewed", center, -1), |_, q| q.world == world);
+                        self.tell_world(world, &protocol::level_sound_event("potion.brewed", center, -1));
                     }
                 }
             } else if can_brew && b.fuel_amount > 0 {

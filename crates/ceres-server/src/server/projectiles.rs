@@ -172,13 +172,11 @@ impl Server {
         let eid = self.next_entity_id;
         self.next_entity_id += 1;
         let aux = matches!(kind, Kind::SplashPotion | Kind::LingeringPotion).then_some(potion as i16);
-        self.broadcast(&protocol::add_projectile(eid, kind.entity(), start, motion, sid_owner_eid(self, sid), aux), |_, q| {
-            q.world == world
-        });
+        self.thing_flies(eid, world, start, protocol::add_projectile(eid, kind.entity(), start, motion, sid_owner_eid(self, sid), aux), sid);
         if kind == Kind::Fireball {
             use ceres_protocol::{Meta, meta_key};
             let size = [Meta::Float(meta_key::BOUNDING_BOX_WIDTH, FIREBALL_TARGET), Meta::Float(meta_key::BOUNDING_BOX_HEIGHT, FIREBALL_TARGET)];
-            self.broadcast(&protocol::set_actor_metadata(eid, &size), |_, q| q.world == world);
+            self.tell_thing(eid, &protocol::set_actor_metadata(eid, &size));
         }
         let center = start;
         let sound = match kind {
@@ -187,7 +185,7 @@ impl Server {
             _ => "throw",
         };
         let item = if kind == Kind::Trident { item } else { None };
-        self.broadcast(&protocol::level_sound_event(sound, center, -1), |_, q| q.world == world);
+        self.tell_world(world, &protocol::level_sound_event(sound, center, -1));
         self.projectiles.push(Projectile { entity_id: eid, world, kind, owner: sid, pos: start, motion, age: 0, gravity: kind.gravity(), power, punch, pickup, potion, stuck: 0, item, dealt: false, pierce: 0, pierced: Vec::new(), speed, spares_owner: 5, waiting: None });
     }
 
@@ -294,6 +292,7 @@ impl Server {
 
     pub(crate) fn tick_projectiles(&mut self) {
         let mut done = Vec::new();
+        let mut landed = Vec::new();
         let mut hit_mobs: Vec<(usize, i64, [f32; 3])> = Vec::new();
         for i in 0..self.projectiles.len() {
             let (world, kind, owner, age) = {
@@ -324,11 +323,9 @@ impl Server {
                     continue;
                 }
                 if pickup && self.projectiles[i].stuck > 10 {
-                    let taker = self.players.iter().find(|(_, q)| {
-                        q.world == world
-                            && q.state == State::Spawned
-                            && !q.dead
-                            && (q.gamemode == 0 || q.gamemode == 2)
+                    let near = self.bodies_around(world, pos, 1.2);
+                    let taker = near.iter().filter_map(|s| self.players.get(s).map(|q| (s, q))).find(|(_, q)| {
+                        (q.gamemode == 0 || q.gamemode == 2)
                             && (pos[0] - q.pos[0]).abs() < 1.2
                             && (pos[2] - q.pos[2]).abs() < 1.2
                             && pos[1] > q.pos[1] - EYE_HEIGHT - 1.0
@@ -336,12 +333,13 @@ impl Server {
                     });
                     if let Some((&sid, q)) = taker {
                         let peid = q.entity_id;
-                        self.broadcast(&protocol::take_item_actor(eid, peid), |_, q| q.world == world);
-                        match self.projectiles[i].item.clone() {
-                            Some(it) => self.give_stack(sid, it),
-                            None => self.give_back(sid, "minecraft:arrow", 0),
+                        self.tell_thing(eid, &protocol::take_item_actor(eid, peid));
+                        // next to what they have: the bow in the hand stays there
+                        let arrow = || self.gd.items_by_name.get("minecraft:arrow").map(|info| ItemDesc { id: info.id, count: 1, extra: ceres_world::extra_data(None), ..Default::default() });
+                        if let Some(it) = self.projectiles[i].item.clone().or_else(arrow) {
+                            self.give_stack(sid, it);
                         }
-                        self.broadcast(&protocol::level_sound_event("pop", pos, -1), |_, q| q.world == world);
+                        self.tell_world(world, &protocol::level_sound_event("pop", pos, -1));
                         done.push((i, None));
                     }
                 }
@@ -357,6 +355,9 @@ impl Server {
             let steps = ((motion[0].abs() + motion[1].abs() + motion[2].abs()) * 4.0).ceil().max(1.0) as i32;
             let mut hit: Option<([f32; 3], Option<SessionId>)> = None;
             let mut mob_hit: Option<i64> = None;
+            // whoever its path could touch this tick
+            let half = (0..3).map(|k| motion[k].abs()).fold(0.0, f32::max) / 2.0;
+            let near = self.bodies_around(world, std::array::from_fn(|k| from[k] + motion[k] / 2.0), half + 1.0);
             for s in 1..=steps {
                 let t = s as f32 / steps as f32;
                 let at = [from[0] + motion[0] * t, from[1] + motion[1] * t, from[2] + motion[2] * t];
@@ -364,12 +365,8 @@ impl Server {
                 let dealt = self.projectiles[i].dealt;
                 let spares = self.projectiles[i].spares_owner;
                 let (wide, below) = if kind == Kind::Fireball { (FIREBALL_REACH, 0.3) } else { (0.4, 0.0) };
-                let player = self.players.iter().find(|(psid, q)| {
-                    !dealt &&
-                    q.world == world
-                        && q.state == State::Spawned
-                        && !q.dead
-                        && !q.bodiless()
+                let player = near.iter().filter_map(|s| self.players.get(s).map(|q| (s, q))).find(|(psid, q)| {
+                    !dealt
                         && (**psid != owner || age > spares)
                         && {
                             let feet_y = q.pos[1] - EYE_HEIGHT;
@@ -380,7 +377,7 @@ impl Server {
                     hit = Some((at, Some(*psid)));
                     break;
                 }
-                if let Some(mobs::Ent::Mob(eid)) = self.entity_at(world, at, None, true).filter(|e| !dealt && matches!(e, mobs::Ent::Mob(_))) {
+                if let Some(eid) = self.mob_at(world, at, None).filter(|_| !dealt) {
                     mob_hit = Some(eid);
                     hit = Some((at, None));
                     break;
@@ -411,8 +408,9 @@ impl Server {
                 (pr.pos, pr.waiting) = (at, Some((age + FIREBALL_WAIT, target)));
                 let pk = protocol::move_projectile(pr.entity_id, at, motion, false);
                 let still = protocol::set_actor_motion(pr.entity_id, [0.0; 3]);
-                self.broadcast(&pk, |_, q| q.world == world);
-                self.broadcast(&still, |_, q| q.world == world);
+                let eid = pr.entity_id;
+                self.thing_moves(eid, at, &pk);
+                self.tell_thing(eid, &still);
                 continue;
             }
             if kind == Kind::Trident {
@@ -446,8 +444,8 @@ impl Server {
                     let pr = &mut self.projectiles[i];
                     pr.pos = to;
                     pr.motion = [motion[0] * 0.99, motion[1] * 0.99 - pr.gravity, motion[2] * 0.99];
-                    let pk = protocol::move_projectile(pr.entity_id, pr.pos, pr.motion, false);
-                    self.broadcast(&pk, |_, q| q.world == world);
+                    let (eid, pos, motion) = (pr.entity_id, pr.pos, pr.motion);
+                    self.thing_moves(eid, pos, &protocol::move_projectile(eid, pos, motion, false));
                     continue;
                 }
             }
@@ -463,11 +461,11 @@ impl Server {
                     let pr = &mut self.projectiles[i];
                     pr.pos = [at[0] - motion[0] / len * 0.05, at[1] - motion[1] / len * 0.05, at[2] - motion[2] / len * 0.05];
                     pr.stuck = 1;
-                    let pk = protocol::move_projectile(pr.entity_id, pr.pos, motion, true);
-                    let at2 = pr.pos;
-                    self.broadcast(&pk, |_, q| q.world == world);
+                    landed.push((pr.entity_id, at));
+                    let (eid, at2) = (pr.entity_id, pr.pos);
+                    self.thing_moves(eid, at2, &protocol::move_projectile(eid, at2, motion, true));
                     let snd = if kind == Kind::Trident { "item.trident.hit_ground" } else { "bow.hit" };
-                    self.broadcast(&protocol::level_sound_event(snd, at2, -1), |_, q| q.world == world);
+                    self.tell_world(world, &protocol::level_sound_event(snd, at2, -1));
                     continue;
                 }
             }
@@ -479,18 +477,29 @@ impl Server {
             pr.pos = to;
             let g = pr.gravity;
             pr.motion = [motion[0] * 0.99, motion[1] * 0.99 - g, motion[2] * 0.99];
-            let pk = protocol::move_projectile(pr.entity_id, pr.pos, pr.motion, false);
-            self.broadcast(&pk, |_, q| q.world == world);
+            let (eid, pos, motion) = (pr.entity_id, pr.pos, pr.motion);
+            self.thing_moves(eid, pos, &protocol::move_projectile(eid, pos, motion, false));
         }
         for (i, hit) in done.into_iter().rev() {
             let pr = self.projectiles.swap_remove(i);
-            self.broadcast(&protocol::remove_actor(pr.entity_id), |_, q| q.world == pr.world);
+            self.thing_goes(pr.entity_id);
             if let Some(&(_, eid, at)) = hit_mobs.iter().find(|h| h.0 == i) {
                 self.projectile_hit_mob(&pr, eid, at);
                 continue;
             }
             if let Some((at, target)) = hit {
                 self.projectile_hit(pr, at, target);
+            }
+        }
+        // stuck in a block: a plugin that refuses the hit makes it vanish
+        for (eid, at) in landed {
+            let Some(pr) = self.projectiles.iter().find(|p| p.entity_id == eid) else { continue };
+            if self.plugins_allow(self.hit_event(pr, at, None)) {
+                continue;
+            }
+            if let Some(i) = self.projectiles.iter().position(|p| p.entity_id == eid) {
+                self.projectiles.swap_remove(i);
+                self.thing_goes(eid);
             }
         }
     }
@@ -510,21 +519,26 @@ impl Server {
         pr.motion = look_vector(p.rot[0], p.rot[1]).map(|c| c * pr.speed);
         (pr.owner, pr.spares_owner, pr.waiting) = (sid, pr.age + 20, None);
         let (world, at, motion) = (pr.world, pr.pos, pr.motion);
-        self.broadcast(&protocol::set_actor_motion(eid, motion), |_, q| q.world == world);
-        self.broadcast(&protocol::level_sound_event("attack.strong", at, -1), |_, q| q.world == world);
+        self.tell_thing(eid, &protocol::set_actor_motion(eid, motion));
+        self.tell_world(world, &protocol::level_sound_event("attack.strong", at, -1));
         true
+    }
+
+    /// What the plugins hear about a projectile that hit something (`target`: a player).
+    fn hit_event(&self, pr: &Projectile, at: [f32; 3], target: Option<SessionId>) -> serde_json::Value {
+        let owner_name = self.players.get(&pr.owner).map(|p| p.name.clone()).unwrap_or_default();
+        serde_json::json!({
+            "event": "projectile_hit", "player": owner_name, "projectile": pr.kind.name(), "entity": pr.entity_id,
+            "world": self.worlds.worlds[pr.world].folder, "x": at[0], "y": at[1], "z": at[2],
+            "motion": pr.motion, "target": target.and_then(|t| self.players.get(&t)).map(|t| t.name.clone()),
+        })
     }
 
     fn projectile_hit(&mut self, pr: Projectile, at: [f32; 3], target: Option<SessionId>) {
         let speed = (pr.motion[0].powi(2) + pr.motion[1].powi(2) + pr.motion[2].powi(2)).sqrt();
         let horizontal = (pr.motion[0].powi(2) + pr.motion[2].powi(2)).sqrt().max(0.01);
         let owner_name = self.players.get(&pr.owner).map(|p| p.name.clone()).unwrap_or_default();
-        let ev = serde_json::json!({
-            "event": "projectile_hit", "player": owner_name, "projectile": pr.kind.name(), "entity": pr.entity_id,
-            "world": self.worlds.worlds[pr.world].folder, "x": at[0], "y": at[1], "z": at[2],
-            "motion": pr.motion, "target": target.and_then(|t| self.players.get(&t)).map(|t| t.name.clone()),
-        });
-        if !self.plugins_allow(ev) {
+        if !self.plugins_allow(self.hit_event(&pr, at, target)) {
             return;
         }
         match pr.kind {
@@ -685,7 +699,7 @@ impl Server {
                 self.with_mob(eid, |s, m| s.hurt(m, dmg, "projectile", Some(mobs::Ent::Player(owner)), Some(from)));
             }
         }
-        self.broadcast(&protocol::level_sound_event("item.trident.hit", pos, -1), |_, q| q.world == world);
+        self.tell_world(world, &protocol::level_sound_event("item.trident.hit", pos, -1));
         if blocks::enchant_level(&item, ENCHANT_CHANNELING) > 0 {
             if let Some(at) = self.subj(target).map(|s| s.feet()) {
                 self.channeling_strike(world, at);
@@ -714,8 +728,8 @@ impl Server {
         let d = [target[0] - pos[0], target[1] - pos[1], target[2] - pos[2]];
         let len = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
         if len < 1.5 {
-            self.broadcast(&protocol::take_item_actor(eid, peid), |_, q| q.world == world);
-            self.broadcast(&protocol::level_sound_event("item.trident.return", target, -1), |_, q| q.world == world);
+            self.tell_thing(eid, &protocol::take_item_actor(eid, peid));
+            self.tell_world(world, &protocol::level_sound_event("item.trident.return", target, -1));
             if self.projectiles[i].pickup {
                 self.give_stack(owner, item);
             }
@@ -730,7 +744,7 @@ impl Server {
         pr.motion = motion;
         let new_pos = pr.pos;
         let pk = protocol::move_projectile(eid, new_pos, [-motion[0], -motion[1], -motion[2]], false);
-        self.broadcast(&pk, |_, q| q.world == world);
+        self.thing_moves(eid, new_pos, &pk);
         Some(false)
     }
 }
@@ -771,8 +785,8 @@ impl Server {
     /// A bottle o' enchanting breaks: blue splash, glass sound and 3-11 experience (as
     /// PowerNukkitX's EntityXpBottle).
     fn burst_xp_bottle(&mut self, world: usize, at: [f32; 3]) {
-        self.broadcast(&protocol::level_event(2002, at, 0x0038_5dc6), |_, q| q.world == world); // potion splash particles
-        self.broadcast(&protocol::level_sound_event("glass", at, -1), |_, q| q.world == world);
+        self.tell_world(world, &protocol::level_event(2002, at, 0x0038_5dc6)); // potion splash particles
+        self.tell_world(world, &protocol::level_sound_event("glass", at, -1));
         self.spawn_xp(world, at, 3 + rand::random::<u32>() % 9);
     }
 }
@@ -798,7 +812,7 @@ impl Server {
         let eid = self.next_entity_id;
         self.next_entity_id += 1;
         let aux = matches!(kind, Kind::SplashPotion | Kind::LingeringPotion).then_some(meta as i16);
-        self.broadcast(&protocol::add_projectile(eid, kind.entity(), at, motion, -1, aux), |_, q| q.world == world);
+        self.thing_flies(eid, world, at, protocol::add_projectile(eid, kind.entity(), at, motion, -1, aux), NO_OWNER);
         let pickup = kind == Kind::Arrow;
         self.projectiles.push(Projectile {
             entity_id: eid,

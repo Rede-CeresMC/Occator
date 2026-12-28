@@ -10,6 +10,7 @@
 //! out on the spot: what a plugin reads right after a change is already the new value.
 //! - `host.rs`: the WebAssembly instance and that function;
 //! - `events.rs`: queueing, delivering and cancelling events;
+//! - `coords.rs`: positions as plugins know them and as they really are;
 //! - `command.rs`: the plugins' commands and their arguments;
 //! - `outside.rs`: web requests and MySQL, in other threads;
 //! - `api/`: the requests, by subject (player, inventory, world, entities...).
@@ -22,6 +23,7 @@ use std::path::{Path, PathBuf};
 mod api;
 pub(crate) use api::lock_of;
 mod command;
+mod coords;
 mod events;
 mod host;
 mod outside;
@@ -437,6 +439,21 @@ impl Server {
         }
         p.forms.insert(form_id, PendingForm { plugin: plugin.to_string(), id: id.to_string(), kind, entries, json: json.clone(), data: data.clone(), at: now });
         p.out.push(protocol::modal_form_request(form_id, &json));
+        let links = form["buttons"].as_array().is_some_and(|b| b.iter().any(|b| b["image"]["type"] == "url"));
+        p.ext.form_images = if links { 5 } else { 0 };
+    }
+
+    /// The client only draws a form's link images when something else on the screen changes (MCPE-52950): the
+    /// attributes, sent again a few times after the form, do that without changing anything.
+    pub(crate) fn tick_form_images(&mut self) {
+        if self.ticks % 10 != 0 {
+            return;
+        }
+        for p in self.players.values_mut().filter(|p| p.ext.form_images > 0) {
+            p.ext.form_images -= 1;
+            let pk = p.vitals_packet();
+            p.out.push(pk);
+        }
     }
 
     /// The answer to a form: checked against what was sent, then given to the plugin.

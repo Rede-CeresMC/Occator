@@ -43,8 +43,8 @@ impl Server {
         self.add_effect(sid, REGENERATION, 1, Some(40), true);
         self.add_effect(sid, ABSORPTION, 1, Some(5), true);
         self.add_effect(sid, FIRE_RESISTANCE, 0, Some(40), true);
-        self.broadcast(&protocol::actor_event(eid, ACTOR_EVENT_CONSUME_TOTEM, 0), |_, q| q.world == world);
-        self.broadcast(&protocol::level_event(SOUND_TOTEM, pos, 0), |_, q| q.world == world);
+        self.tell_both(sid, &protocol::actor_event(eid, ACTOR_EVENT_CONSUME_TOTEM, 0));
+        self.tell_world(world, &protocol::level_event(SOUND_TOTEM, pos, 0));
         self.broadcast_equipment(sid);
         self.send_vitals_of(sid);
         true
@@ -99,7 +99,7 @@ impl Server {
         if let Some(p) = self.players.get_mut(&victim) {
             p.shield_block_cooldown = 10;
         }
-        self.broadcast(&protocol::level_sound_event("item.shield.block", pos, -1), |_, q| q.world == world);
+        self.tell_world(world, &protocol::level_sound_event("item.shield.block", pos, -1));
         // vanilla: 1 + damage durability for hits of 3 or more
         if damage >= 3.0 {
             self.wear_shield(victim, 1 + damage.floor() as u32);

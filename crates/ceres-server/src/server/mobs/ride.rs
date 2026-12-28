@@ -47,7 +47,7 @@ impl Server {
             let Some(peid) = self.players.get(sid).map(|p| p.entity_id) else { continue };
             let seat = Self::seat_for(m, n, i);
             let pk = protocol::set_actor_metadata(peid, &[Meta::Vec3(56, seat)]);
-            self.broadcast(&pk, |_, q| q.world == m.world);
+            self.tell_world(m.world, &pk);
         }
     }
 
@@ -73,7 +73,7 @@ impl Server {
         m.ctl = Ctl::default();
         m.path.clear();
         let pk = protocol::set_actor_link(m.entity_id, peid, link, true, false);
-        self.broadcast(&pk, |_, q| q.world == m.world);
+        self.tell_world(m.world, &pk);
         self.reseat(m);
         true
     }
@@ -84,7 +84,7 @@ impl Server {
         let Some(veid) = p.riding.take() else { return };
         let (peid, world) = (p.entity_id, p.world);
         let pk = protocol::set_actor_link(veid, peid, LINK_NONE, true, false);
-        self.broadcast(&pk, |_, q| q.world == world);
+        self.tell_world(world, &pk);
         self.left_puppet(sid, veid);
         let i = match self.mobsys.index.get(&veid).copied() {
             Some(i) if self.mobs.get(i).is_some_and(|m| m.entity_id == veid) => Some(i),
@@ -98,7 +98,7 @@ impl Server {
                 if was_driver {
                     if let Some(peid) = self.players.get(&self.mobs[i].riders[0]).map(|p| p.entity_id) {
                         let pk = protocol::set_actor_link(veid, peid, LINK_RIDER, true, false);
-                        self.broadcast(&pk, |_, q| q.world == world);
+                        self.tell_world(world, &pk);
                     }
                 }
                 let m = std::mem::take(&mut self.mobs[i]);
@@ -129,10 +129,10 @@ impl Server {
                     let name = self.players.get(&sid).map(|p| p.name.clone());
                     m.owner = name;
                     m.persistent = true;
-                    self.broadcast(&protocol::actor_event(m.entity_id, 7, 0), |_, q| q.world == m.world);
+                    self.tell_mob(m, &protocol::actor_event(m.entity_id, 7, 0));
                     self.fire_ref(m, tm.get("tame_event"), Some(Ent::Player(sid)));
                 } else if json::chance(0.4) {
-                    self.broadcast(&protocol::actor_event(m.entity_id, 6, 0), |_, q| q.world == m.world);
+                    self.tell_mob(m, &protocol::actor_event(m.entity_id, 6, 0));
                     self.dismount(sid);
                     m.riders.retain(|r| *r != sid);
                     return false;
@@ -301,8 +301,8 @@ impl Server {
         self.next_entity_id += 1;
         self.mobsys.knots.insert((world, f), eid);
         let pk = protocol::add_entity(eid, "minecraft:leash_knot", Self::knot_pos(f), [0.0; 3], 0.0, 0.0, 0.0, &[], &[]);
-        self.broadcast(&pk, |_, q| q.world == world);
-        self.broadcast(&protocol::level_sound_event("leashknot.place", Self::knot_pos(f), -1), |_, q| q.world == world);
+        self.tell_world(world, &pk);
+        self.tell_world(world, &protocol::level_sound_event("leashknot.place", Self::knot_pos(f), -1));
         eid
     }
 
@@ -312,7 +312,7 @@ impl Server {
         let gone: Vec<((usize, [i32; 3]), i64)> = self.mobsys.knots.iter().filter(|(k, _)| !used.contains(k)).map(|(k, e)| (*k, *e)).collect();
         for ((world, f), eid) in gone {
             self.mobsys.knots.remove(&(world, f));
-            self.broadcast(&protocol::remove_actor(eid), |_, q| q.world == world);
+            self.tell_world(world, &protocol::remove_actor(eid));
         }
     }
 

@@ -206,7 +206,7 @@ impl Server {
             let k = 0.4 * (1.0 - m.t.knockback_resistance.clamp(0.0, 1.0));
             m.motion = [dx / d * k, if k > 0.0 { 0.36 } else { m.motion[1] }, dz / d * k];
         }
-        self.broadcast(&protocol::actor_event(m.entity_id, actor_event::HURT_ANIMATION, 0), |_, q| q.world == m.world);
+        self.tell_mob(m, &protocol::actor_event(m.entity_id, actor_event::HURT_ANIMATION, 0));
         if m.health > 0.0 {
             self.mob_sound(m, "hurt");
             let ev = m.comps.get("minecraft:on_hurt").cloned();
@@ -233,7 +233,7 @@ impl Server {
                 p.riding = None;
             }
             let peid = self.players.get(&r).map(|p| p.entity_id).unwrap_or(0);
-            self.broadcast(&protocol::set_actor_link(m.entity_id, peid, 0, true, false), |_, q| q.world == m.world);
+            self.tell_mob(m, &protocol::set_actor_link(m.entity_id, peid, 0, true, false));
         }
         // a mob on a lead drops it
         if m.leash.is_some() || m.knot.is_some() {
@@ -246,7 +246,7 @@ impl Server {
         let ev = m.comps.get("minecraft:on_death").cloned();
         self.fire_ref(m, ev.as_ref(), attacker);
         let anim = if m.t.dragon { 37 } else { actor_event::DEATH_ANIMATION }; // DRAGON_START_DEATH_ANIM
-        self.broadcast(&protocol::actor_event(m.entity_id, anim, 0), |_, q| q.world == m.world);
+        self.tell_mob(m, &protocol::actor_event(m.entity_id, anim, 0));
         self.mob_sound(m, "death");
         let by_player = self.ticks < m.last_hit_by_player + 100 && m.last_hit_by_player > 0;
         let killer_player = match attacker {
@@ -320,7 +320,7 @@ impl Server {
     /// A mob's hit on something (difficulty, knockback, attack effects, fire).
     pub(crate) fn mob_hit(&mut self, m: &mut Mob, target: Ent, dmg: f32, knock: Option<f32>) {
         let eid = m.entity_id;
-        self.broadcast(&protocol::actor_event(eid, 4, 0), |_, q| q.world == m.world); // arm swing
+        self.tell_mob(m, &protocol::actor_event(eid, 4, 0)); // arm swing
         let (effect, fire) = (m.t.attack_effect.clone(), m.fire_ticks > 0);
         match target {
             Ent::Player(sid) => {
@@ -574,7 +574,7 @@ impl Server {
                     self.mob_shoot(m, target, def.as_deref());
                 }
                 if boolean(p, "swing", false) {
-                    self.broadcast(&protocol::actor_event(m.entity_id, 4, 0), |_, q| q.world == m.world);
+                    self.tell_mob(m, &protocol::actor_event(m.entity_id, 4, 0));
                 }
             }
             m.goals[gi].st.n = (rand_f(lo, hi) * 20.0).max(10.0) as u32;
@@ -629,9 +629,9 @@ impl Server {
         let peid = self.next_entity_id;
         self.next_entity_id += 1;
         let pot = if data.potion || id == "minecraft:arrow" { aux.map(|a| a as i16) } else { None };
-        self.broadcast(&protocol::add_projectile(peid, &id, start, motion, m.entity_id, pot), |_, q| q.world == m.world);
+        self.thing_flies(peid, m.world, start, protocol::add_projectile(peid, &id, start, motion, m.entity_id, pot), projectiles::NO_OWNER);
         let snd = string(&shooter, "sound").unwrap_or(if id.contains("arrow") { "bow" } else { "shoot" }).to_string();
-        self.broadcast(&protocol::level_sound_event(&snd, start, -1), |_, q| q.world == m.world);
+        self.tell_world(m.world, &protocol::level_sound_event(&snd, start, -1));
         self.mob_projectiles.push(MobProjectile {
             entity_id: peid,
             world: m.world,
@@ -681,7 +681,7 @@ impl Server {
             for s in 1..=steps {
                 let t = s as f32 / steps as f32;
                 let at = [from[0] + motion[0] * t, from[1] + motion[1] * t, from[2] + motion[2] * t];
-                let body = self.entity_at(world, at, Some(owner), age > 3);
+                let body = self.entity_at(world, at, Some(owner));
                 if let Some(e) = body {
                     hit = Some((at, Some(e)));
                     break;
@@ -700,8 +700,8 @@ impl Server {
                     pr.pos = [at[0] - motion[0] / len * 0.05, at[1] - motion[1] / len * 0.05, at[2] - motion[2] / len * 0.05];
                     pr.stuck = 1;
                     let (eid, pos) = (pr.entity_id, pr.pos);
-                    self.broadcast(&protocol::move_projectile(eid, pos, motion, true), |_, q| q.world == world);
-                    self.broadcast(&protocol::level_sound_event("bow.hit", pos, -1), |_, q| q.world == world);
+                    self.thing_moves(eid, pos, &protocol::move_projectile(eid, pos, motion, true));
+                    self.tell_world(world, &protocol::level_sound_event("bow.hit", pos, -1));
                     continue;
                 }
             }
@@ -713,13 +713,13 @@ impl Server {
             pr.pos = [from[0] + motion[0], from[1] + motion[1], from[2] + motion[2]];
             let inertia = if data.inertia > 0.0 { data.inertia } else { 0.99 };
             pr.motion = [motion[0] * inertia, motion[1] * inertia - data.gravity, motion[2] * inertia];
-            let pk = protocol::move_projectile(pr.entity_id, pr.pos, pr.motion, false);
-            self.broadcast(&pk, |_, q| q.world == world);
+            let (eid, pos, motion) = (pr.entity_id, pr.pos, pr.motion);
+            self.thing_moves(eid, pos, &protocol::move_projectile(eid, pos, motion, false));
         }
         done.sort_by_key(|d| std::cmp::Reverse(d.0));
         for (i, hit) in done {
             let pr = self.mob_projectiles.swap_remove(i);
-            self.broadcast(&protocol::remove_actor(pr.entity_id), |_, q| q.world == pr.world);
+            self.thing_goes(pr.entity_id);
             if let Some((at, target)) = hit {
                 self.mob_projectile_hit(&pr, at, target);
             }
@@ -727,22 +727,26 @@ impl Server {
     }
 
     /// The player or mob whose body contains `at` (`skip` is the shooter, ignored at first).
-    pub(crate) fn entity_at(&self, world: usize, at: [f32; 3], skip: Option<i64>, skip_ok: bool) -> Option<Ent> {
-        for (sid, q) in &self.players {
-            if q.world == world && q.state == State::Spawned && !q.dead && !q.bodiless() {
+    pub(crate) fn entity_at(&self, world: usize, at: [f32; 3], skip: Option<i64>) -> Option<Ent> {
+        for sid in self.bodies_around(world, at, 2.0) {
+            if let Some(q) = self.players.get(&sid) {
                 let feet = q.pos[1] - EYE_HEIGHT;
                 if (at[0] - q.pos[0]).abs() < 0.4 && (at[2] - q.pos[2]).abs() < 0.4 && at[1] >= feet && at[1] <= feet + 1.9 {
-                    return Some(Ent::Player(*sid));
+                    return Some(Ent::Player(sid));
                 }
             }
         }
+        self.mob_at(world, at, skip).map(Ent::Mob)
+    }
+
+    pub(crate) fn mob_at(&self, world: usize, at: [f32; 3], skip: Option<i64>) -> Option<i64> {
         for o in &self.mobs {
-            if o.world != world || !o.alive() || (Some(o.entity_id) == skip && !skip_ok) || Some(o.entity_id) == skip {
+            if o.world != world || !o.alive() || Some(o.entity_id) == skip {
                 continue;
             }
             let r = o.t.width / 2.0 + 0.1;
             if (at[0] - o.pos[0]).abs() < r && (at[2] - o.pos[2]).abs() < r && at[1] >= o.pos[1] && at[1] <= o.pos[1] + o.t.height {
-                return Some(Ent::Mob(o.entity_id));
+                return Some(o.entity_id);
             }
         }
         None
@@ -857,8 +861,8 @@ impl Server {
     pub(crate) fn explode_with(&mut self, world: usize, at: [f32; 3], blast: &Blast) {
         let Blast { power, fire, breaks, source, attacker, damage, knockback, drops } = *blast;
         let breaks = breaks && self.rules(world).explosions;
-        self.broadcast(&protocol::level_sound_event("explode", at, -1), |_, q| q.world == world);
-        self.broadcast(&protocol::level_event(2025, at, (power * 10.0) as i32), |_, q| q.world == world); // ParticlesExplosion
+        self.tell_world(world, &protocol::level_sound_event("explode", at, -1));
+        self.tell_world(world, &protocol::level_event(2025, at, (power * 10.0) as i32)); // ParticlesExplosion
         let reach = power * 2.0;
         let who = match (attacker, source) {
             (Some(a), _) => self.players.get(&a).map(|p| p.name.clone()),
@@ -1192,11 +1196,11 @@ impl Server {
                         m.owner = Some(pname.clone());
                         m.persistent = true;
                         m.target = None;
-                        self.broadcast(&protocol::actor_event(m.entity_id, 7, 0), |_, q| q.world == m.world);
+                        self.tell_mob(m, &protocol::actor_event(m.entity_id, 7, 0));
                         self.fire_ref(m, tm.get("tame_event"), other);
                         m.sitting = m.t.sittable;
                     } else {
-                        self.broadcast(&protocol::actor_event(m.entity_id, 6, 0), |_, q| q.world == m.world);
+                        self.tell_mob(m, &protocol::actor_event(m.entity_id, 6, 0));
                     }
                     return;
                 }
@@ -1302,8 +1306,8 @@ impl Server {
         let start = [pos[0] + dir[0] * 0.6, pos[1] - 0.1 + dir[1] * 0.6, pos[2] + dir[2] * 0.6];
         let peid = self.next_entity_id;
         self.next_entity_id += 1;
-        self.broadcast(&protocol::add_projectile(peid, id, start, motion, eid, None), |_, q| q.world == world);
-        self.broadcast(&protocol::level_sound_event("throw", start, -1), |_, q| q.world == world);
+        self.thing_flies(peid, world, start, protocol::add_projectile(peid, id, start, motion, eid, None), sid);
+        self.tell_world(world, &protocol::level_sound_event("throw", start, -1));
         self.mob_projectiles.push(MobProjectile { entity_id: peid, world, data, owner: eid, owner_name: name, pos: start, motion, age: 0, target: None, aux: None, stuck: 0 });
         true
     }
@@ -1314,8 +1318,8 @@ impl Server {
     /// particles (LevelEvent 3614) and sound; whatever stands within 2 blocks, the thrower too
     /// (wind charge jumps), is thrown away from it and up, and its fall is forgiven.
     pub(crate) fn wind_burst(&mut self, world: usize, at: [f32; 3]) {
-        self.broadcast(&protocol::level_event(3614, at, 0), |_, q| q.world == world);
-        self.broadcast(&protocol::level_sound_event("wind_charge.burst", [at[0], at[1] + 1.0, at[2]], -1), |_, q| q.world == world);
+        self.tell_world(world, &protocol::level_event(3614, at, 0));
+        self.tell_world(world, &protocol::level_sound_event("wind_charge.burst", [at[0], at[1] + 1.0, at[2]], -1));
         for e in self.entities_near(world, at, 2.0, None) {
             match e {
                 Ent::Player(sid) => {
@@ -1328,7 +1332,7 @@ impl Server {
                     p.fall_start_y = None;
                     let pk = protocol::set_actor_motion(p.entity_id, kb);
                     p.out.push(pk.clone());
-                    self.broadcast(&pk, |x, q| x != sid && q.world == world);
+                    self.tell_watchers(sid, &pk);
                 }
                 Ent::Mob(eid) => {
                     self.with_mob(eid, |_, m| {

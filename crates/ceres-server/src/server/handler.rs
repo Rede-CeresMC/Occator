@@ -5,30 +5,23 @@ use super::*;
 use base64::Engine;
 use ceres_protocol::{InvTransaction, entity_use_action, window};
 
-/// a connection with nothing from the game for this long gives its place to who comes back
-const QUIET_SECONDS: u64 = 3;
-
 impl Server {
     /// Sends ServerToClientHandshake (still in the clear) and switches the session to encryption.
-    fn start_encryption(&mut self, sid: SessionId, cpk: &str) -> Res<()> {
-        let (token, ciphers) = self.server_key.handshake(cpk)?;
+    pub(super) fn start_encryption(&mut self, sid: SessionId, token: &str, ciphers: crate::crypto::Ciphers) {
         let p = self.players.get_mut(&sid).unwrap();
-        // anything queued so far must go out before the switch, unencrypted
-        let mut packets = std::mem::take(&mut p.out);
-        packets.push(protocol::server_to_client_handshake(&token));
-        protocol::compat::rewrite_all(p.protocol, &mut packets, self.gd.client_blocks(p.protocol));
-        let batch = protocol::encode_batch(&packets, p.compression);
+        // it and anything queued so far go out before the switch, unencrypted
+        p.out.push(protocol::server_to_client_handshake(token));
+        let mail = p.mail(&self.gd);
         p.ciphers = Some(ciphers);
         p.state = State::AwaitHandshake;
         p.handshake_since = Some(Instant::now());
         if let Some(t) = self.transport(sid) {
-            t.send(sid, &batch);
+            t.send(sid, mail);
         }
-        Ok(())
     }
 
     /// Login accepted: LoginSuccess and the resource packs.
-    fn login_success(&mut self, sid: SessionId) {
+    pub(super) fn login_success(&mut self, sid: SessionId) {
         let entries = self.pack_entries();
         let pk = protocol::resource_packs_info(&entries, self.cfg.force_resource_packs && !self.packs.is_empty());
         let Some(p) = self.players.get_mut(&sid) else { return };
@@ -45,7 +38,7 @@ impl Server {
         }
         let Some(p) = self.players.get_mut(&sid) else { return Ok(()) };
         if p.state == State::Spawned && pid != id::PLAYER_AUTH_INPUT {
-            // first packet of each kind (inventory transactions and sounds by subtype) -> server.log
+            // the first of each kind that any client sends (inventory transactions and sounds by subtype) -> server.log
             let mut sub = R::new(&buf[buf.len() - r.remaining()..]);
             let kind = match pid {
                 0x1e => sub.varint().ok().and_then(|req| {
@@ -56,8 +49,8 @@ impl Server {
                 0x7b => sub.uvarint().unwrap_or(999),
                 _ => 0,
             };
-            if p.seen_packets.len() < 300 && p.seen_packets.insert((pid, kind)) {
-                crate::logfile::log(&format!("[Packets] {} sent 0x{pid:02x} (kind {kind}) for the first time", p.name));
+            if self.seen_packets.len() < 1000 && self.seen_packets.insert((p.protocol, pid, kind)) {
+                crate::logfile::log(&format!("[Packets] 0x{pid:02x} (kind {kind}) for the first time, from {} (protocol {})", p.name, p.protocol));
             }
         }
         if ceres_net::debug_enabled() && pid != id::PLAYER_AUTH_INPUT {
@@ -78,37 +71,24 @@ impl Server {
                     return Ok(());
                 }
                 // NetworkSettings itself goes out uncompressed; everything after is compressed
-                let settings = protocol::network_settings();
-                let settings = protocol::compat::layout(proto, &settings).unwrap_or(settings);
-                let batch = protocol::encode_batch(&[settings], false);
+                p.protocol = proto;
+                p.out.push(protocol::network_settings());
+                let mail = p.mail(&self.gd);
                 if let Some(t) = self.transport(sid) {
-                    t.send(sid, &batch);
+                    t.send(sid, mail);
                 }
                 let p = self.players.get_mut(&sid).unwrap();
                 p.compression = true;
-                p.protocol = proto;
                 p.state = State::AwaitLogin;
             }
             (State::AwaitLogin, id::LOGIN) => {
                 let _proto = r.u32_be()?;
                 let blob_len = r.uvarint()? as usize;
-                let mut blob = R::new(r.take(blob_len)?);
-                let auth_len = blob.u32_le()? as usize;
-                let auth_json = blob.take(auth_len)?;
-                let cd_len = blob.u32_le()? as usize;
-                let client_data = blob.take(cd_len)?;
-                let cd = jwt_payload(client_data).unwrap_or_default();
-                let (chain_name, mut xuid, identity_uuid) = extract_auth_claims(auth_json);
-                let mut name = chain_name
-                    .or_else(|| cd["ThirdPartyName"].as_str().filter(|s| !s.is_empty()).map(str::to_string))
-                    .unwrap_or_else(|| format!("Player{sid}"));
-
-                // Xbox Live verification: the token's gamertag and XUID replace whatever the client claims
-                let keys = self.auth_keys.read().unwrap().clone();
+                let blob = r.take(blob_len)?;
                 // A proxy of ours checked the account and says whose it is (WaterdogPE, use_login_extras)
-                let from = self.players[&sid].addr.ip().to_canonical();
-                let proxied = self.cfg.proxies.contains(&from).then(|| proxy_word(&cd)).flatten();
-                if keys.is_none() && self.cfg.xbox_auth && proxied.is_none() {
+                let from_proxy = self.cfg.proxies.contains(&p.addr.ip().to_canonical());
+                let keys = self.auth_keys.read().unwrap().clone();
+                if keys.is_none() && self.cfg.xbox_auth && !from_proxy {
                     // Mojang's keys are still downloading (server just started): hold the login
                     // one held login per session, and a bounded queue overall
                     self.pending_logins.retain(|(other, _, _)| *other != sid);
@@ -119,120 +99,21 @@ impl Server {
                     self.pending_logins.push((sid, buf.to_vec(), Instant::now()));
                     return Ok(());
                 }
-                let mut result = crate::auth::verify_login(auth_json, client_data, keys.as_deref());
-                // NetherNet: the login must come from the key that signed the connection's offer
-                if let (Ok(v), Some(bound)) = (&result, &self.players[&sid].transport_key) {
-                    if v.cpk != *bound {
-                        result = Err("login identity does not match the connection's identity".into());
-                    }
-                }
-                let mut cpk = None;
-                let verified = match result {
-                    _ if proxied.is_some() => {
-                        let (id, address) = proxied.unwrap();
-                        xuid = id;
-                        let p = self.players.get_mut(&sid).unwrap();
-                        p.ext.proxied = true;
-                        if let Some(address) = address {
-                            p.addr.set_ip(address); // bans and plugins see the player's, not the proxy's
-                        }
-                        true
-                    }
-                    Ok(v) => {
-                        name = v.gamertag;
-                        xuid = v.xuid;
-                        cpk = Some(v.cpk);
-                        true
-                    }
-                    Err(e) => {
-                        if self.cfg.xbox_auth {
-                            println!("[Auth] refused login from {} ({name}): {e}", self.players[&sid].addr);
-                            self.kick(sid, &format!("§cFalha ao verificar sua conta Xbox: {e}"));
-                            return Ok(());
-                        }
-                        if ceres_net::debug_enabled() {
-                            println!("[Auth] unverified login ({name}): {e}");
-                        }
-                        false
-                    }
-                };
-
-                // operators need a verified account (or allow-unverified-ops for local tests)
-                let is_op =
-                    (verified || self.cfg.allow_unverified_ops) && self.ops.contains(&name.to_ascii_lowercase());
-                let ip = self.players[&sid].addr.ip();
-                if let Err(reason) = self.moderation.check_login(&name, ip, self.cfg.white_list, is_op) {
-                    self.kick(sid, &reason);
-                    return Ok(());
-                }
-                let ev = serde_json::json!({
-                    "event": "login", "player": name, "xuid": xuid, "verified": verified, "address": ip.to_string(), "op": is_op,
-                    "device": sight::Device::read(&cd).to_json(),
-                });
-                let answer = self.plugins_ask(ev);
-                let refused = match &answer {
-                    None => Some("§cVocê não pode entrar agora."),
-                    Some(set) => set.get("reason").and_then(|r| r.as_str()),
-                };
-                if let Some(reason) = refused {
-                    let reason = reason.to_string();
-                    println!("[Game] a plugin refused {name}: {reason}");
-                    self.kick(sid, &reason);
-                    return Ok(());
-                }
-                let sight = answer.as_ref().and_then(|a| a.get("sight")).cloned().unwrap_or_default();
-                // The same name is online. The same account (verified) takes its place, and so does
-                // anyone when that connection went quiet: a game that crashed comes back at once
-                // instead of waiting for the timeout. Otherwise the one who is playing stays, or
-                // anybody could push others out.
-                let same_name = |(o, q): (&SessionId, &Player)| (*o != sid && q.name.eq_ignore_ascii_case(&name)).then_some(*o);
-                if let Some(old) = self.players.iter().find_map(same_name) {
-                    let q = &self.players[&old];
-                    let same_account = verified && !xuid.is_empty() && q.info.as_ref().is_some_and(|i| i.xuid == xuid);
-                    let quiet = self.started_at.elapsed().as_secs().saturating_sub(q.pkt_sec) >= QUIET_SECONDS;
-                    if !same_account && !quiet {
-                        self.kick(sid, "§cJá existe um jogador com esse nome online.");
-                        return Ok(());
-                    }
-                    self.kick(old, "§cSua conta entrou por outra conexão.");
-                    self.flush_players(); // sends the reason, saves the player and closes
-                }
-                let online = self.players.values().filter(|q| q.state == State::Spawned).count();
-                if online >= self.cfg.max_players && !is_op {
-                    self.kick(sid, "§cO servidor está cheio!");
-                    return Ok(());
-                }
-
-                let p = self.players.get_mut(&sid).unwrap();
-                p.op = is_op;
-                p.name = name;
-                p.ext.device = sight::Device::read(&cd);
-                for (k, v) in sight.as_object().into_iter().flatten() {
-                    p.ext.sight.set(k, v);
-                }
-                p.entity_id = self.next_entity_id;
-                self.next_entity_id += 1;
-                let uuid =
-                    identity_uuid.map(|u| skin::uuid_wire(&u)).unwrap_or_else(|| skin::wire(skin::random_uuid()));
-                p.info = Some(PlayerInfo {
-                    uuid,
-                    entity_id: p.entity_id,
-                    name: p.name.clone(),
-                    xuid,
-                    device_id: cd["DeviceId"].as_str().unwrap_or("").to_string(),
-                    build_platform: cd["DeviceOS"].as_i64().unwrap_or(0) as i32,
-                    skin: std::rc::Rc::new(skin::encode(&cd)),
-                });
-                println!("[Game] {} is logging in from {}", p.name, p.addr);
                 // RakNet only: NetherNet is already encrypted by DTLS and the client does not
                 // encrypt on top of it (it answers the handshake in the clear); there the key is
-                // proven by the identity bound to the connection (transport_key, checked above)
+                // proven by the identity bound to the connection (transport_key)
                 let raknet = self.transport(sid).is_some_and(|t| t.name() == "RakNet");
-                match cpk.filter(|_| self.cfg.encryption && raknet) {
-                    // prove the player holds the token's key before letting them in
-                    Some(cpk) => self.start_encryption(sid, &cpk)?,
-                    None => self.login_success(sid),
-                }
+                let p = self.players.get_mut(&sid).unwrap();
+                p.state = State::CheckingLogin;
+                self.logins.check(login::Login {
+                    sid,
+                    blob: blob.to_vec(),
+                    keys,
+                    from_proxy,
+                    transport_key: p.transport_key.clone(),
+                    encrypt: raknet && self.cfg.encryption,
+                    encrypt_unverified: self.cfg.encrypt_unverified,
+                });
             }
             (State::AwaitHandshake, id::CLIENT_TO_SERVER_HANDSHAKE) => {
                 // the batch decrypted with a valid checksum: the client derived the same key
@@ -271,7 +152,7 @@ impl Server {
             }
             (State::PreSpawn, id::SET_LOCAL_PLAYER_AS_INITIALIZED) => {
                 p.state = State::Spawned;
-                println!("[Game] {} spawned in \"{}\"", p.name, self.worlds.worlds[p.world].folder);
+                crate::logfile::log(&format!("[Game] {} spawned in \"{}\"", p.name, self.worlds.worlds[p.world].folder));
                 self.on_spawned(sid);
                 self.update_status();
             }
@@ -402,14 +283,12 @@ impl Server {
                                 None => self.sync_full_inventory(sid),
                             }
                         }
-                        InvTransaction::UseOnEntity { target_eid, action, hotbar_slot } => {
+                        InvTransaction::UseOnEntity { target_eid, action, hotbar_slot, player_pos, click_pos, .. } => {
                             if (0..9).contains(&hotbar_slot) {
                                 if let Some(p) = self.players.get_mut(&sid) {
                                     p.inventory.held_slot = hotbar_slot as u8;
                                 }
                             }
-                            // the 2225 client sends hits on a player as ITEM_INTERACT (ATTACK is kept for
-                            // other clients); on itself ITEM_INTERACT is just using the held item
                             let me = self.players.get(&sid).map(|p| p.entity_id);
                             if self.click_puppet(sid, target_eid, action == entity_use_action::ATTACK) {
                                 return Ok(());
@@ -420,10 +299,8 @@ impl Server {
                             if action == entity_use_action::INTERACT {
                                 self.interact_mob(sid, target_eid);
                             }
-                            if action == entity_use_action::ATTACK
-                                || (action == entity_use_action::ITEM_INTERACT && Some(target_eid) != me)
-                            {
-                                self.on_attack_entity(sid, target_eid);
+                            if action == entity_use_action::ATTACK && Some(target_eid) != me {
+                                self.on_attack_entity(sid, target_eid, player_pos, click_pos);
                             }
                         }
                         InvTransaction::Mismatch => self.sync_full_inventory(sid),
@@ -451,6 +328,7 @@ impl Server {
         let spawn = self.worlds.worlds[p_world].safe_spawn(&self.gd);
         let time = self.worlds.worlds[p_world].time as i32;
         let dimension = self.worlds.worlds[p_world].bedrock_dimension();
+        let void = self.worlds.worlds[p_world].void_world;
 
         let nametag = self.nametag_of(&self.players[&sid]);
         let p = self.players.get_mut(&sid).unwrap();
@@ -473,6 +351,7 @@ impl Server {
             mods: !ceres_world::mods::get().names.is_empty(),
             pvp: self.cfg.pvp,
             dimension: dimension as i32,
+            generator: if void { ceres_world::world::GENERATOR_VOID } else { 1 },
         }));
         p.dimension = dimension;
         // taller nether and end, for worlds made by the Java generator (Incendium, Nullscape)
@@ -500,45 +379,4 @@ pub(crate) fn jwt_payload(token: &[u8]) -> Option<serde_json::Value> {
     let part = s.split('.').nth(1)?;
     let bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(part.trim_end_matches('=')).ok()?;
     serde_json::from_slice(&bytes).ok()
-}
-
-/// The XUID and address a proxy wrote in the client data of the login.
-fn proxy_word(cd: &serde_json::Value) -> Option<(String, Option<std::net::IpAddr>)> {
-    let xuid = cd["Waterdog_XUID"].as_str().filter(|x| (1..=20).contains(&x.len()) && x.bytes().all(|b| b.is_ascii_digit()))?;
-    Some((xuid.to_string(), cd["Waterdog_IP"].as_str().and_then(|a| a.parse().ok())))
-}
-
-/// Extracts `(displayName, XUID, identityUUID)` from the Xbox/OpenID login auth JSON if present.
-fn extract_auth_claims(auth_json: &[u8]) -> (Option<String>, String, Option<String>) {
-    let Ok(v) = serde_json::from_slice::<serde_json::Value>(auth_json) else {
-        return (None, String::new(), None);
-    };
-    // Modern Token (1.21.50+) or legacy Certificate chain
-    if let Some(tok) = v["Token"].as_str().filter(|t| !t.is_empty()) {
-        if let Some(claims) = jwt_payload(tok.as_bytes()) {
-            let name = claims["xname"].as_str().filter(|s| !s.is_empty()).map(str::to_string);
-            let xuid = claims["xid"].as_str().unwrap_or("").to_string();
-            return (name, xuid, None);
-        }
-    }
-    if let Some(cert_str) = v["Certificate"].as_str() {
-        if let Ok(cert) = serde_json::from_str::<serde_json::Value>(cert_str) {
-            if let Some(chain) = cert["chain"].as_array() {
-                for link in chain {
-                    if let Some(s) = link.as_str() {
-                        if let Some(p) = jwt_payload(s.as_bytes()) {
-                            let extra = &p["extraData"];
-                            if extra.is_object() {
-                                let name = extra["displayName"].as_str().filter(|n| !n.is_empty()).map(str::to_string);
-                                let xuid = extra["XUID"].as_str().unwrap_or("").to_string();
-                                let id = extra["identity"].as_str().filter(|u| !u.is_empty()).map(str::to_string);
-                                return (name, xuid, id);
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-    (None, String::new(), None)
 }

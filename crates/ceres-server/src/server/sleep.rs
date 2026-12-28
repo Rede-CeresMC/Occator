@@ -122,11 +122,11 @@ impl Server {
             let was_raining = w.weather != ceres_world::Weather::Clear;
             w.weather = ceres_world::Weather::Clear;
             let time = w.time;
-            self.broadcast(&protocol::set_time(time as i32), |_, q| q.world == world);
+            self.tell_world(world, &protocol::set_time(time as i32));
             if was_raining {
                 use ceres_protocol::level_event;
-                self.broadcast(&protocol::level_event(level_event::STOP_RAIN, [0.0; 3], 0), |_, q| q.world == world);
-                self.broadcast(&protocol::level_event(level_event::STOP_THUNDER, [0.0; 3], 0), |_, q| q.world == world);
+                self.tell_world(world, &protocol::level_event(level_event::STOP_RAIN, [0.0; 3], 0));
+                self.tell_world(world, &protocol::level_event(level_event::STOP_THUNDER, [0.0; 3], 0));
             }
             for (sid, _) in in_world {
                 self.stop_sleeping(sid);

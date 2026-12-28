@@ -179,7 +179,7 @@ impl Server {
         self.change_block(world, clicked, id);
         if honeycomb {
             let center = [clicked[0] as f32 + 0.5, clicked[1] as f32 + 0.5, clicked[2] as f32 + 0.5];
-            self.broadcast(&protocol::level_sound_event("copper.wax.on", center, -1), |_, q| q.world == world);
+            self.tell_world(world, &protocol::level_sound_event("copper.wax.on", center, -1));
             self.swing_arm(sid);
             if gm != 1 {
                 self.consume_held(sid, gm);
@@ -232,7 +232,7 @@ impl Server {
                 if ready(self) {
                     self.start_cooldown(sid, &name, "goat_horn", 140);
                     let sound = format!("horn_call{}", held.meta.min(7));
-                    self.broadcast(&protocol::level_sound_event(&sound, pos, -1), |_, q| q.world == world);
+                    self.tell_world(world, &protocol::level_sound_event(&sound, pos, -1));
                 }
                 true
             }
@@ -263,7 +263,7 @@ impl Server {
             if let Some(fire) = self.gd.default_block("minecraft:fire") {
                 self.change_block(world, target, fire);
                 let at = [target[0] as f32 + 0.5, target[1] as f32 + 0.5, target[2] as f32 + 0.5];
-                self.broadcast(&protocol::level_sound_event("ignite", at, -1), |_, q| q.world == world);
+                self.tell_world(world, &protocol::level_sound_event("ignite", at, -1));
                 if gm != 1 {
                     self.consume_held(sid, gm);
                 }
@@ -300,7 +300,7 @@ impl Server {
         let Some(mut sign) = self.worlds.worlds[world].get_block_entity(clicked, &self.gd) else { return false };
         if sign.get("IsWaxed").and_then(|t| t.as_i64()).unwrap_or(0) != 0 {
             let at = [clicked[0] as f32 + 0.5, clicked[1] as f32 + 0.5, clicked[2] as f32 + 0.5];
-            self.broadcast(&protocol::level_sound_event("block.sign.waxed_interact_fail", at, -1), |_, q| q.world == world);
+            self.tell_world(world, &protocol::level_sound_event("block.sign.waxed_interact_fail", at, -1));
             return true;
         }
         // which side faces the player
@@ -342,10 +342,10 @@ impl Server {
             sign.set(side, text);
         }
         self.worlds.worlds[world].set_block_entity(clicked, sign.clone(), &self.gd);
-        self.broadcast(&protocol::block_actor_data(clicked, &sign), |_, q| q.world == world);
+        self.tell_world(world, &protocol::block_actor_data(clicked, &sign));
         let at = [clicked[0] as f32 + 0.5, clicked[1] as f32 + 0.5, clicked[2] as f32 + 0.5];
         if !sound.is_empty() {
-            self.broadcast(&protocol::level_sound_event(sound, at, -1), |_, q| q.world == world);
+            self.tell_world(world, &protocol::level_sound_event(sound, at, -1));
         }
         self.swing_arm(sid);
         if gm != 1 {
@@ -396,7 +396,7 @@ impl Server {
         let Some(with_eye) = self.gd.with_states(block, &[("end_portal_eye_bit", ceres_codec::nbt::Tag::Byte(1))]) else { return true };
         self.change_block(world, clicked, with_eye);
         let at = [clicked[0] as f32 + 0.5, clicked[1] as f32 + 0.5, clicked[2] as f32 + 0.5];
-        self.broadcast(&protocol::level_sound_event("block.end_portal_frame.fill", at, -1), |_, q| q.world == world);
+        self.tell_world(world, &protocol::level_sound_event("block.end_portal_frame.fill", at, -1));
         self.swing_arm(sid);
         if gm != 1 {
             self.consume_held(sid, gm);
@@ -419,7 +419,7 @@ impl Server {
                     }
                 }
                 let center = [cx as f32 + 0.5, y as f32, cz as f32 + 0.5];
-                self.broadcast(&protocol::level_sound_event("block.end_portal.spawn", center, -1), |_, q| q.world == world);
+                self.tell_world(world, &protocol::level_sound_event("block.end_portal.spawn", center, -1));
                 return true;
             }
         }

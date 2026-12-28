@@ -25,10 +25,28 @@ use ceres_net::{NetherNetServer, RakNetServer, Transport};
 use ceres_world::{GameData, WorldManager};
 use config::Config;
 
+#[global_allocator]
+static MEMORY: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 fn fail(what: &str, e: impl std::fmt::Display) -> ! {
     eprintln!("{what}: {e}");
     std::process::exit(1);
 }
+
+/// Each NetherNet player has a socket and most systems start a program with room for 1024 files:
+/// take as many as it may have.
+#[cfg(unix)]
+fn raise_open_files() {
+    unsafe {
+        let mut limit = std::mem::zeroed::<libc::rlimit>();
+        if libc::getrlimit(libc::RLIMIT_NOFILE, &mut limit) == 0 && limit.rlim_cur < limit.rlim_max {
+            limit.rlim_cur = limit.rlim_max;
+            libc::setrlimit(libc::RLIMIT_NOFILE, &limit);
+        }
+    }
+}
+#[cfg(not(unix))]
+fn raise_open_files() {}
 
 /// Reads every block of every world in `dir` and tells what was renamed and what nobody knows.
 /// The worlds are not changed, but none may be open in a running server.
@@ -72,6 +90,7 @@ fn check_maps(gd: &GameData, dir: &std::path::Path) {
 }
 
 fn main() {
+    raise_open_files();
     colors::init();
     ceres_codec::console::set_sink(colors::print);
     logfile::init();
@@ -123,7 +142,7 @@ fn main() {
         return check_maps(&gd, std::path::Path::new(args.get(1).map_or("worlds", |s| s.as_str())));
     }
 
-    let worlds = WorldManager::load_all(&root.join("worlds"), &cfg.level_name, &|name| cfg.loads_world(name), &gd)
+    let worlds = WorldManager::load_all(&root.join("worlds"), &cfg.level_name, &|name| cfg.loads_world(name), cfg.spread_worlds, &gd)
         .unwrap_or_else(|e| fail("Failed to load worlds", e));
 
     let addr: std::net::SocketAddr = format!("{}:{}", cfg.server_ip, cfg.port).parse().unwrap();
@@ -135,6 +154,12 @@ fn main() {
     ceres_net::nethernet::set_udp_ports(cfg.nethernet_udp_ports.0, cfg.nethernet_udp_ports.1);
     ceres_net::nethernet::set_public_ip(&cfg.nethernet_public_ip);
     ceres_net::set_log_sink(logfile::log);
+    if let Some((cert, key)) = &cfg.nethernet_tls {
+        match ceres_net::nethernet::set_certificate(&root.join(cert), &root.join(key)) {
+            Ok(()) => println!("[Net] NetherNet answers HTTPS with {cert}"),
+            Err(e) => eprintln!("[Net] NetherNet without HTTPS: {e}"),
+        }
+    }
     match cfg.nethernet.then(|| NetherNetServer::start(addr, 1 << 40, &worlds.worlds[worlds.default].display_name, cfg.gamemode)) {
         None => println!("[Net] NetherNet off (nethernet=off in server.properties)"),
         Some(Ok(n)) => {

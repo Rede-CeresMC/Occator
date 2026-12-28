@@ -14,6 +14,12 @@ view-distance=10
 entity-distance=64
 # at most so many mobs per player, the closest ones (0: all)
 entity-limit=0
+# blocks from which players see each other (0: as far as the chunks they get)
+player-distance=0
+# at most so many players on the screen of each one, the closest (0: all)
+player-limit=200
+# with more than so many online, the player list only has those each one meets
+player-list-limit=500
 white-list=off
 pvp=on
 keep-inventory=off
@@ -41,6 +47,12 @@ pub struct Config {
     /// blocks from which players see mobs, floating text and the other entities (big ones, further)
     pub entity_distance: f32,
     pub entity_limit: usize,
+    /// blocks from which players see each other (0: as far as the chunks they get)
+    pub player_distance: f32,
+    /// at most so many players on the screen of each one, the closest (0: all)
+    pub player_limit: usize,
+    /// with more than so many online, the player list only has those each one meets
+    pub player_list_limit: usize,
     pub gamemode: i32,
     pub difficulty: i32,
     pub level_name: String,
@@ -51,6 +63,8 @@ pub struct Config {
     pub anticheat: String,
     /// Worlds opened at start, besides the default one (None: every folder in worlds/).
     pub load_worlds: Option<Vec<String>>,
+    /// void worlds are put at least 10,000 blocks from each other (see ceres_world, place.rs)
+    pub spread_worlds: bool,
     /// Vanilla survival: mobs that appear by themselves, spawners, hunger, plants growing. Off, the
     /// server is a blank base for plugins; each part is still a rule of its own, per world.
     pub survival: bool,
@@ -75,12 +89,18 @@ pub struct Config {
     /// Encrypt verified logins (ECDH + AES-256-CTR); this is what proves the player holds the key
     /// in their Xbox Live token, so a captured login can't be replayed (`auto` = when xbox-auth is on)
     pub encryption: bool,
+    /// `encryption=on` without Xbox accounts: with the key the client says is its own
+    pub encrypt_unverified: bool,
+    /// where one line a second about the server goes (metrics.rs)
+    pub metrics: Option<String>,
     /// NetherNet: refuse offers without a signed client identity (`auto` = when xbox-auth is on)
     pub nethernet_require_identity: bool,
     /// NetherNet: UDP ports for the players' WebRTC media (forward them for players from outside)
     pub nethernet_udp_ports: (u16, u16),
     /// NetherNet: public IP to offer (empty: the address the player typed, when public)
     pub nethernet_public_ip: String,
+    /// NetherNet: certificate chain and private key (PEM) to answer HTTPS on the server port (empty: HTTP only)
+    pub nethernet_tls: Option<(String, String)>,
     /// minutes between automatic backups (0 = off)
     pub backup_interval_minutes: u64,
     /// how many backups to keep
@@ -131,6 +151,9 @@ impl Config {
                 .filter_map(|(k, v)| Some((k.strip_prefix("view-distance.")?.to_lowercase(), v.parse::<i32>().ok()?.clamp(2, 32))))
                 .collect(),
             entity_limit: get("entity-limit", "0").parse().unwrap_or(0),
+            player_distance: get("player-distance", "0").parse::<f32>().ok().filter(|v| *v > 0.0).map_or(0.0, |v| v.clamp(16.0, 512.0)),
+            player_limit: get("player-limit", "200").parse().unwrap_or(200),
+            player_list_limit: get("player-list-limit", "500").parse().unwrap_or(500),
             entity_distance: get("entity-distance", "64").parse::<f32>().ok().filter(|v| v.is_finite()).unwrap_or(64.0).clamp(16.0, 512.0),
             gamemode: match get("gamemode", "survival").as_str() {
                 "creative" | "1" => 1,
@@ -153,6 +176,7 @@ impl Config {
                 "all" => None,
                 list => Some(list.split(',').map(|w| w.trim().to_lowercase()).filter(|w| !w.is_empty()).collect()),
             },
+            spread_worlds: flag(&get("spread-worlds", "on")),
             survival: flag(&get("survival", "off")),
             keep_inventory: flag(&get("keep-inventory", "off")),
             force_resource_packs: flag(&get("force-resource-packs", "on")),
@@ -175,10 +199,20 @@ impl Config {
                 parsed.filter(|(a, b): &(u16, u16)| *a > 0 && *b >= *a).unwrap_or((19300, 19399))
             },
             nethernet_public_ip: get("nethernet-public-ip", ""),
+            nethernet_tls: match (get("nethernet-tls-cert", ""), get("nethernet-tls-key", "")) {
+                (cert, _) if cert.is_empty() => None,
+                pair => Some(pair),
+            },
             backup_interval_minutes: get("backup-interval", "0").parse().unwrap_or(0),
             backup_keep: get("backup-keep", "10").parse().unwrap_or(10).max(1),
             plugin_http: flag(&get("plugin-http", "off")),
             plugin_mysql: get("plugin-mysql", ""),
+            encrypt_unverified: !flag(&get("xbox-auth", "on")) && flag(&get("encryption", "auto")),
+            metrics: match std::env::var("CERES_METRICS").unwrap_or_else(|_| get("metrics", "off")).trim() {
+                "off" | "false" | "no" | "" => None,
+                "on" | "true" | "yes" => Some("metrics.jsonl".into()),
+                file => Some(file.into()),
+            },
             encryption: match get("encryption", "auto").to_ascii_lowercase().as_str() {
                 "auto" => flag(&get("xbox-auth", "on")),
                 v => flag(v),

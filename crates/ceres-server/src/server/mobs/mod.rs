@@ -250,7 +250,7 @@ pub(crate) struct MobSys {
     /// villagers attacked: (world, where, attacker, tick)
     pub villager_attacks: Vec<(usize, [f32; 3], Ent, u64)>,
     /// block runtime id -> nav class bits
-    pub block_classes: HashMap<i32, u8>,
+    pub block_classes: FastMap<i32, u8>,
 }
 
 /// Portuguese names for the death messages.
@@ -451,8 +451,14 @@ impl Server {
         self.roll_equipment(&mut m);
         let pks = self.spawn_packets(&m);
         m.sent_meta = self.mob_meta(&m);
-        for pk in pks {
-            self.broadcast(&pk, |_, q| q.world == world);
+        let reach = m.t.height;
+        for (sid, p) in self.players.iter_mut().filter(|(_, p)| p.world == world && p.state == State::Spawned) {
+            let range = p.ext.sight.entities.unwrap_or(self.cfg.entity_distance);
+            if m.riders.contains(sid) || !p.too_far(pos, range * (reach / 2.0).max(1.0), eid) {
+                p.out.extend(pks.iter().cloned());
+            } else {
+                p.ext.far.insert(eid); // until they come closer
+            }
         }
         self.mobsys.index.insert(eid, self.mobs.len());
         self.mobs.push(m);
@@ -647,14 +653,14 @@ impl Server {
     pub(crate) fn mob_sound(&mut self, m: &Mob, sound: &str) {
         let at = [m.pos[0], m.pos[1] + m.t.height * 0.5, m.pos[2]];
         let pk = protocol::mob_sound(sound, at, m.id(), m.t.baby);
-        self.broadcast(&pk, |_, q| q.world == m.world);
+        self.tell_world(m.world, &pk);
     }
 
     fn sync_mob(&mut self, m: &mut Mob) {
         let meta = self.mob_meta(m);
         if meta != m.sent_meta {
             let pk = protocol::set_actor_metadata(m.entity_id, &meta);
-            self.broadcast(&pk, |_, q| q.world == m.world);
+            self.tell_mob(m, &pk);
             m.sent_meta = meta;
         }
         let equip: Vec<i16> = [&m.equip.hand, &m.equip.offhand].into_iter().chain(m.equip.armor.iter()).map(|i| i.id).collect();
@@ -668,7 +674,7 @@ impl Server {
                     pks.push(protocol::mob_armor_equipment(m.entity_id, &m.equip.armor, &ItemDesc::default()));
                 }
                 for pk in pks {
-                    self.broadcast(&pk, |_, q| q.world == m.world);
+                    self.tell_mob(m, &pk);
                 }
             }
             m.sent_equip = equip;
@@ -684,7 +690,28 @@ impl Server {
             let pk = protocol::move_entity(m.entity_id, m.pos, m.pitch, m.yaw + flip, m.head_yaw + flip, m.on_ground);
             // the rider's client moves its vehicle itself
             let rail = m.comps.contains_key("minecraft:rail_movement");
-            self.broadcast(&pk, |s, q| q.world == m.world && (rail || !m.riders.contains(&s)) && !q.ext.far.contains(&m.entity_id));
+            for sid in self.mob_viewers(m) {
+                if let Some(p) = self.players.get_mut(&sid).filter(|_| rail || !m.riders.contains(&sid)) {
+                    p.out.push(&pk);
+                }
+            }
+        }
+    }
+
+    /// The players who have a mob on the screen.
+    fn mob_viewers(&self, m: &Mob) -> Vec<SessionId> {
+        let mut out = self.players_around(m.world, m.pos, self.crowd.sight * (m.t.height / 2.0).max(1.0) + sight::EDGE);
+        out.extend(m.riders.iter().filter(|r| !out.contains(r)).copied().collect::<Vec<_>>());
+        out.retain(|s| self.players.get(s).is_some_and(|p| p.world == m.world && p.state == State::Spawned && !p.ext.far.contains(&m.entity_id)));
+        out
+    }
+
+    /// Queues a packet about a mob for those who have it.
+    pub(crate) fn tell_mob(&mut self, m: &Mob, pk: &[u8]) {
+        for sid in self.mob_viewers(m) {
+            if let Some(p) = self.players.get_mut(&sid) {
+                p.out.push(pk);
+            }
         }
     }
 
@@ -740,7 +767,7 @@ impl Server {
                         self.dismount(r);
                     }
                     let m = self.mobs.remove(i);
-                    self.broadcast(&protocol::remove_actor(m.entity_id), |_, q| q.world == m.world);
+                    self.tell_world(m.world, &protocol::remove_actor(m.entity_id));
                 } else {
                     i += 1;
                 }
@@ -765,8 +792,8 @@ impl Server {
                 m.yaw += 4.0;
                 if left % 10 == 0 {
                     let at = [m.pos[0] + json::rand_f(-4.0, 4.0), m.pos[1] + json::rand_f(0.0, 4.0), m.pos[2] + json::rand_f(-4.0, 4.0)];
-                    self.broadcast(&protocol::level_event(2025, at, 40), |_, q| q.world == m.world);
-                    self.broadcast(&protocol::level_sound_event("explode", at, -1), |_, q| q.world == m.world);
+                    self.tell_world(m.world, &protocol::level_event(2025, at, 40));
+                    self.tell_world(m.world, &protocol::level_sound_event("explode", at, -1));
                     self.spawn_xp(m.world, [m.pos[0], m.pos[1], m.pos[2]], 25);
                 }
                 self.sync_mob(m);
@@ -1001,9 +1028,13 @@ impl Server {
 
     // ---------------------------------------------------------------- saving
 
-    /// Writes each world's mobs to `<world>/mobs.json`.
-    pub(crate) fn save_mobs(&self) {
-        for (w, world) in self.worlds.worlds.iter().enumerate() {
+    /// Writes the mobs of a world to `<world>/mobs.json`.
+    pub(crate) fn save_mobs(&self, w: usize) {
+        // a world with `autosave` off goes back to what is on disk, mobs included
+        if let Some(world) = self.worlds.worlds.get(w).filter(|w| w.is_open() && w.autosave) {
+            // as on disk, like the blocks: the world may be somewhere else next time
+            let [ox, oz] = world.origin();
+            let home = |c: Option<[i32; 3]>| c.map(|c| [c[0] - ox, c[1], c[2] - oz]);
             let list: Vec<serde_json::Value> = self
                 .mobs
                 .iter()
@@ -1016,7 +1047,7 @@ impl Server {
                     };
                     serde_json::json!({
                         "type": m.id(),
-                        "pos": m.pos,
+                        "pos": [m.pos[0] - ox as f32, m.pos[1], m.pos[2] - oz as f32],
                         "yaw": m.yaw,
                         "health": m.health,
                         "groups": m.groups,
@@ -1027,8 +1058,8 @@ impl Server {
                         "sitting": m.sitting,
                         "pose": m.pose,
                         "grow": m.grow_ticks,
-                        "home": m.home,
-                        "knot": m.knot,
+                        "home": home(m.home),
+                        "knot": home(m.knot),
                         "item_variant": m.item_variant,
                         "jump_strength": m.jump_strength,
                         "hand": item(&m.equip.hand),
@@ -1040,13 +1071,9 @@ impl Server {
                 .collect();
             let path = world.dir.join("mobs.json");
             if list.is_empty() && !path.exists() {
-                continue;
+                return;
             }
-            let tmp = world.dir.join("mobs.json.tmp");
-            let text = serde_json::to_string(&list).unwrap_or_default();
-            if std::fs::write(&tmp, text).and_then(|_| std::fs::rename(&tmp, &path)).is_err() {
-                eprintln!("[World {}] could not save the mobs", world.folder);
-            }
+            self.disk.write(path, serde_json::to_vec(&list).unwrap_or_default());
         }
     }
 
@@ -1058,11 +1085,12 @@ impl Server {
         let mut total = 0;
         for w in 0..self.worlds.worlds.len() {
             let path = self.worlds.worlds[w].dir.join("mobs.json");
-            let Ok(text) = std::fs::read_to_string(&path) else { continue };
-            let Ok(serde_json::Value::Array(list)) = serde_json::from_str::<serde_json::Value>(&text) else {
+            let Some(text) = self.disk.read(&path) else { continue };
+            let Ok(serde_json::Value::Array(list)) = serde_json::from_slice::<serde_json::Value>(&text) else {
                 eprintln!("[World {}] mobs.json is damaged, ignored", self.worlds.worlds[w].folder);
                 continue;
             };
+            let [ox, oz] = self.worlds.worlds[w].origin();
             for v in list {
                 let Some(kind) = v["type"].as_str() else { continue };
                 let pos: Vec<f32> = v["pos"].as_array().into_iter().flatten().filter_map(|n| n.as_f64()).map(|n| n as f32).collect();
@@ -1072,7 +1100,7 @@ impl Server {
                 let groups: Option<Vec<String>> = v["groups"].as_array().map(|a| a.iter().filter_map(|g| g.as_str().map(String::from)).collect());
                 // saved mobs come back as they were: no spawn event
                 let event = if groups.is_some() { Some("ceres:loaded") } else { None };
-                let Some(eid) = self.spawn_entity(w, kind, [pos[0], pos[1], pos[2]], event) else { continue };
+                let Some(eid) = self.spawn_entity(w, kind, [pos[0] + ox as f32, pos[1], pos[2] + oz as f32], event) else { continue };
                 let item = |s: &Server, v: &serde_json::Value| -> ItemDesc {
                     let Some(n) = v["name"].as_str() else { return ItemDesc::default() };
                     let mut it = s.simple_item(n, v["count"].as_u64().unwrap_or(1).clamp(1, 64) as u16).unwrap_or_default();
@@ -1114,13 +1142,13 @@ impl Server {
                     m.grow_ticks = v["grow"].as_u64().unwrap_or(0) as u32;
                     m.home = v["home"].as_array().and_then(|a| {
                         let c: Vec<i32> = a.iter().filter_map(|n| n.as_i64()).map(|n| n as i32).collect();
-                        (c.len() == 3).then(|| [c[0], c[1], c[2]])
+                        (c.len() == 3).then(|| [c[0] + ox, c[1], c[2] + oz])
                     });
                     m.item_variant = v["item_variant"].as_i64().map(|n| n.clamp(0, 64) as i32);
                     m.jump_strength = v["jump_strength"].as_f64().map(|j| (j as f32).clamp(0.0, 2.0)).or_else(|| roll_jump_strength(m));
                     m.knot = v["knot"].as_array().and_then(|a| {
                         let c: Vec<i32> = a.iter().filter_map(|n| n.as_i64()).map(|n| n as i32).collect();
-                        (c.len() == 3).then(|| [c[0], c[1], c[2]])
+                        (c.len() == 3).then(|| [c[0] + ox, c[1], c[2] + oz])
                     });
                 });
                 total += 1;

@@ -73,28 +73,28 @@ impl Server {
         match item.as_str() {
             "minecraft:water_bucket" if empty || liquid == "water" => {
                 self.set_cauldron(world, pos, "water", FULL);
-                self.broadcast(&event(FILL_WATER), |_, q| q.world == world);
+                self.tell_world(world, &event(FILL_WATER));
                 self.give_back(sid, "minecraft:bucket", 0);
             }
             "minecraft:lava_bucket" if empty => {
                 self.set_cauldron(world, pos, "lava", FULL);
-                self.broadcast(&event(FILL_LAVA), |_, q| q.world == world);
+                self.tell_world(world, &event(FILL_LAVA));
                 self.give_back(sid, "minecraft:bucket", 0);
             }
             "minecraft:bucket" if level == FULL => {
                 let (back, ev) = if liquid == "lava" { ("minecraft:lava_bucket", TAKE_LAVA) } else { ("minecraft:water_bucket", TAKE_WATER) };
                 self.set_cauldron(world, pos, "water", 0);
-                self.broadcast(&event(ev), |_, q| q.world == world);
+                self.tell_world(world, &event(ev));
                 self.give_back(sid, back, 0);
             }
             "minecraft:glass_bottle" if liquid == "water" && level >= 2 => {
                 self.set_cauldron(world, pos, "water", level - 2);
-                self.broadcast(&event(TAKE_WATER), |_, q| q.world == world);
+                self.tell_world(world, &event(TAKE_WATER));
                 self.give_back(sid, "minecraft:potion", 0); // water bottle
             }
             "minecraft:potion" if held.meta == 0 && (empty || liquid == "water") && level < FULL => {
                 self.set_cauldron(world, pos, "water", (level + 2).min(FULL));
-                self.broadcast(&event(FILL_WATER), |_, q| q.world == world);
+                self.tell_world(world, &event(FILL_WATER));
                 self.give_back(sid, "minecraft:glass_bottle", 0);
             }
             _ => return false,

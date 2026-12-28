@@ -25,6 +25,8 @@ impl Server {
         let Some(plugin) = self.plugins.list.get(idx).map(|p| p.name.clone()) else {
             return json!({"error": "unknown plugin"});
         };
+        let moved = self.request_to_real(op, a);
+        let a = moved.as_ref().unwrap_or(a);
         let answer = match op.split_once('.').map(|(subject, _)| subject) {
             Some("player") => self.player_api(&plugin, op, a),
             Some("inv") => self.inventory_api(op, a),
@@ -37,7 +39,9 @@ impl Server {
             Some("file") => storage::file_api(&plugin, op, a),
             _ => return self.player_request(&plugin, op, a),
         };
-        answer.unwrap_or_else(|e| json!({"error": e}))
+        let mut answer = answer.unwrap_or_else(|e| json!({"error": e}));
+        self.answer_to_plugin(op, a, &mut answer);
+        answer
     }
 
     /// What concerns the plugin itself (commands, tasks) and plain reads.
@@ -219,15 +223,12 @@ impl Server {
             }
             "bossbar" => {
                 if let Some(p) = target.and_then(|s| self.players.get_mut(&s)) {
-                    let eid = p.entity_id;
-                    if a["clear"].as_bool() == Some(true) {
-                        p.out.push(protocol::boss_event(eid, 2, "", 0.0, 0));
-                    } else {
-                        let title: String = text("title").chars().take(128).collect();
-                        let progress = a["progress"].as_f64().unwrap_or(1.0) as f32;
-                        let color = (a["color"].as_u64().unwrap_or(0) as u8).min(6);
-                        p.out.push(protocol::boss_event(eid, 0, &title, progress, color));
-                    }
+                    let bar = (a["clear"].as_bool() != Some(true)).then(|| super::super::ext::BossBar {
+                        title: text("title").chars().take(128).collect(),
+                        progress: (a["progress"].as_f64().unwrap_or(1.0) as f32).clamp(0.0, 1.0),
+                        color: (a["color"].as_u64().unwrap_or(0) as u8).min(6),
+                    });
+                    p.show_bossbar(bar);
                 }
             }
             "form" => {

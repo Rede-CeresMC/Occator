@@ -85,7 +85,7 @@ impl Server {
                     ("color".into(), Tag::Byte(item_meta as i8)),
                 ]);
                 self.worlds.worlds[world].set_block_entity(pos, tile.clone(), &self.gd);
-                self.broadcast(&protocol::block_actor_data(pos, &tile), |_, q| q.world == world);
+                self.tell_world(world, &protocol::block_actor_data(pos, &tile));
             }
         }
         Some(true)

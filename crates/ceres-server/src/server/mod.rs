@@ -1,6 +1,7 @@
 //! Game layer: player sessions, login flow, entities, combat, moderation and chunk streaming.
 
 mod anvil;
+mod audience;
 mod menus;
 mod mobs;
 mod plugins;
@@ -16,6 +17,7 @@ mod blockuse;
 mod books;
 mod cauldron;
 mod chunks;
+mod disk;
 mod combat;
 mod cartography;
 mod dispenser;
@@ -25,6 +27,7 @@ mod beacon;
 mod pistons;
 mod backup;
 mod metrics;
+mod recorder;
 mod permissions;
 mod redstone;
 mod connections;
@@ -50,6 +53,7 @@ mod useitems;
 mod weapons;
 mod grindstone;
 mod handler;
+mod login;
 mod hopper;
 mod inventory;
 mod items;
@@ -71,6 +75,7 @@ mod spawners;
 mod structures;
 mod seats;
 mod sight;
+mod things;
 mod support;
 mod sleep;
 mod xp;
@@ -78,6 +83,7 @@ mod xp;
 use crate::config::Config;
 
 use ceres_codec::binary::{R, Res};
+use ceres_codec::{FastMap, FastSet};
 use ceres_net::transport::{NetEvent, SessionId, Transport};
 use ceres_protocol::{self as protocol, ActorState, PlayerInfo, id, play_status};
 use ceres_world::{GameData, WorldManager};
@@ -89,6 +95,8 @@ use std::time::{Duration, Instant};
 pub(crate) enum State {
     AwaitNetworkSettings,
     AwaitLogin,
+    /// its login is with the thread that checks them (login.rs)
+    CheckingLogin,
     /// ServerToClientHandshake sent, waiting for the client to answer encrypted
     AwaitHandshake,
     ResourcePacks,
@@ -100,17 +108,26 @@ pub(crate) enum State {
 pub(crate) const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
 
 impl Player {
-    /// Encrypts an outgoing batch once the login handshake started; `None` (and the session is
-    /// closed) when the stream can't go on.
-    pub(crate) fn seal<'a>(&mut self, batch: &'a [u8]) -> Option<std::borrow::Cow<'a, [u8]>> {
-        let Some(c) = self.ciphers.as_mut() else { return Some(std::borrow::Cow::Borrowed(batch)) };
-        match c.send.encrypt(batch) {
-            Ok(b) => Some(std::borrow::Cow::Owned(b)),
-            Err(e) => {
-                self.close.get_or_insert(e);
-                None
+    /// What waits to go to this player, as work for the network threads: rewriting it for the
+    /// player's version, compressing and encrypting.
+    pub(crate) fn mail(&mut self, gd: &GameData) -> ceres_net::Mail {
+        let (parts, protocol, compression) = (self.out.take(), self.protocol, self.compression);
+        let ids = gd.client_blocks(protocol).clone();
+        let cipher = self.ciphers.as_ref().map(|c| c.send.clone());
+        Box::new(move |give| {
+            for part in parts {
+                part.into_batch(protocol, &ids, compression, &mut |batch| match &cipher {
+                    None => give(batch),
+                    // an error (the stream ran out, after 64 GB): the player stops getting anything
+                    // and the connection times out
+                    Some(c) => {
+                        if let Ok(b) = c.lock().unwrap_or_else(|e| e.into_inner()).encrypt(batch) {
+                            give(&b);
+                        }
+                    }
+                });
             }
-        }
+        })
     }
 }
 
@@ -196,7 +213,7 @@ pub(crate) struct Player {
     /// what the client asked for, before the limits (sight.rs)
     asked_radius: i32,
     center: Option<(i32, i32)>,
-    sent: HashSet<(i32, i32)>,
+    sent: FastSet<(i32, i32)>,
     queue: VecDeque<(i32, i32)>,
     spawn_sent: bool,
     /// the dimension the client is showing (0 overworld, 1 nether, 2 the end)
@@ -204,14 +221,13 @@ pub(crate) struct Player {
     pkt_sec: u64,
     pkt_count: u32,
     /// packet kinds this player already sent (the first of each goes to server.log, to debug)
-    seen_packets: std::collections::HashSet<(u32, u32)>,
     /// resource pack chunks already sent to this player (pack index, chunk): each is sent once
     pack_chunks_sent: HashSet<(usize, u32)>,
     /// chest menu of a plugin open on this player's screen
     menu: Option<menus::FakeMenu>,
     /// forms sent by plugins waiting for an answer, by form id
     forms: HashMap<u32, plugins::PendingForm>,
-    out: Vec<Vec<u8>>,
+    out: protocol::Outbox,
     close: Option<String>,
     /// sidebar scoreboard the client has now, and the one plugins asked for since the last flush
     /// (Some(None) = take it away); see scoreboard.rs
@@ -243,14 +259,25 @@ pub struct Server {
     /// Mojang's login keys, filled in by a background thread
     auth_keys: crate::auth::SharedKeys,
     /// key for the login encryption handshake
-    server_key: crate::crypto::ServerKey,
+    logins: login::Logins,
     cfg: Config,
-    gd: GameData,
+    gd: std::sync::Arc<GameData>,
     worlds: WorldManager,
     transports: Vec<Box<dyn Transport>>,
     /// which transport owns which session
     owner: HashMap<SessionId, usize>,
-    players: HashMap<SessionId, Player>,
+    players: BySession<Player>,
+    /// the player with each entity id
+    by_entity: FastMap<i64, SessionId>,
+    /// kinds of packets already seen from any client: (protocol, packet, kind)
+    seen_packets: HashSet<(u32, u32, u32)>,
+    /// where they are, by region (audience.rs)
+    crowd: audience::Crowd,
+    /// number of the next lot of packets (one at each flush)
+    lot: u64,
+    things: things::Things,
+    /// those who moved since the others were told
+    walked: Vec<SessionId>,
     items: Vec<items::ItemEntity>,
     /// falling sand, gravel...
     falling: Vec<falling::FallingBlock>,
@@ -292,12 +319,14 @@ pub struct Server {
     furnaces: HashMap<(usize, [i32; 3]), furnace::FurnaceState>,
     /// brewing stands with something to do
     brewers: HashMap<(usize, [i32; 3]), brewing::BrewingState>,
-    tick_ms: VecDeque<f32>,
-    /// when each of the last ticks started (real TPS over 5 s and 1 min)
-    tick_starts: VecDeque<Instant>,
-    /// last time a slow tick was reported
-    slow_tick_warned: Option<Instant>,
+    metrics: metrics::Metrics,
+    recorder: Option<recorder::Recorder>,
+    disk: disk::Disk,
+    /// blocks that react to random ticks
+    growing: ceres_codec::FastSet<i32>,
     started_at: Instant,
+    /// when the packet being handled reached the network thread
+    now: Instant,
     /// lowercase names from ops.txt
     ops: HashSet<String>,
     /// groups and permissions (permissions.json)
@@ -310,7 +339,15 @@ pub struct Server {
     next_form_id: u32,
 }
 
+pub(crate) type BySession<V> = FastMap<SessionId, V>;
+
 const TICK: Duration = Duration::from_millis(50);
+
+/// How long what players do waits before it goes to the others. With few it goes almost at once;
+/// with many it goes together, or most of the work would be in tiny batches.
+fn flush_gap(players: usize) -> Duration {
+    Duration::from_micros(players as u64 * 25).clamp(Duration::from_millis(2), TICK)
+}
 
 impl Server {
     pub fn new(
@@ -320,23 +357,30 @@ impl Server {
         transports: Vec<Box<dyn Transport>>,
         auth_keys: crate::auth::SharedKeys,
     ) -> Self {
+        let metrics_file = cfg.metrics.clone();
         Server {
             world_rules: HashMap::new(),
             default_rules: rules::WorldRules::from_config(&cfg),
             anticheat: anticheat::Mode::parse(&cfg.anticheat).unwrap_or(anticheat::Mode::Alert),
-            block_kinds: HashMap::new(),
+            block_kinds: Default::default(),
             join_message: Some("§e{player} entrou no jogo".into()),
             quit_message: Some("§e{player} saiu do jogo".into()),
             auth_keys,
-            server_key: crate::crypto::ServerKey::generate(),
+            logins: Default::default(),
             proxy_values: std::collections::HashMap::new(),
             pending_logins: Vec::new(),
             cfg,
-            gd,
+            gd: gd.into(),
             worlds,
             transports,
             owner: HashMap::new(),
-            players: HashMap::new(),
+            players: BySession::default(),
+            by_entity: Default::default(),
+            seen_packets: HashSet::new(),
+            crowd: Default::default(),
+            lot: 1,
+            things: Default::default(),
+            walked: Vec::new(),
             items: Vec::new(),
             falling: Vec::new(),
             xp_orbs: Vec::new(),
@@ -362,10 +406,12 @@ impl Server {
             ticks: 0,
             furnaces: HashMap::new(),
             brewers: HashMap::new(),
-            tick_ms: VecDeque::with_capacity(100),
-            tick_starts: VecDeque::with_capacity(1300),
-            slow_tick_warned: None,
+            metrics: metrics::Metrics::new(metrics_file.as_deref()),
+            recorder: recorder::Recorder::from_env(),
+            disk: disk::Disk::new(),
+            growing: Default::default(),
             started_at: Instant::now(),
+            now: Instant::now(),
             ops: load_ops(),
             perms: permissions::Permissions::load().unwrap_or_else(|e| {
                 eprintln!("[Permissions] {e} (using only the default group until it is fixed and /perm reload)");
@@ -385,8 +431,14 @@ impl Server {
         let (sources, errors) = plugins::build_all();
         self.load_plugins(sources, errors);
         let mut next_tick = Instant::now();
+        let mut next_flush = next_tick;
+        let mut pending = false;
         self.update_status();
+        for t in self.transports.iter_mut() {
+            t.wake(std::thread::current());
+        }
         loop {
+            let woke = Instant::now();
             for ti in 0..self.transports.len() {
                 self.transports[ti].poll(&mut events);
                 for e in &events {
@@ -394,30 +446,43 @@ impl Server {
                         self.owner.insert(*sid, ti);
                     }
                 }
-                self.pending_events(&mut events);
+                pending |= !events.is_empty();
+                crate::prof::time("packets", || self.pending_events(&mut events));
             }
+            pending |= self.poll_logins();
             if SHUTDOWN.load(std::sync::atomic::Ordering::SeqCst) {
                 self.shutdown("O servidor foi desligado");
             }
             while let Ok(line) = self.console.try_recv() {
                 self.run_command(commands::Sender::Console, &line);
+                pending = true;
             }
             let now = Instant::now();
-            if now >= next_tick {
+            let ticked = now >= next_tick;
+            if ticked {
+                let due = next_tick;
                 next_tick += TICK;
                 if now > next_tick + TICK * 20 {
                     next_tick = now + TICK; // we fell way behind, don't try to catch up
                 }
-                crate::prof::time(crate::prof::Stage::Tick, || self.tick());
+                let start = Instant::now();
+                self.tick();
+                let took = start.elapsed();
+                crate::prof::add("tick", took);
+                self.metrics.tick(due, start, took.as_secs_f32() * 1000.0);
             }
-            self.flush_players();
-            crate::prof::time(crate::prof::Stage::NetFlush, || {
-                for t in self.transports.iter_mut() {
-                    t.flush(&mut events);
-                }
-            });
-            crate::prof::time(crate::prof::Stage::Events, || self.pending_events(&mut events));
-            crate::prof::report();
+            if ticked || (pending && now >= next_flush) {
+                crate::prof::time("flush", || self.flush_players());
+                pending = false;
+                next_flush = Instant::now() + flush_gap(self.players.len());
+            }
+            self.metrics.worked(woke.elapsed(), ticked);
+            if ticked && self.metrics.second_over() {
+                self.end_second();
+            }
+            // the network threads wake this one when something arrives
+            let next = if pending { next_tick.min(next_flush) } else { next_tick };
+            std::thread::park_timeout(next.saturating_duration_since(Instant::now()));
         }
     }
 
@@ -481,17 +546,16 @@ impl Server {
                             radius: 0,
                             asked_radius: 0,
                             center: None,
-                            sent: HashSet::new(),
+                            sent: FastSet::default(),
                             queue: VecDeque::new(),
                             spawn_sent: false,
                             dimension: 0,
                             pkt_sec: 0,
                             pkt_count: 0,
-                            seen_packets: Default::default(),
                             pack_chunks_sent: HashSet::new(),
                             menu: None,
                             forms: HashMap::new(),
-                            out: Vec::new(),
+                            out: Default::default(),
                             close: None,
                             ciphers: None,
                             sidebar: None,
@@ -501,13 +565,16 @@ impl Server {
                         },
                     );
                 }
-                NetEvent::Packet(sid, payload) => {
+                NetEvent::Packet(sid, payload, came) => {
                     if payload.len() > self.cfg.max_batch_bytes {
                         eprintln!("[Net] session {sid}: oversized batch ({} bytes)", payload.len());
                         self.kick(sid, "Pacote grande demais");
                         continue;
                     }
+                    self.metrics.input(came.elapsed());
+                    self.now = came;
                     if let Err(e) = self.handle_batch(sid, &payload) {
+                        self.metrics.events().bad_packets += 1;
                         let who = self.players.get(&sid).map(|p| p.name.clone()).unwrap_or_default();
                         crate::logfile::log(&format!("[Net] session {sid} ({who}): {e}"));
                         self.kick(sid, "Pacote inválido");
@@ -529,6 +596,7 @@ impl Server {
     }
 
     pub(crate) fn kick(&mut self, sid: SessionId, msg: &str) {
+        self.metrics.events().kicks += 1;
         if let Some(p) = self.players.get_mut(&sid) {
             crate::logfile::log(&format!("[Game] kicking {} ({}): {msg}", p.name, p.addr));
             p.out.push(protocol::disconnect(msg));
@@ -538,14 +606,11 @@ impl Server {
 
     /// Closes a session now, after sending what it still had to receive.
     pub(crate) fn close_session(&mut self, sid: SessionId) {
-        for t in self.transports.iter_mut() {
-            t.flush(&mut Vec::new());
-        }
         if let Some(t) = self.transport(sid) {
             t.close(sid);
         }
         if let Some(p) = self.players.get(&sid) {
-            println!("[Game] closed {} ({})", p.addr, p.close.clone().unwrap_or_default());
+            crate::logfile::log(&format!("[Game] closed {} ({})", p.addr, p.close.clone().unwrap_or_default()));
         }
         self.drop_session(sid);
     }
@@ -558,7 +623,12 @@ impl Server {
         self.stop_cracks(sid);
         self.forget_pictures(sid);
         if let Some(p) = self.players.remove(&sid) {
-            self.on_left(&p);
+            self.metrics.events().leaves += u32::from(p.state == State::Spawned);
+            self.by_entity.remove(&p.entity_id);
+            self.on_left(sid, &p);
+        }
+        if let Some(rec) = &mut self.recorder {
+            rec.over(sid);
         }
         self.owner.remove(&sid);
         self.update_status();
@@ -570,6 +640,10 @@ impl Server {
         for t in self.transports.iter_mut() {
             t.set_status(&motd, online, max);
         }
+    }
+
+    pub(crate) fn metrics(&mut self) -> &mut metrics::Events {
+        self.metrics.events()
     }
 
     fn handle_batch(&mut self, sid: SessionId, payload: &[u8]) -> Res<()> {
@@ -587,6 +661,7 @@ impl Server {
         if payload.is_empty() {
             return Ok(());
         }
+        let start = Instant::now();
         let decrypted;
         let payload = match self.players.get_mut(&sid).and_then(|p| p.ciphers.as_mut()) {
             Some(c) => {
@@ -602,9 +677,18 @@ impl Server {
                 return Err(format!("packet flood ({}/s > {max_rate}/s)", p.pkt_count));
             }
         }
+        let mut before = Instant::now();
+        crate::prof::add("packets: open", before - start);
         for pk in packets {
-            if let Err(e) = self.handle_packet(sid, &pk) {
-                let id = R::new(&pk).uvarint().map(|h| h & 0x3ff).unwrap_or(0);
+            let id = R::new(&pk).uvarint().map(|h| h & 0x3ff).unwrap_or(0);
+            if let Some(rec) = &mut self.recorder {
+                rec.packet(sid, self.players.get(&sid).filter(|p| p.state == State::Spawned).map(|p| p.protocol), id, &pk);
+            }
+            let done = self.handle_packet(sid, &pk);
+            let after = Instant::now();
+            self.metrics.packet(id, pk.len(), after - before);
+            before = after;
+            if let Err(e) = done {
                 let file = crate::logfile::dump_packet(sid, &pk).unwrap_or_default();
                 return Err(format!("packet 0x{id:02x} ({} bytes, saved to {file}): {e}", pk.len()));
             }
@@ -669,9 +753,8 @@ impl Server {
             self.kick(sid, reason);
         }
         self.flush_players();
-        for t in self.transports.iter_mut() {
-            t.flush(&mut Vec::new());
-        }
+        self.disk.flush();
+        // the network threads send it
         std::thread::sleep(Duration::from_millis(300));
         println!("[Server] stopped");
         std::process::exit(0);

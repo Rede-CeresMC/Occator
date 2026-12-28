@@ -240,7 +240,7 @@ impl Server {
         let Some(p) = self.players.get(&sid) else { return };
         let (world, pos) = (p.world, p.pos);
         let pk = protocol::level_sound_event("break", pos, -1);
-        self.broadcast(&pk, |_, q| q.world == world);
+        self.tell_world(world, &pk);
     }
 
     /// Wears the held item (mining: 1 for tools, 2 for swords; hitting: 1 for swords, 2 for tools).

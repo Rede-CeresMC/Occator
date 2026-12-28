@@ -26,13 +26,15 @@ impl Server {
     }
 
     /// Queues an event for a plugin and delivers everything queued.
-    pub(crate) fn plugin_event(&mut self, idx: usize, event: Value) {
+    pub(crate) fn plugin_event(&mut self, idx: usize, mut event: Value) {
+        self.event_to_plugins(&mut event);
         self.plugins.queue.push_back((idx, event));
         self.drain_plugin_queue();
     }
 
     /// Event for every enabled plugin.
-    pub(crate) fn plugin_event_all(&mut self, event: Value) {
+    pub(crate) fn plugin_event_all(&mut self, mut event: Value) {
+        self.event_to_plugins(&mut event);
         let kind = event["event"].as_str().unwrap_or_default().to_string();
         for idx in 0..self.plugins.list.len() {
             if self.wants(idx, &kind) {
@@ -97,7 +99,7 @@ impl Server {
         self.plugins.depth += 1;
         let started = Instant::now();
         let server: *mut Server = self;
-        let result = crate::prof::time(crate::prof::Stage::PluginWasm, || rt.deliver(server, idx, &bytes));
+        let result = crate::prof::time("plugin wasm", || rt.deliver(server, idx, &bytes));
         let took = started.elapsed();
         self.plugins.depth -= 1;
         let p = self.plugins.list.get_mut(idx)?;
@@ -134,6 +136,7 @@ impl Server {
             return Some(set);
         }
         let mut allowed = true;
+        self.event_to_plugins(&mut event);
         for idx in 0..self.plugins.list.len() {
             if !self.wants(idx, &kind) || !to(&self.plugins.list[idx]) {
                 continue;
@@ -145,6 +148,7 @@ impl Server {
             }
             set.extend(outcome.set);
         }
+        self.event_answer_to_real(&event, &mut set);
         self.drain_plugin_queue();
         allowed.then_some(set)
     }

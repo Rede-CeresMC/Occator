@@ -4,8 +4,9 @@ use super::*;
 use ceres_protocol::level_event;
 use ceres_world::Weather;
 
-/// Changed chunks are written to disk every 5 seconds.
-const SAVE_INTERVAL_TICKS: u64 = 100;
+/// Time of a tick that goes to reading chunks that came from the disk.
+const POLL_BUDGET: Duration = Duration::from_millis(5);
+const FORGET_EVERY: u64 = 20;
 
 impl Server {
     /// Re-queues chunks when the player crosses a chunk border.
@@ -71,11 +72,11 @@ impl Server {
         }
 
         for (wi, t) in time_syncs {
-            self.broadcast(&protocol::set_time(t), |_, p| p.world == wi);
+            self.tell_world(wi, &protocol::set_time(t));
         }
         for wi in weather_cleared {
-            self.broadcast(&protocol::level_event(level_event::STOP_THUNDER, [0.0; 3], 0), |_, p| p.world == wi);
-            self.broadcast(&protocol::level_event(level_event::STOP_RAIN, [0.0; 3], 0), |_, p| p.world == wi);
+            self.tell_world(wi, &protocol::level_event(level_event::STOP_THUNDER, [0.0; 3], 0));
+            self.tell_world(wi, &protocol::level_event(level_event::STOP_RAIN, [0.0; 3], 0));
         }
     }
 
@@ -91,88 +92,86 @@ impl Server {
         for sid in stuck {
             self.kick(sid, "§cTempo esgotado ao iniciar a conexão segura.");
         }
-        let tick_start = Instant::now();
         self.ticks += 1;
-        if self.ticks % SAVE_INTERVAL_TICKS == 0 {
-            self.save_worlds();
-        }
+        self.save_some();
         if self.ticks % 20 == 0 {
             for b in self.gd.take_unknown_blocks() {
                 println!("[Worlds] a map has a block no version knows: {b}");
             }
         }
-        self.tick_worlds();
-        self.tick_players_survival();
-        self.tick_furnaces();
-        self.tick_beacons();
-        self.tick_backups();
-        self.tick_brewing();
-        self.tick_items();
-        self.tick_falling();
-        self.tick_xp_orbs();
-        self.tick_mobs();
-        self.natural_spawning();
-        self.tick_liquids();
-        self.random_ticks();
-        self.tick_projectiles();
-        self.tick_mob_projectiles();
-        self.tick_fishing();
-        self.tick_spawners();
-        self.tick_lightning();
-        self.tick_maps();
-        self.tick_redstone();
-        self.tick_spear_charges();
-        self.tick_fireworks();
-        self.check_sleep();
-        self.tick_hoppers();
-        self.tick_punch_effects();
-        self.tick_menus();
-        self.tick_puppets();
-        self.tick_sight();
-        self.tick_walkers();
-        self.poll_plugin_reload();
-        self.tick_plugin_tasks();
+        use crate::prof::time;
+        time("tick: worlds", || self.tick_worlds());
+        time("tick: players survival", || self.tick_players_survival());
+        time("tick: furnaces", || self.tick_furnaces());
+        time("tick: beacons", || self.tick_beacons());
+        time("tick: backups", || self.tick_backups());
+        time("tick: brewing", || self.tick_brewing());
+        time("tick: items", || self.tick_items());
+        time("tick: falling", || self.tick_falling());
+        time("tick: xp orbs", || self.tick_xp_orbs());
+        time("tick: mobs", || self.tick_mobs());
+        time("tick: natural spawning", || self.natural_spawning());
+        time("tick: liquids", || self.tick_liquids());
+        time("tick: random ticks", || self.random_ticks());
+        time("tick: projectiles", || self.tick_projectiles());
+        time("tick: mob projectiles", || self.tick_mob_projectiles());
+        time("tick: fishing", || self.tick_fishing());
+        time("tick: spawners", || self.tick_spawners());
+        time("tick: lightning", || self.tick_lightning());
+        time("tick: maps", || self.tick_maps());
+        time("tick: redstone", || self.tick_redstone());
+        time("tick: spear charges", || self.tick_spear_charges());
+        time("tick: fireworks", || self.tick_fireworks());
+        time("tick: check sleep", || self.check_sleep());
+        time("tick: hoppers", || self.tick_hoppers());
+        time("tick: punch effects", || self.tick_punch_effects());
+        time("tick: menus", || self.tick_menus());
+        time("tick: form images", || self.tick_form_images());
+        time("tick: puppets", || self.tick_puppets());
+        time("tick: sight", || self.tick_sight());
+        time("tick: walkers", || self.tick_walkers());
+        time("tick: poll plugin reload", || self.poll_plugin_reload());
+        time("tick: plugin tasks", || self.tick_plugin_tasks());
 
-        // chunks the Java generators finished
+        time("tick: generated chunks", || self.take_generated());
+        time("tick: send chunks", || self.send_chunks());
+        time("tick: forget chunks", || self.forget_chunks());
+        // (part of the time of whoever asked for them: a system or a packet)
+        for w in &mut self.worlds.worlds {
+            let (n, took) = std::mem::take(&mut w.at_once);
+            if n > 0 {
+                crate::prof::add("chunks nobody waited for", took);
+            }
+        }
+    }
+
+    fn take_generated(&mut self) {
+        let start = Instant::now();
         for (i, w) in self.worlds.worlds.iter_mut().enumerate() {
-            w.poll_generated(&self.gd);
+            w.poll_chunks(&self.gd, POLL_BUDGET.saturating_sub(start.elapsed()));
             // springs start flowing (only the spring itself: its neighbours may not be loaded)
             for p in std::mem::take(&mut w.fluid_ticks) {
                 self.liquid_queue.entry((i, p)).or_insert(self.ticks + 1);
             }
         }
-        let (tick, guarding) = (self.ticks, self.anticheat != anticheat::Mode::Off);
-        let sids: Vec<SessionId> = self.players.keys().copied().collect();
-        for sid in sids {
-            let Some(p) = self.players.get_mut(&sid) else { continue };
-            if p.state != State::PreSpawn && p.state != State::Spawned {
+    }
+
+    fn send_chunks(&mut self) {
+        for p in self.players.values_mut().filter(|p| matches!(p.state, State::PreSpawn | State::Spawned)) {
+            if p.queue.is_empty() && p.spawn_sent {
                 continue;
             }
-            // anything queued before the chunks must reach the client first (publisher update)
-            if !p.out.is_empty() {
-                if p.state == State::Spawned {
-                    p.ext.guard.before_send(p.entity_id, tick, guarding, &mut p.out);
-                }
-                // packets are built for 1.26.60: rewrite the ones whose layout changed in the player's version
-                protocol::compat::rewrite_all(p.protocol, &mut p.out, self.gd.client_blocks(p.protocol));
-                let batch = protocol::encode_batch(&p.out, p.compression);
-                p.out.clear();
-                if let (Some(ti), Some(batch)) = (self.owner.get(&sid), p.seal(&batch)) {
-                    self.transports[*ti].send(sid, &batch);
-                }
-            }
-            let Some(p) = self.players.get_mut(&sid) else { continue };
             let budget = if p.spawn_sent { self.cfg.chunks_per_tick } else { self.cfg.chunks_per_tick * 4 };
             let world = &mut self.worlds.worlds[p.world];
             let (center, near) = (p.center.unwrap_or_default(), p.ext.sight.plants.unwrap_or(i32::MAX));
-            let ti = self.owner.get(&sid).copied();
             // chunks the Java generator is still making wait in the queue, in order
             let mut waiting = Vec::new();
             let mut sent = 0;
-            let mut looked = 0;
-            let max_look = p.queue.len();
-            while sent < budget && looked < max_look {
-                looked += 1;
+            for _ in 0..p.queue.len() {
+                // and not everything at once: what is asked for takes memory until it is sent
+                if sent >= budget || waiting.len() >= budget * 4 {
+                    break;
+                }
                 let Some((x, z)) = p.queue.pop_front() else { break };
                 if !world.chunk_ready(x, z, &self.gd) {
                     waiting.push((x, z));
@@ -180,15 +179,12 @@ impl Server {
                 }
                 sent += 1;
                 let bare = near != i32::MAX && (x - center.0).pow(2) + (z - center.1).pow(2) > near * near;
-                let batch = world.chunk_batch(x, z, &self.gd, p.protocol, bare);
+                p.out.share(world.chunk_batch(x, z, &self.gd, p.protocol, bare));
                 p.sent.insert((x, z));
                 if bare {
                     p.ext.bare.insert((x, z));
                 } else {
                     p.ext.bare.remove(&(x, z));
-                }
-                if let (Some(ti), Some(batch)) = (ti, p.seal(&batch)) {
-                    self.transports[ti].send(sid, &batch);
                 }
             }
             for c in waiting.into_iter().rev() {
@@ -199,50 +195,55 @@ impl Server {
                 p.out.push(protocol::play_status(play_status::PLAYER_SPAWN));
             }
         }
-        // drop cached chunks nobody is near
-        for (wi, w) in self.worlds.worlds.iter_mut().enumerate() {
-            let views: Vec<((i32, i32), i32)> = self
-                .players
-                .values()
-                .filter(|p| p.world == wi)
-                .filter_map(|p| p.center.map(|c| (c, p.radius + 2)))
-                .collect();
-            w.evict_except(|x, z| views.iter().any(|((cx, cz), r)| (x - cx).pow(2) + (z - cz).pow(2) <= r * r));
-        }
+    }
 
-        let ms = tick_start.elapsed().as_secs_f32() * 1000.0;
-        if self.tick_ms.len() >= 100 {
-            self.tick_ms.pop_front();
+    /// Drops the cached chunks nobody is near: each world once a second.
+    fn forget_chunks(&mut self) {
+        let turn = self.ticks;
+        for (wi, w) in self.worlds.worlds.iter_mut().enumerate().filter(|(wi, _)| (*wi as u64 + turn) % FORGET_EVERY == 0) {
+            // players by region, with regions wider than any view: a chunk looks at the nine around it
+            let mut views: FastMap<(i32, i32), HashSet<(i32, i32, i32)>> = FastMap::default();
+            for p in self.players.values().filter(|p| p.world == wi) {
+                if let Some((x, z)) = p.center {
+                    views.entry((x >> 6, z >> 6)).or_default().insert((x, z, p.radius + 2));
+                }
+            }
+            w.evict_except(|x, z| {
+                let around = (-1..=1).flat_map(|i| (-1..=1).map(move |j| (i, j)));
+                around
+                    .filter_map(|(i, j)| views.get(&((x >> 6) + i, (z >> 6) + j)))
+                    .flatten()
+                    .any(|(cx, cz, r)| (x - cx).pow(2) + (z - cz).pow(2) <= r * r)
+            });
         }
-        self.tick_ms.push_back(ms);
-        self.record_tick(tick_start, ms);
     }
 
     pub(crate) fn flush_players(&mut self) {
+        self.relay_steps();
         let mut closing = Vec::new();
-        let (tick, guarding) = (self.ticks, self.anticheat != anticheat::Mode::Off);
+        let (lot, tick, guarding) = (self.lot, self.ticks, self.anticheat != anticheat::Mode::Off);
+        self.lot += 1;
         for (sid, p) in self.players.iter_mut() {
-            crate::prof::time(crate::prof::Stage::Sidebar, || p.flush_sidebar());
+            p.flush_sidebar();
             if p.state == State::Spawned {
-                p.ext.guard.before_send(p.entity_id, tick, guarding, &mut p.out);
+                p.ext.guard.before_send(p.entity_id, lot, tick, guarding, &mut p.out);
             }
             if !p.out.is_empty() {
                 if ceres_net::debug_enabled() && p.state != State::Spawned {
-                    let ids: Vec<String> =
-                        p.out.iter().map(|pk| format!("0x{:02x}", R::new(pk).uvarint().unwrap_or(0))).collect();
+                    let ids: Vec<String> = p.out.packets().map(|pk| format!("0x{:02x}", R::new(pk).uvarint().unwrap_or(0))).collect();
                     println!("[Debug] {sid} -> {}", ids.join(" "));
                 }
-                // packets are built for 1.26.60: rewrite the ones whose layout changed in the player's version
-                protocol::compat::rewrite_all(p.protocol, &mut p.out, self.gd.client_blocks(p.protocol));
-                let batch = crate::prof::time(crate::prof::Stage::Encode, || protocol::encode_batch(&p.out, p.compression));
-                p.out.clear();
-                if let (Some(ti), Some(batch)) = (self.owner.get(sid), p.seal(&batch)) {
-                    crate::prof::time(crate::prof::Stage::Send, || self.transports[*ti].send(*sid, &batch));
+                let mail = p.mail(&self.gd);
+                if let Some(ti) = self.owner.get(sid) {
+                    self.transports[*ti].send(*sid, mail);
                 }
             }
             if p.close.is_some() {
                 closing.push(*sid);
             }
+        }
+        for t in self.transports.iter_mut() {
+            t.flush();
         }
         for sid in closing {
             self.close_session(sid);

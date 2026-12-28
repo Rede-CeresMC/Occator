@@ -1,0 +1,103 @@
+//! Files written behind the game's back: players, mobs and maps are handed over as bytes and a thread
+//! writes them, each to a temporary name first (a crash never leaves half a file). Whoever reads one
+//! that is still waiting gets the new bytes.
+
+use std::collections::{HashMap, VecDeque};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Condvar, Mutex};
+
+#[derive(Default)]
+struct Waiting {
+    files: HashMap<PathBuf, Arc<Vec<u8>>>,
+    order: VecDeque<PathBuf>,
+}
+
+pub(crate) struct Disk {
+    waiting: Arc<(Mutex<Waiting>, Condvar)>,
+}
+
+impl Disk {
+    pub(crate) fn new() -> Disk {
+        let waiting: Arc<(Mutex<Waiting>, Condvar)> = Arc::default();
+        let w = waiting.clone();
+        std::thread::Builder::new().name("files".into()).spawn(move || work(&w)).expect("a thread for the files");
+        Disk { waiting }
+    }
+
+    /// The newest bytes win: a file changed twice while waiting is written once.
+    pub(crate) fn write(&self, path: PathBuf, bytes: Vec<u8>) {
+        let mut w = self.waiting.0.lock().unwrap();
+        if w.files.insert(path.clone(), Arc::new(bytes)).is_none() {
+            w.order.push_back(path);
+        }
+        self.waiting.1.notify_all();
+    }
+
+    pub(crate) fn read(&self, path: &Path) -> Option<Vec<u8>> {
+        let waiting = self.waiting.0.lock().unwrap().files.get(path).cloned();
+        waiting.map(|b| b.to_vec()).or_else(|| std::fs::read(path).ok())
+    }
+
+    /// Waits until everything is written.
+    pub(crate) fn flush(&self) {
+        let w = self.waiting.0.lock().unwrap();
+        drop(self.waiting.1.wait_while(w, |w| !w.files.is_empty()));
+    }
+}
+
+fn work((waiting, changed): &(Mutex<Waiting>, Condvar)) {
+    let mut w = waiting.lock().unwrap();
+    loop {
+        let Some(path) = w.order.pop_front() else {
+            w = changed.wait(w).unwrap();
+            continue;
+        };
+        let Some(bytes) = w.files.get(&path).cloned() else { continue };
+        drop(w);
+        if let Err(e) = put(&path, &bytes) {
+            eprintln!("[Server] could not write {}: {e}", path.display());
+        }
+        w = waiting.lock().unwrap();
+        // changed while it was being written: once more, with the new bytes
+        if w.files.get(&path).is_some_and(|b| Arc::ptr_eq(b, &bytes)) {
+            w.files.remove(&path);
+        } else {
+            w.order.push_back(path);
+        }
+        changed.notify_all();
+    }
+}
+
+fn put(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let mut tmp = path.as_os_str().to_owned();
+    tmp.push(".tmp");
+    std::fs::write(&tmp, bytes)?;
+    std::fs::rename(&tmp, path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_newest_bytes_win_and_are_read_at_once() {
+        let dir = std::env::temp_dir().join(format!("occator-disk-{}", std::process::id()));
+        let d = Disk::new();
+        for n in 0..200u32 {
+            for file in 0..5 {
+                let path = dir.join(format!("{file}.nbt"));
+                d.write(path.clone(), n.to_le_bytes().to_vec());
+                assert_eq!(d.read(&path).unwrap(), n.to_le_bytes());
+            }
+        }
+        d.flush();
+        for file in 0..5 {
+            assert_eq!(std::fs::read(dir.join(format!("{file}.nbt"))).unwrap(), 199u32.to_le_bytes());
+        }
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 5, "a temporary file was left");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

@@ -139,7 +139,7 @@ impl Server {
         };
         let center = [target[0] as f32 + 0.5, target[1] as f32 + 0.5, target[2] as f32 + 0.5];
         let sound = if result == "minecraft:bucket" { "bucket.empty.powder_snow" } else { "bucket.fill.powder_snow" };
-        self.broadcast(&protocol::level_sound_event(sound, center, -1), |_, q| q.world == world);
+        self.tell_world(world, &protocol::level_sound_event(sound, center, -1));
         self.swing_arm(sid);
         if gm != 1 {
             let Some(info) = self.gd.items_by_name.get(result) else { return true };

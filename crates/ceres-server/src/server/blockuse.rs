@@ -29,7 +29,7 @@ impl Server {
 
     fn block_sound(&mut self, world: usize, pos: [i32; 3], sound: &str, data: i32) {
         let at = [pos[0] as f32 + 0.5, pos[1] as f32 + 0.5, pos[2] as f32 + 0.5];
-        self.broadcast(&protocol::level_sound_event(sound, at, data), |_, q| q.world == world);
+        self.tell_world(world, &protocol::level_sound_event(sound, at, data));
     }
 
     /// True when the click was handled here.

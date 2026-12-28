@@ -82,6 +82,7 @@ impl Server {
             cmd("list", "Mostra quem está online", vec![vec![]]),
             cmd("worlds", "Lista os mundos carregados", vec![vec![]]),
             cmd("tps", "Mostra o TPS e estatísticas do servidor", vec![vec![]]),
+            cmd("metrics", "Desempenho em detalhe: tick, CPU, rede, ping e pacotes", vec![vec![Param::opt("segundos", T::Int)]]),
             cmd("ac", "Anti-cheat: modo (off, alert, on) e pontos dos jogadores", vec![vec![Param::opt("modo", T::String)]]),
             cmd("say", "Manda uma mensagem para todos", vec![vec![Param::new("mensagem", T::Message)]]),
             cmd(
@@ -295,6 +296,23 @@ impl Server {
         }
     }
 
+    /// The game completes a player with the name in the list, colors, rank and all: back to the real one.
+    fn with_real_names(&self, line: &str) -> String {
+        let mut shown = Vec::new();
+        for p in self.players.values().filter(|p| p.state == State::Spawned) {
+            let Some(info) = p.info.as_ref().filter(|i| i.name != p.name) else { continue };
+            for look in [info.name.clone(), strip_colors(&info.name)] {
+                // a name that really is of someone means that one
+                if !look.trim().is_empty() && !self.players.values().any(|q| q.name.eq_ignore_ascii_case(&look)) {
+                    shown.push((look, p.name.clone()));
+                }
+            }
+        }
+        // "Ana [CLAN]" before "Ana"
+        shown.sort_by_key(|(look, _)| std::cmp::Reverse(look.len()));
+        shown.iter().fold(line.to_string(), |line, (look, real)| replace_name(&line, look, real))
+    }
+
     fn find_player(&self, name: &str) -> Option<SessionId> {
         let name = name.trim_start_matches('@').to_ascii_lowercase();
         let spawned = || self.players.iter().filter(|(_, p)| p.state == State::Spawned);
@@ -375,17 +393,21 @@ impl Server {
             }
         }
         let Some(p) = self.players.get_mut(&sid) else { return };
+        let hands = (p.gamemode == 6) != (mode == 6); // spectators show none
         p.gamemode = mode;
         if mode != 1 && mode != 6 {
             p.flying = false;
         }
         p.out.push(protocol::set_player_game_type(mode));
-        let (eid, world) = (p.entity_id, p.world);
+        let eid = p.entity_id;
         let abilities = protocol::update_abilities(&self.abilities_of(self.players.get(&sid).unwrap()));
         self.players.get_mut(&sid).unwrap().out.push(abilities.clone());
         // the others must know too: their client refuses to attack a player it thinks is in creative
-        self.broadcast(&protocol::update_player_game_type(mode, eid), |other, q| other != sid && q.world == world);
-        self.broadcast(&abilities, |other, q| other != sid && q.world == world);
+        self.tell_watchers(sid, &protocol::update_player_game_type(mode, eid));
+        self.tell_watchers(sid, &abilities);
+        if hands {
+            self.broadcast_equipment(sid);
+        }
     }
 
     /// Moves a player to `feet` in their current world.
@@ -394,14 +416,20 @@ impl Server {
         self.close_container(sid, true);
         self.stop_sleeping(sid);
         let Some(p) = self.players.get_mut(&sid) else { return };
+        let from = p.pos;
         p.pos = [feet[0], feet[1] + EYE_HEIGHT, feet[2]];
+        p.ext.step = None; // the teleport tells
+        p.ext.trail.jump(self.lot, feet);
         p.teleport_to = Some(p.pos);
         p.fall_start_y = None;
-        let (eid, pos, rot, world) = (p.entity_id, p.pos, p.rot, p.world);
+        let (eid, pos, rot) = (p.entity_id, p.pos, p.rot);
         let pk = protocol::move_player(eid, pos, rot[0], rot[1], rot[2], 2, false);
         p.out.push(pk.clone());
-        self.broadcast(&pk, |other, q| other != sid && q.world == world);
+        self.tell_watchers(sid, &pk);
         self.update_view(sid);
+        if (0..3).any(|i| (from[i] - pos[i]).abs() > 16.0) {
+            self.appear(sid);
+        }
         self.follow_menu(sid);
     }
 
@@ -419,22 +447,14 @@ impl Server {
         self.stop_sleeping(sid);
         self.close_menu(sid, true, true);
         let Some(p) = self.players.get(&sid) else { return };
-        let (old, eid) = (p.world, p.entity_id);
+        let old = p.world;
         if old == world {
             return;
         }
-        self.broadcast(&protocol::remove_actor(eid), |other, q| other != sid && q.world == old);
-        let mut gone: Vec<i64> = self
-            .players
-            .iter()
-            .filter(|(o, q)| **o != sid && q.state == State::Spawned && q.world == old)
-            .map(|(_, q)| q.entity_id)
-            .collect();
-        gone.extend(self.items.iter().filter(|it| it.world == old).map(|it| it.entity_id));
-        gone.extend(self.mobs.iter().filter(|m| m.world == old).map(|m| m.entity_id));
-        gone.extend(self.xp_orbs.iter().filter(|o| o.world == old).map(|o| o.entity_id));
+        self.disappear(sid);
+        self.leave_things(sid);
+        let mut gone: Vec<i64> = self.mobs.iter().filter(|m| m.world == old).map(|m| m.entity_id).collect();
         gone.extend(self.puppets.iter().filter(|o| o.world == old).map(|o| o.eid));
-        gone.extend(self.projectiles.iter().filter(|o| o.world == old).map(|o| o.eid()));
 
         let spawn = self.worlds.worlds[world].safe_spawn(&self.gd);
         let feet = feet.unwrap_or([spawn[0] as f32 + 0.5, spawn[1] as f32, spawn[2] as f32 + 0.5]);
@@ -468,6 +488,7 @@ impl Server {
         p.queue.clear();
         p.ext.far.clear();
         p.ext.bare.clear();
+        p.ext.bossbar = None; // shown again by the next update, whatever the client kept
         p.center = None;
         p.fall_start_y = None;
         p.pos = [feet[0], feet[1] + EYE_HEIGHT, feet[2]];
@@ -485,8 +506,9 @@ impl Server {
     }
 
     pub(crate) fn run_command(&mut self, sender: Sender, line: &str) {
+        let line = &self.with_real_names(line);
         let line = line.trim().trim_start_matches('/');
-        let mut args = line.split_whitespace();
+        let mut args = arguments(line, |name| self.players.values().any(|p| p.name.eq_ignore_ascii_case(name))).into_iter();
         let Some(name) = args.next().map(|s| s.to_ascii_lowercase()) else { return };
         let args: Vec<&str> = args.collect();
         if let Sender::Player(sid) = sender {
@@ -542,11 +564,13 @@ impl Server {
                     .map(|(i, w)| {
                         let n = self.players.values().filter(|p| p.world == i && p.state == State::Spawned).count();
                         format!(
-                            "§e{}§r ({} jogador{}, {} chunks)",
+                            "§e{}§r ({} jogador{}, {} chunks, em {} {})",
                             w.folder,
                             n,
                             if n == 1 { "" } else { "es" },
-                            w.loaded_chunk_count()
+                            w.loaded_chunk_count(),
+                            w.spawn[0],
+                            w.spawn[2]
                         )
                     })
                     .collect();
@@ -557,6 +581,7 @@ impl Server {
                 }
             }
             "ac" => self.cmd_anticheat(sender, &args),
+            "metrics" => self.cmd_metrics(sender, &args),
             "tps" | "status" => {
                 let line = self.status_line();
                 self.reply(sender, &line);
@@ -819,6 +844,7 @@ impl Server {
                 }
                 let targets = self.resolve_targets(sender, args.get(1).copied());
                 let folder = self.worlds.worlds[wi].folder.clone();
+                let mut sent = Vec::new();
                 for target in targets {
                     let spawn = self.worlds.worlds[wi].safe_spawn(&self.gd);
                     let feet = [spawn[0] as f32 + 0.5, spawn[1] as f32, spawn[2] as f32 + 0.5];
@@ -827,6 +853,12 @@ impl Server {
                     }
                     self.switch_world(target, wi);
                     self.reply(Sender::Player(target), &format!("§aVocê foi para o mundo {folder}."));
+                    if sender != Sender::Player(target) {
+                        sent.extend(self.players.get(&target).map(|p| p.name.clone()));
+                    }
+                }
+                if !sent.is_empty() {
+                    self.reply(sender, &format!("§aMundo {folder}: {}.", sent.join(", ")));
                 }
             }
             "time" => {
@@ -845,7 +877,7 @@ impl Server {
                 let world = self.sender_world(sender);
                 self.worlds.worlds[world].time = time;
                 self.worlds.worlds[world].mark_level_dat_dirty();
-                self.broadcast(&protocol::set_time(time as i32), |_, p| p.world == world);
+                self.tell_world(world, &protocol::set_time(time as i32));
                 self.reply(sender, &format!("§aHora definida para {time}."));
             }
             "weather" => {
@@ -927,7 +959,7 @@ impl Server {
                 };
                 self.worlds.worlds[world].spawn = pos;
                 let _ = self.worlds.worlds[world].save_level_dat();
-                self.broadcast(&protocol::set_world_spawn(pos), |_, p| p.world == world);
+                self.tell_world(world, &protocol::set_world_spawn(pos));
                 self.reply(sender, &format!("§aSpawn do mundo definido para {} {} {}.", pos[0], pos[1], pos[2]));
             }
             "spawnpoint" => {
@@ -1279,4 +1311,63 @@ pub(crate) fn strip_colors(s: &str) -> String {
         }
     }
     out
+}
+
+/// The words of a command; the name of a player may be in quotes, with spaces.
+fn arguments(line: &str, is_player: impl Fn(&str) -> bool) -> Vec<&str> {
+    let mut out = Vec::new();
+    let mut rest = line.trim_start();
+    while !rest.is_empty() {
+        let name = rest.strip_prefix('"').and_then(|r| r.split_once('"')).filter(|(n, r)| is_player(n) && r.chars().next().is_none_or(char::is_whitespace));
+        let (word, after) = name.unwrap_or_else(|| rest.split_at(rest.find(char::is_whitespace).unwrap_or(rest.len())));
+        out.push(word);
+        rest = after.trim_start();
+    }
+    out
+}
+
+/// Puts `real` where `look` stands as a whole argument, in quotes or not.
+fn replace_name(line: &str, look: &str, real: &str) -> String {
+    let mut out = String::new();
+    let mut rest = line;
+    while let Some(at) = rest.find(look) {
+        let (mut before, mut after) = (&rest[..at], &rest[at + look.len()..]);
+        if let (Some(b), Some(a)) = (before.strip_suffix('"'), after.strip_prefix('"')) {
+            (before, after) = (b, a);
+        }
+        let starts = before.chars().next_back().or(out.chars().next_back()).is_none_or(char::is_whitespace);
+        let whole = starts && after.chars().next().is_none_or(char::is_whitespace);
+        out.push_str(before);
+        match whole {
+            true if real.contains(' ') => out.push_str(&format!("\"{real}\"")),
+            true => out.push_str(real),
+            false => out.push_str(&rest[before.len()..rest.len() - after.len()]),
+        }
+        rest = after;
+    }
+    out + rest
+}
+
+#[cfg(test)]
+mod name_tests {
+    use super::{arguments, replace_name};
+
+    #[test]
+    fn names_of_the_list_become_real() {
+        let look = "\u{e101} §dDFare5§r [ABC]";
+        assert_eq!(replace_name(&format!("tp \"Eu\" \"{look}\""), look, "DFare5"), "tp \"Eu\" DFare5");
+        assert_eq!(replace_name(&format!("op {look}"), look, "D Fare"), "op \"D Fare\"");
+        assert_eq!(replace_name(&format!("op \"{look}\""), look, "D Fare"), "op \"D Fare\"");
+        // only a whole argument
+        assert_eq!(replace_name("op Anabel", "Ana", "Bia"), "op Anabel");
+        assert_eq!(replace_name("w Ana Ana xAna", "Ana", "Bia"), "w Bia Bia xAna");
+    }
+
+    #[test]
+    fn quotes_around_a_player() {
+        let is = |n: &str| n == "D Fare" || n == "Ana";
+        assert_eq!(arguments("tp \"D Fare\"  \"Ana\"", is), ["tp", "D Fare", "Ana"]);
+        assert_eq!(arguments("say \"oi gente\" ok", is), ["say", "\"oi", "gente\"", "ok"]);
+        assert_eq!(arguments("", is), [""; 0]);
+    }
 }

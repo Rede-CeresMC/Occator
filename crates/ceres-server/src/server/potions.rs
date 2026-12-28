@@ -154,8 +154,8 @@ impl Server {
         hit: Option<SessionId>,
         thrower: SessionId,
     ) {
-        self.broadcast(&protocol::level_event(PARTICLE_SPLASH, at, potion_color(potion)), |_, q| q.world == world);
-        self.broadcast(&protocol::level_sound_event("glass", at, -1), |_, q| q.world == world);
+        self.tell_world(world, &protocol::level_event(PARTICLE_SPLASH, at, potion_color(potion)));
+        self.tell_world(world, &protocol::level_sound_event("glass", at, -1));
         let near: Vec<(SessionId, f32)> = self
             .players
             .iter()

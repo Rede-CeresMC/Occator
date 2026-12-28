@@ -87,7 +87,7 @@ impl Server {
             ("secondary".into(), Tag::Int(0)),
         ]);
         self.worlds.worlds[world].set_block_entity(pos, tile.clone(), &self.gd);
-        self.broadcast(&protocol::block_actor_data(pos, &tile), |_, q| q.world == world);
+        self.tell_world(world, &protocol::block_actor_data(pos, &tile));
     }
 
     /// After a payment was accepted: store the powers in the beacon and play its sound.
@@ -102,9 +102,9 @@ impl Server {
         tile.set("primary", Tag::Int(primary));
         tile.set("secondary", Tag::Int(secondary));
         self.worlds.worlds[world].set_block_entity(pos, tile.clone(), &self.gd);
-        self.broadcast(&protocol::block_actor_data(pos, &tile), |_, q| q.world == world);
+        self.tell_world(world, &protocol::block_actor_data(pos, &tile));
         let center = [pos[0] as f32 + 0.5, pos[1] as f32 + 0.5, pos[2] as f32 + 0.5];
-        self.broadcast(&protocol::level_sound_event("beacon.power", center, -1), |_, q| q.world == world);
+        self.tell_world(world, &protocol::level_sound_event("beacon.power", center, -1));
         self.pulse_beacon(world, pos);
     }
 

@@ -96,7 +96,7 @@ impl Server {
             return false;
         }
         let pk = protocol::update_block(pos, id);
-        self.broadcast(&pk, |_, p| p.world == world);
+        self.tell_world(world, &pk);
         self.queue_gravity(world, pos);
         self.queue_liquid(world, pos);
         self.update_connections(world, pos);
@@ -163,7 +163,7 @@ impl Server {
         p.punching = None;
         let Some((pos, world)) = p.ext.cracks.take() else { return };
         let pk = protocol::level_event(level_event::BLOCK_STOP_BREAK, pos.map(|c| c as f32), 0);
-        self.broadcast(&pk, |_, q| q.world == world);
+        self.tell_world(world, &pk);
     }
 
     pub(crate) fn break_block(&mut self, sid: SessionId, pos: [i32; 3]) {
@@ -235,7 +235,7 @@ impl Server {
         }
         // break particles and sound, for everyone (the breaker too, like vanilla servers do)
         let destroy_fx = protocol::level_event(level_event::PARTICLE_DESTROY, center, old);
-        self.broadcast(&destroy_fx, |_, q| q.world == world);
+        self.tell_world(world, &destroy_fx);
 
         if self.gd.break_info(old).is_some_and(|b| b.hardness > 0.0) {
             self.wear_held_item(sid, false);
@@ -415,10 +415,10 @@ impl Server {
                     None
                 };
                 match sound {
-                    Some(s) => self.broadcast(&protocol::level_sound_event(s, center, toggled), |_, q| q.world == world),
+                    Some(s) => self.tell_world(world, &protocol::level_sound_event(s, center, toggled)),
                     None => {
                         let ev = if name.ends_with("lever") { level_event::SOUND_CLICK } else { level_event::SOUND_DOOR };
-                        self.broadcast(&protocol::level_event(ev, center, 0), |_, q| q.world == world);
+                        self.tell_world(world, &protocol::level_event(ev, center, 0));
                     }
                 }
                 self.swing_arm(sid);
@@ -681,7 +681,7 @@ impl Server {
         let center = [pos[0] as f32 + 0.5, pos[1] as f32 + 0.5, pos[2] as f32 + 0.5];
         // the placer hears it too: the client does not play it by itself
         let snd = protocol::level_sound_event("place", center, placed_id);
-        self.broadcast(&snd, |_, q| q.world == world);
+        self.tell_world(world, &snd);
 
         if let Some(slot) = survival_slot {
             if let Some(p) = self.players.get_mut(&sid) {
@@ -712,7 +712,7 @@ impl Server {
             let nbt = default_sign_nbt(pos);
             self.worlds.worlds[world].set_block_entity(pos, nbt.clone(), &self.gd);
             let be_pk = protocol::block_actor_data(pos, &nbt);
-            self.broadcast(&be_pk, |_, q| q.world == world);
+            self.tell_world(world, &be_pk);
             if let Some(p) = self.players.get_mut(&sid) {
                 p.out.push(protocol::open_sign(pos, true));
                 p.editing_sign = Some((pos, Instant::now()));
@@ -768,7 +768,7 @@ impl Server {
         }
         self.worlds.worlds[world].set_block_entity(pos, sign.clone(), &self.gd);
         let pk = protocol::block_actor_data(pos, &sign);
-        self.broadcast(&pk, |_, q| q.world == world);
+        self.tell_world(world, &pk);
         Ok(())
     }
 
@@ -777,6 +777,7 @@ impl Server {
     fn mining_done(&mut self, sid: SessionId, pos: [i32; 3]) -> bool {
         let Some(p) = self.players.get(&sid) else { return false };
         if p.gamemode == 1 {
+            self.guard_break(sid, pos, None);
             return true;
         }
         if p.ext.no_mining == Some(pos) {
@@ -788,14 +789,17 @@ impl Server {
             return false; // unbreakable
         };
         let needed = needed / p.mining_multiplier();
+        // by the clock, or by the ticks of their own game: after a hole in the connection the start and
+        // the end of the mining come together
         let elapsed = match p.breaking {
-            Some((at, since)) if at == pos => since.elapsed().as_secs_f32(),
+            Some((at, since)) if at == pos => since.elapsed().as_secs_f32().max(p.ext.guard.inputs().wrapping_sub(p.ext.mining_since) as f32 / 20.0),
             _ => 0.0,
         };
         let ok = elapsed + 0.15 >= needed * 0.8;
         if !ok && ceres_net::debug_enabled() {
             println!("[Debug] {sid}: block broken too fast ({elapsed:.2}s of {needed:.2}s) at {pos:?}");
         }
+        self.guard_break(sid, pos, (!ok).then_some((elapsed, needed)));
         ok
     }
 
@@ -822,9 +826,9 @@ impl Server {
             let at = [pos[0] as f32, pos[1] as f32, pos[2] as f32];
             let center = [at[0] + 0.5, at[1] + 0.5, at[2] + 0.5];
             let particles = protocol::level_event(level_event::PARTICLE_PUNCH_BLOCK_DOWN + face as i32, at, block);
-            self.broadcast(&particles, |_, q| q.world == world);
+            self.tell_world(world, &particles);
             let sound = protocol::level_sound_event("hit", center, block);
-            self.broadcast(&sound, |_, q| q.world == world);
+            self.tell_world(world, &sound);
             self.swing_arm(sid);
         }
     }
@@ -849,6 +853,7 @@ impl Server {
                 }
             }
             use_item_action::CLICK_BLOCK => {
+                self.guard_click(sid, &u);
                 if self.item_use_allowed(sid) {
                     self.place_block(sid, u);
                 } else {
@@ -908,6 +913,7 @@ impl Server {
                 if let Some(p) = self.players.get_mut(&sid) {
                     if p.breaking.is_none_or(|(at, _)| at != pos) {
                         p.breaking = Some((pos, Instant::now()));
+                        p.ext.mining_since = p.ext.guard.inputs();
                     }
                     // hit particles while mining (survival: creative breaks instantly)
                     p.punching = (p.gamemode != 1).then_some((pos, face.clamp(0, 5) as u8));
@@ -919,7 +925,7 @@ impl Server {
                 // the cracks: everyone, the miner too (server-authoritative breaking)
                 if let Some(ticks) = ticks {
                     let pk = protocol::level_event(level_event::BLOCK_START_BREAK, fpos, (65535 / ticks) as i32);
-                    self.broadcast(&pk, |_, q| q.world == world);
+                    self.tell_world(world, &pk);
                 }
             }
             block_action::ABORT_BREAK | block_action::STOP_BREAK => {
@@ -933,11 +939,11 @@ impl Server {
                     self.stop_cracks(sid);
                 }
                 let pk = protocol::level_event(level_event::BLOCK_STOP_BREAK, fpos, 0);
-                self.broadcast(&pk, |_, q| q.world == world);
+                self.tell_world(world, &pk);
             }
             block_action::CREATIVE_PLAYER_DESTROY_BLOCK | block_action::PREDICT_DESTROY_BLOCK => {
                 let stop = protocol::level_event(level_event::BLOCK_STOP_BREAK, fpos, 0);
-                self.broadcast(&stop, |_, q| q.world == world);
+                self.tell_world(world, &stop);
                 let creative_only = action == block_action::CREATIVE_PLAYER_DESTROY_BLOCK
                     && self.players.get(&sid).is_some_and(|p| p.gamemode != 1);
                 if creative_only || !self.mining_done(sid, pos) {
@@ -955,10 +961,12 @@ impl Server {
     }
 
     /// Writes changed chunks (and level.dat) of every world to disk, plus player states.
+    /// Everything, now: when this returns it is on the disk.
     pub(crate) fn save_worlds(&mut self) {
         self.save_all_players();
-        self.save_mobs();
-        self.save_maps();
+        (0..self.worlds.worlds.len()).for_each(|w| self.save_mobs(w));
+        self.save_maps(usize::MAX);
+        self.disk.flush();
         for w in self.worlds.worlds.iter_mut() {
             match w.save(&self.gd) {
                 Ok(0) => {}
@@ -968,6 +976,25 @@ impl Server {
                     }
                 }
                 Err(e) => eprintln!("[World {}] save failed: {e}", w.folder),
+            }
+        }
+    }
+
+    /// The saving of every day: all of it once every `SAVE_ROUND` ticks, a little in each tick.
+    pub(crate) fn save_some(&mut self) {
+        use crate::prof::time;
+        const SAVE_ROUND: u64 = 100;
+        time("save: players", || self.save_some_players(SAVE_ROUND));
+        time("save: maps", || self.save_maps(1));
+        for i in 0..self.worlds.worlds.len() {
+            // each world starts at a different moment
+            let turn = self.ticks + i as u64 * 7;
+            if turn % SAVE_ROUND == 0 && self.worlds.worlds[i].is_open() {
+                time("save: mobs", || self.save_mobs(i));
+            }
+            let w = &mut self.worlds.worlds[i];
+            if let Err(e) = time("save: worlds", || w.save_some(turn, SAVE_ROUND, &self.gd)) {
+                eprintln!("[World {}] save failed: {e}", w.folder);
             }
         }
     }
@@ -1015,7 +1042,7 @@ impl Server {
     pub(crate) fn set_water_layer(&mut self, world: usize, pos: [i32; 3], water: bool) {
         let id = if water { self.gd.default_block("minecraft:water").unwrap_or(self.gd.air_id) } else { self.gd.air_id };
         if self.worlds.worlds[world].set_block_layer(pos, 1, id, &self.gd) {
-            self.broadcast(&protocol::update_block_layer(pos, id, 1), |_, q| q.world == world);
+            self.tell_world(world, &protocol::update_block_layer(pos, id, 1));
             self.queue_liquid(world, pos);
         }
         // a sea pickle lights up in water and dies out of it

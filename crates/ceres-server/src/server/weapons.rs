@@ -90,7 +90,7 @@ impl Server {
                         p.bow_since = Some(ticks);
                         let at = p.pos;
                         let world = p.world;
-                        self.broadcast(&protocol::level_sound_event("crossbow.loading.start", at, -1), |_, q| q.world == world);
+                        self.tell_world(world, &protocol::level_sound_event("crossbow.loading.start", at, -1));
                     }
                 }
                 true
@@ -170,7 +170,7 @@ impl Server {
             }
             durability::set_item_field(&mut crossbow, "chargedItem", Some(Tag::Compound(fields)));
             self.set_held(sid, crossbow);
-            self.broadcast(&protocol::level_sound_event("crossbow.loading.end", at, -1), |_, q| q.world == world);
+            self.tell_world(world, &protocol::level_sound_event("crossbow.loading.end", at, -1));
             return;
         }
         let arrow_slot = p.inventory.main.iter().position(|it| !it.is_empty() && self.gd.items_by_id.get(&it.id).is_some_and(|i| i.name == "minecraft:arrow"));
@@ -202,7 +202,7 @@ impl Server {
         ]);
         durability::set_item_field(&mut crossbow, "chargedItem", Some(charged));
         self.set_held(sid, crossbow);
-        self.broadcast(&protocol::level_sound_event("crossbow.loading.end", at, -1), |_, q| q.world == world);
+        self.tell_world(world, &protocol::level_sound_event("crossbow.loading.end", at, -1));
     }
 
     fn fire_crossbow(&mut self, sid: SessionId, mut crossbow: ItemDesc) {
@@ -239,7 +239,7 @@ impl Server {
         }
         durability::set_item_field(&mut crossbow, "chargedItem", None);
         self.set_held(sid, crossbow);
-        self.broadcast(&protocol::level_sound_event("crossbow.shoot", at, -1), |_, q| q.world == world);
+        self.tell_world(world, &protocol::level_sound_event("crossbow.shoot", at, -1));
         if !creative {
             self.wear_held(sid, if rocket { 3 } else if multishot { 3 } else { 1 });
         }
@@ -274,9 +274,9 @@ impl Server {
                 p.fall_start_y = None;
                 p.ext.spin_until = now + 20;
             }
-            self.broadcast(&mot, |o, q| o != sid && q.world == world);
+            self.tell_watchers(sid, &mot);
             let sound = format!("item.trident.riptide_{}", riptide.clamp(1, 3));
-            self.broadcast(&protocol::level_sound_event(&sound, pos, -1), |_, q| q.world == world);
+            self.tell_world(world, &protocol::level_sound_event(&sound, pos, -1));
             if !creative {
                 self.wear_held(sid, 1);
             }
@@ -307,8 +307,8 @@ impl Server {
         }
         // as PowerNukkitX's ItemMace.onPostAttack: ground dust, and the heavy sound for big smashes
         let sound = if weapons_smash_damage(fall) >= 16.0 { "mace.heavy_smash_ground" } else { "mace.smash_ground" };
-        self.broadcast(&protocol::level_sound_event(sound, victim_pos, -1), |_, q| q.world == world);
-        self.broadcast(&protocol::level_event(9815, victim_pos, 0), |_, q| q.world == world); // ParticleSmashAttackGroundDust
+        self.tell_world(world, &protocol::level_sound_event(sound, victim_pos, -1));
+        self.tell_world(world, &protocol::level_event(9815, victim_pos, 0)); // ParticleSmashAttackGroundDust
         // push away what stands around the victim
         let near = self.entities_near(world, victim_pos, 3.5, victim);
         for e in near {
@@ -321,7 +321,7 @@ impl Server {
                     if let Some(q) = self.players.get_mut(&o) {
                         q.out.push(pk.clone());
                     }
-                    self.broadcast(&pk, |x, q| x != o && q.world == world);
+                    self.tell_watchers(o, &pk);
                 }
                 mobs::Ent::Mob(m) => {
                     if let Some(mm) = self.mobs.iter_mut().find(|x| x.entity_id == m) {
@@ -338,8 +338,8 @@ impl Server {
             if let Some(p) = self.players.get_mut(&sid) {
                 p.out.push(pk.clone());
             }
-            self.broadcast(&pk, |o, q| o != sid && q.world == world);
-            self.broadcast(&protocol::level_sound_event("wind_charge.burst", victim_pos, -1), |_, q| q.world == world);
+            self.tell_watchers(sid, &pk);
+            self.tell_world(world, &protocol::level_sound_event("wind_charge.burst", victim_pos, -1));
         }
     }
 
@@ -408,7 +408,7 @@ impl Server {
                 continue;
             }
             let snd = format!("{}.attack_hit", name.trim_start_matches("minecraft:"));
-            self.broadcast(&protocol::level_sound_event(&snd, pos, -1), |_, q| q.world == world);
+            self.tell_world(world, &protocol::level_sound_event(&snd, pos, -1));
         }
     }
 }
@@ -455,11 +455,11 @@ impl Server {
             }
             self.exhaust(sid, 4.0 * level);
             let snd = format!("item.enchant.lunge{}", (level as u32).clamp(1, 3));
-            self.broadcast(&protocol::level_sound_event(&snd, pos, -1), |_, q| q.world == world);
+            self.tell_world(world, &protocol::level_sound_event(&snd, pos, -1));
         }
         let short = name.trim_start_matches("minecraft:");
         if !moving {
-            self.broadcast(&protocol::level_sound_event(&format!("item.{short}.attack_miss"), pos, -1), |_, q| q.world == world);
+            self.tell_world(world, &protocol::level_sound_event(&format!("item.{short}.attack_miss"), pos, -1));
             return;
         }
         let pitch = rot[0].to_radians();
@@ -492,7 +492,7 @@ impl Server {
             }
         }
         let Some((target, _, _)) = best else {
-            self.broadcast(&protocol::level_sound_event(&format!("item.{short}.attack_miss"), pos, -1), |_, q| q.world == world);
+            self.tell_world(world, &protocol::level_sound_event(&format!("item.{short}.attack_miss"), pos, -1));
             return;
         };
         let dmg = combat::item_damage_of(&name) + level * 1.5;
@@ -503,7 +503,7 @@ impl Server {
         if gm != 1 {
             self.wear_held(sid, 1);
         }
-        self.broadcast(&protocol::level_sound_event(&format!("item.{short}.attack_hit"), pos, -1), |_, q| q.world == world);
+        self.tell_world(world, &protocol::level_sound_event(&format!("item.{short}.attack_hit"), pos, -1));
     }
 }
 

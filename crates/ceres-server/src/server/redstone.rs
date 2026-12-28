@@ -393,7 +393,7 @@ impl Server {
             if let Some(tile) = keep {
                 self.worlds.worlds[world].set_block_entity(pos, tile, &self.gd);
             }
-            self.broadcast(&protocol::update_block(pos, id), |_, q| q.world == world);
+            self.tell_world(world, &protocol::update_block(pos, id));
             self.observe(world, pos);
             return true;
         }
@@ -679,7 +679,7 @@ impl Server {
                         } else {
                             "fence_gate.close"
                         };
-                        self.broadcast(&protocol::level_sound_event(sound, center, new), |_, q| q.world == world);
+                        self.tell_world(world, &protocol::level_sound_event(sound, center, new));
                     }
                 }
             }
@@ -746,7 +746,7 @@ impl Server {
         self.rs_set(world, pos, air);
         let at = [pos[0] as f32 + 0.5, pos[1] as f32, pos[2] as f32 + 0.5];
         self.spawn_entity(world, "minecraft:tnt", at, None);
-        self.broadcast(&protocol::level_sound_event("fuse", at, -1), |_, q| q.world == world);
+        self.tell_world(world, &protocol::level_sound_event("fuse", at, -1));
         self.redstone.pending.push_back((world, pos));
     }
 
@@ -764,7 +764,7 @@ impl Server {
         if let Some(new) = self.gd.with_states(id, &[("button_pressed_bit", Tag::Byte(1))]) {
             self.rs_set(world, pos, new);
             let center = [pos[0] as f32 + 0.5, pos[1] as f32 + 0.5, pos[2] as f32 + 0.5];
-            self.broadcast(&protocol::level_event(level_event::SOUND_CLICK, center, 0), |_, q| q.world == world);
+            self.tell_world(world, &protocol::level_event(level_event::SOUND_CLICK, center, 0));
             let wooden = !matches!(short(&name), "stone_button" | "polished_blackstone_button");
             self.schedule_redstone(world, pos, if wooden { 30 } else { 20 });
             self.redstone_update(world, pos);
@@ -861,7 +861,7 @@ impl Server {
             self.rs_set(world, pos, n);
             if is_button(&s) {
                 let center = [pos[0] as f32 + 0.5, pos[1] as f32 + 0.5, pos[2] as f32 + 0.5];
-                self.broadcast(&protocol::level_event(level_event::SOUND_CLICK, center, 0), |_, q| q.world == world);
+                self.tell_world(world, &protocol::level_event(level_event::SOUND_CLICK, center, 0));
             }
             self.redstone_update(world, pos);
         }
@@ -914,7 +914,7 @@ impl Server {
                 if let Some(new) = self.gd.with_states(id, &[("redstone_signal", Tag::Int(signal))]) {
                     self.rs_set(w, p, new);
                     let at = [p[0] as f32 + 0.5, p[1] as f32 + 0.1, p[2] as f32 + 0.5];
-                    self.broadcast(&protocol::level_event(level_event::SOUND_CLICK, at, 0), |_, q| q.world == w);
+                    self.tell_world(w, &protocol::level_event(level_event::SOUND_CLICK, at, 0));
                     self.redstone_update(w, p);
                 }
             }
@@ -1115,7 +1115,7 @@ impl Server {
             self.schedule_redstone(world, pos, 2);
         }
         let center = [pos[0] as f32 + 0.5, pos[1] as f32 + 0.5, pos[2] as f32 + 0.5];
-        self.broadcast(&protocol::level_event(level_event::SOUND_CLICK, center, 0), |_, q| q.world == world);
+        self.tell_world(world, &protocol::level_event(level_event::SOUND_CLICK, center, 0));
         self.swing_arm(sid);
         true
     }

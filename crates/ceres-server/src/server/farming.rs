@@ -21,6 +21,20 @@ fn crop_of(item: &str) -> Option<&'static str> {
     })
 }
 
+/// Blocks that change by themselves now and then (what `random_tick` does something with).
+fn ticks_at_random(name: &str) -> bool {
+    const PLANTS: [&str; 18] = [
+        "reeds", "cactus", "bamboo", "cave_vines", "cave_vines_head_with_berries", "cave_vines_body_with_berries", "brown_mushroom", "red_mushroom",
+        "kelp", "melon_stem", "pumpkin_stem", "sweet_berry_bush", "cocoa", "nether_wart", "torchflower_crop", "pitcher_crop", "mangrove_propagule", "fire",
+    ];
+    let n = name.strip_prefix("minecraft:").unwrap_or(name);
+    is_crop(name)
+        || PLANTS.contains(&n)
+        || n.ends_with("_sapling")
+        || (n.contains("coral") && !n.starts_with("dead_"))
+        || (n.contains("copper") && useitems::copper_oxidized(name).is_some())
+}
+
 pub(crate) fn is_crop(name: &str) -> bool {
     matches!(name, "minecraft:wheat" | "minecraft:carrots" | "minecraft:potatoes" | "minecraft:beetroot")
 }
@@ -143,7 +157,7 @@ impl Server {
                 if let Some(id) = self.gd.with_states(block, &[("growth", Tag::Int(next as i32))]) {
                     self.change_block(world, clicked, id);
                     let center = [clicked[0] as f32 + 0.5, clicked[1] as f32 + 0.5, clicked[2] as f32 + 0.5];
-                    self.broadcast(&protocol::level_event(LEVEL_EVENT_BONE_MEAL, center, 0), |_, q| q.world == world);
+                    self.tell_world(world, &protocol::level_event(LEVEL_EVENT_BONE_MEAL, center, 0));
                     self.consume_held(sid, gm);
                     self.swing_arm(sid);
                 }
@@ -167,7 +181,7 @@ impl Server {
         } else {
             (sound, -1)
         };
-        self.broadcast(&protocol::level_sound_event(name, center, data), |_, q| q.world == world);
+        self.tell_world(world, &protocol::level_sound_event(name, center, data));
         self.swing_arm(sid);
         self.wear_held(sid, 1);
     }
@@ -193,7 +207,10 @@ impl Server {
     /// Random block ticks around every player: crops grow, fire burns out, farmland without a crop
     /// slowly turns back into dirt is left out (needs water checks).
     pub(crate) fn random_ticks(&mut self) {
-        let centers: Vec<(usize, [i32; 3])> = self
+        if self.growing.is_empty() {
+            self.growing = self.gd.block_states.iter().filter(|(_, b)| ticks_at_random(&b.name)).map(|(id, _)| *id).collect();
+        }
+        let mut centers: Vec<(usize, [i32; 3])> = self
             .players
             .values()
             .filter(|p| p.state == State::Spawned && self.rules(p.world).random_ticks)
@@ -203,15 +220,28 @@ impl Server {
                 (p.world, [p.pos[0].floor() as i32, y, p.pos[2].floor() as i32])
             })
             .collect();
-        let mut seen = std::collections::HashSet::new();
+        // who stands in the same place (a fight, a queue) counts once
+        centers.sort_unstable_by_key(|(w, c)| (*w, c[0] >> 4, c[2] >> 4, c[1] >> 4));
+        centers.dedup_by_key(|(w, c)| (*w, c[0] >> 4, c[2] >> 4));
+        let mut seen: ceres_codec::FastSet<(usize, i32, i32)> = Default::default();
         for (world, c) in centers {
             let (cx, cz) = (c[0] >> 4, c[2] >> 4);
             for dx in -RANDOM_TICK_RADIUS..=RANDOM_TICK_RADIUS {
                 for dz in -RANDOM_TICK_RADIUS..=RANDOM_TICK_RADIUS {
+                    // each column has its turn every 4 ticks, and then does the work of the four
+                    if (cx + dx + (cz + dz) * 2 + self.ticks as i32) & 3 != 0 {
+                        continue;
+                    }
                     if !seen.insert((world, cx + dx, cz + dz)) {
                         continue; // a column near two players ticks once
                     }
-                    for _ in 0..RANDOM_TICKS_PER_COLUMN {
+                    // most chunks have nothing that grows: a look at the list of blocks of each section says so
+                    let corner = |dy: i32| [(cx + dx) << 4, c[1] + dy, (cz + dz) << 4];
+                    let w = &self.worlds.worlds[world];
+                    if ![-16, 0, 15].iter().any(|dy| w.section_may_have(corner(*dy), &self.growing)) {
+                        continue;
+                    }
+                    for _ in 0..RANDOM_TICKS_PER_COLUMN * 4 {
                         let r = rand::random::<u32>();
                         let pos = [
                             ((cx + dx) << 4) + (r & 15) as i32,

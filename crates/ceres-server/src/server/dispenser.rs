@@ -31,7 +31,7 @@ impl Server {
         let Some((ui, tile, mut items)) = self.stored_items(world, pos) else { return };
         let filled: Vec<usize> = (0..items.len()).filter(|i| !items[*i].is_empty()).collect();
         if filled.is_empty() {
-            self.broadcast(&protocol::level_event(SOUND_FAIL, center, 0), |_, q| q.world == world);
+            self.tell_world(world, &protocol::level_event(SOUND_FAIL, center, 0));
             return;
         }
         let slot = filled[rand::random::<u32>() as usize % filled.len()];
@@ -62,7 +62,7 @@ impl Server {
             let mut json = self.block_event_json(ev, super::projectiles::NO_OWNER, world, front, here);
             json["source"] = serde_json::Value::String("dispenser".into());
             if !self.plugins_allow(json) {
-                self.broadcast(&protocol::level_event(SOUND_FAIL, center, 0), |_, q| q.world == world);
+                self.tell_world(world, &protocol::level_event(SOUND_FAIL, center, 0));
                 return;
             }
         }
@@ -114,7 +114,7 @@ impl Server {
                 "minecraft:tnt" => {
                     let at = [front[0] as f32 + 0.5, front[1] as f32, front[2] as f32 + 0.5];
                     self.spawn_entity(world, "minecraft:tnt", at, None);
-                    self.broadcast(&protocol::level_sound_event("fuse", at, -1), |_, q| q.world == world);
+                    self.tell_world(world, &protocol::level_sound_event("fuse", at, -1));
                 }
                 "minecraft:bone_meal" => done = self.bone_meal_plant(world, front),
                 "minecraft:flint_and_steel" => {
@@ -154,7 +154,7 @@ impl Server {
             }
         }
         if !done {
-            self.broadcast(&protocol::level_event(SOUND_FAIL, center, 0), |_, q| q.world == world);
+            self.tell_world(world, &protocol::level_event(SOUND_FAIL, center, 0));
             return;
         }
         match replaced {
@@ -167,8 +167,8 @@ impl Server {
             }
         }
         self.store_items(world, pos, ui, tile, items);
-        self.broadcast(&protocol::level_event(SOUND_DISPENSE, center, 0), |_, q| q.world == world);
-        self.broadcast(&protocol::level_event(PARTICLE_SMOKE, out, f as i32), |_, q| q.world == world);
+        self.tell_world(world, &protocol::level_event(SOUND_DISPENSE, center, 0));
+        self.tell_world(world, &protocol::level_event(PARTICLE_SMOKE, out, f as i32));
     }
 
     /// One of `item` into the container at `pos`; false when there is none or it is full.

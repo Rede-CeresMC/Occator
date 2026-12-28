@@ -24,7 +24,7 @@ impl Server {
         }
         let new = gd.shaped(id, &mut |d| w.get_block([pos[0] + d[0], pos[1] + d[1], pos[2] + d[2]], gd));
         if new != id && w.set_block(pos, new, gd) {
-            self.broadcast(&protocol::update_block(pos, new), |_, p| p.world == world);
+            self.tell_world(world, &protocol::update_block(pos, new));
         }
     }
 }

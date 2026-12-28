@@ -72,7 +72,7 @@ impl Server {
             let eid = self.next_entity_id;
             self.next_entity_id += 1;
             let motion = [(rand::random::<f32>() - 0.5) * 0.2, 0.2, (rand::random::<f32>() - 0.5) * 0.2];
-            self.broadcast(&protocol::add_xp_orb(eid, pos, motion, value as i32), |_, q| q.world == world);
+            self.thing_appears(eid, world, pos, protocol::add_xp_orb(eid, pos, motion, value as i32));
             self.xp_orbs.push(XpOrb { entity_id: eid, world, pos, value, age: 0 });
         }
     }
@@ -114,17 +114,18 @@ impl Server {
         }
         let mut collected: Vec<(usize, SessionId)> = Vec::new();
         let mut expired = Vec::new();
-        let mut moves: Vec<(usize, Vec<u8>)> = Vec::new();
-        for (i, orb) in self.xp_orbs.iter_mut().enumerate() {
+        let mut moves = Vec::new();
+        for i in 0..self.xp_orbs.len() {
+            let near = self.bodies_around(self.xp_orbs[i].world, self.xp_orbs[i].pos, ORB_ATTRACT_DISTANCE);
+            let orb = &mut self.xp_orbs[i];
             orb.age += 1;
             if orb.age > ORB_DESPAWN_TICKS {
                 expired.push(i);
                 continue;
             }
-            let nearest = self
-                .players
+            let nearest = near
                 .iter()
-                .filter(|(_, q)| q.world == orb.world && q.state == State::Spawned && !q.dead && !q.bodiless())
+                .filter_map(|s| self.players.get(s).map(|q| (s, q)))
                 .map(|(s, q)| {
                     let feet = [q.pos[0], q.pos[1] - EYE_HEIGHT + 0.5, q.pos[2]];
                     let d = [feet[0] - orb.pos[0], feet[1] - orb.pos[1], feet[2] - orb.pos[2]];
@@ -140,19 +141,19 @@ impl Server {
                     orb.pos[k] += d[k] / dist.max(0.01) * speed;
                 }
                 if orb.age % 2 == 0 {
-                    moves.push((orb.world, protocol::move_actor_absolute(orb.entity_id, orb.pos, false, false)));
+                    moves.push((orb.entity_id, orb.pos));
                 }
             }
         }
-        for (world, pk) in moves {
-            self.broadcast(&pk, |_, q| q.world == world);
+        for (eid, pos) in moves {
+            self.thing_moves(eid, pos, &protocol::move_actor_absolute(eid, pos, false, false));
         }
         let mut gone: Vec<(usize, Option<SessionId>)> =
             collected.into_iter().map(|(i, s)| (i, Some(s))).chain(expired.into_iter().map(|i| (i, None))).collect();
         gone.sort_by_key(|(i, _)| std::cmp::Reverse(*i));
         for (i, sid) in gone {
             let orb = self.xp_orbs.swap_remove(i);
-            self.broadcast(&protocol::remove_actor(orb.entity_id), |_, q| q.world == orb.world);
+            self.thing_goes(orb.entity_id);
             if let Some(sid) = sid {
                 if let Some(p) = self.players.get_mut(&sid) {
                     let pos = p.pos;
@@ -160,20 +161,6 @@ impl Server {
                 }
                 self.add_xp(sid, orb.value as i64);
             }
-        }
-    }
-
-    /// Sends the orbs of the player's world (joining or changing world).
-    pub(crate) fn send_world_orbs(&mut self, sid: SessionId) {
-        let Some(world) = self.players.get(&sid).map(|p| p.world) else { return };
-        let pks: Vec<Vec<u8>> = self
-            .xp_orbs
-            .iter()
-            .filter(|o| o.world == world)
-            .map(|o| protocol::add_xp_orb(o.entity_id, o.pos, [0.0; 3], o.value as i32))
-            .collect();
-        if let Some(p) = self.players.get_mut(&sid) {
-            p.out.extend(pks);
         }
     }
 }

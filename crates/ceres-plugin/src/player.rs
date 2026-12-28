@@ -148,7 +148,10 @@ impl Player {
     /// Fields: health, max_health, absorption, hunger, saturation, xp_level, xp_points, walk_speed,
     /// fly_speed, may_fly, flying, noclip, gamemode, fire_ticks, invisible, immobile, hide_nametag,
     /// scale, nametag, score_tag, held_slot, spawn, ghost (no one can touch them nor be touched:
-    /// blocks go where they stand and move them out; walls still stop them).
+    /// blocks go where they stand and move them out; walls still stop them), hide_items (others do
+    /// not see what is in their hands nor the armor; an invisible player never shows them), locks
+    /// (controls that stop working: any of "camera", "move", "sneak", "jump", "dismount"; [] gives
+    /// them back).
     ///
     /// For weak phones, null to go back to what the server says: view_distance (chunks),
     /// plant_distance (chunks; further ones come without grass and flowers), entity_distance,

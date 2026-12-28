@@ -249,7 +249,7 @@ impl Server {
             return;
         }
         let center = [pos[0] as f32 + 0.5, pos[1] as f32 + 0.5, pos[2] as f32 + 0.5];
-        self.broadcast(&protocol::level_event(level_event::PARTICLE_DESTROY, center, id), |_, q| q.world == world);
+        self.tell_world(world, &protocol::level_event(level_event::PARTICLE_DESTROY, center, id));
         let loot = if farming::is_crop(name) {
             let g = self.gd.block_states.get(&id).and_then(|s| s.states.get("growth")).and_then(|t| t.as_i64());
             loot::Loot::Items(farming::crop_drops(name, g.unwrap_or(0)).into_iter().map(|(n, c)| (n.to_string(), c)).collect())

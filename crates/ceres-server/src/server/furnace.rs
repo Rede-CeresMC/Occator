@@ -178,7 +178,7 @@ impl Server {
             if let Some(t) = tile {
                 self.worlds.worlds[world].set_block_entity(pos, t, &self.gd);
             }
-            self.broadcast(&protocol::update_block(pos, new), |_, q| q.world == world);
+            self.tell_world(world, &protocol::update_block(pos, new));
         }
     }
 

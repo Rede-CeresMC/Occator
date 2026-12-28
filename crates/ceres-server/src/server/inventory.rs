@@ -1478,7 +1478,7 @@ impl Server {
     pub(crate) fn load_player_state(&mut self, sid: SessionId) {
         let Some(name) = self.players.get(&sid).map(|p| p.name.clone()) else { return };
         let Some(path) = player_file_path(&name) else { return };
-        let Ok(raw) = std::fs::read(&path) else { return };
+        let Some(raw) = self.disk.read(&path) else { return };
         let Ok((_, tag)) = nbt::read_root(&mut R::new(&raw), Flavor::LittleEndian) else { return };
         let spawn_point = match (
             tag.get("SpawnWorld").and_then(|t| t.as_str()),
@@ -1487,7 +1487,10 @@ impl Server {
             tag.get("SpawnZ").and_then(|t| t.as_i64()),
         ) {
             (Some(wf), Some(x), Some(y), Some(z)) => {
-                self.worlds.worlds.iter().position(|w| w.folder == wf).map(|wi| (wi, [x as i32, y as i32, z as i32]))
+                self.worlds.worlds.iter().position(|w| w.folder == wf).map(|wi| {
+                    let [ox, oz] = self.worlds.worlds[wi].origin();
+                    (wi, [x as i32 + ox, y as i32, z as i32 + oz])
+                })
             }
             _ => None,
         };
@@ -1515,12 +1518,12 @@ impl Server {
         }
     }
 
+    /// Hands the player's file to the disk, if anything in it changed.
     pub(crate) fn save_player_state_of(&self, p: &Player) {
         if p.name.is_empty() || p.state != State::Spawned {
             return;
         }
         let Some(path) = player_file_path(&p.name) else { return };
-        let _ = std::fs::create_dir_all(PLAYERS_DIR);
         let mut tag = p.inventory.to_nbt();
         tag.set("Health", Tag::Float(p.health));
         tag.set("Hunger", Tag::Float(p.hunger));
@@ -1531,17 +1534,30 @@ impl Server {
         if let Some((wi, sp)) = p.spawn_point {
             if let Some(w) = self.worlds.worlds.get(wi) {
                 tag.set("SpawnWorld", Tag::String(w.folder.clone()));
-                tag.set("SpawnX", Tag::Int(sp[0]));
+                let [ox, oz] = w.origin();
+                tag.set("SpawnX", Tag::Int(sp[0] - ox));
                 tag.set("SpawnY", Tag::Int(sp[1]));
-                tag.set("SpawnZ", Tag::Int(sp[2]));
+                tag.set("SpawnZ", Tag::Int(sp[2] - oz));
             }
         }
-        let _ = std::fs::write(path, nbt::to_le(&tag));
+        let bytes = nbt::to_le(&tag);
+        let mut h = std::hash::DefaultHasher::new();
+        std::hash::Hash::hash(&bytes, &mut h);
+        let h = Some(std::hash::Hasher::finish(&h));
+        if p.ext.saved.replace(h) != h {
+            self.disk.write(path, bytes);
+        }
     }
 
     pub(crate) fn save_all_players(&self) {
-        for p in self.players.values() {
-            if p.inventory.dirty || p.spawn_point.is_some() {
+        self.players.values().for_each(|p| self.save_player_state_of(p));
+    }
+
+    /// Everybody once every `round` ticks, some each tick.
+    pub(crate) fn save_some_players(&self, round: u64) {
+        let turn = self.ticks % round;
+        for (sid, p) in &self.players {
+            if *sid % round == turn {
                 self.save_player_state_of(p);
             }
         }
@@ -1585,21 +1601,20 @@ impl Server {
         if p.state != State::Spawned {
             return;
         }
-        let (world, eid, slot) = (p.world, p.entity_id, p.inventory.held_slot);
-        let main_pk = protocol::mob_equipment(eid, p.inventory.held_item(), slot, slot, window::INVENTORY);
-        let off_pk = protocol::mob_equipment(eid, &p.inventory.offhand, 0, 0, window::OFFHAND);
-        let armor_pk = protocol::mob_armor_equipment(eid, &p.inventory.armor, &ItemDesc::default());
-        self.broadcast(&main_pk, |o, q| o != sid && q.world == world);
-        self.broadcast(&off_pk, |o, q| o != sid && q.world == world);
-        self.broadcast(&armor_pk, |o, q| o != sid && q.world == world);
+        let (eid, slot) = (p.entity_id, p.inventory.held_slot);
+        let main_pk = protocol::mob_equipment(eid, p.shown_item(), slot, slot, window::INVENTORY);
+        let [off_pk, armor_pk] = self.equipment_packets_of(p);
+        self.tell_watchers(sid, &main_pk);
+        self.tell_watchers(sid, &off_pk);
+        self.tell_watchers(sid, &armor_pk);
     }
 
     /// Packets needed for one viewer to see `p`'s armor and offhand (mainhand is already in AddPlayer).
     pub(crate) fn equipment_packets_of(&self, p: &Player) -> [Vec<u8>; 2] {
-        [
-            protocol::mob_equipment(p.entity_id, &p.inventory.offhand, 0, 0, window::OFFHAND),
-            protocol::mob_armor_equipment(p.entity_id, &p.inventory.armor, &ItemDesc::default()),
-        ]
+        let bare = <[ItemDesc; 4]>::default();
+        let off = if p.empty_handed() { &bare[0] } else { &p.inventory.offhand };
+        let armor = if p.bare() { &bare } else { &p.inventory.armor };
+        [protocol::mob_equipment(p.entity_id, off, 0, 0, window::OFFHAND), protocol::mob_armor_equipment(p.entity_id, armor, &ItemDesc::default())]
     }
 
     pub(crate) fn handle_single_stack_request(&mut self, sid: SessionId, req: StackRequest) {
@@ -1695,11 +1710,12 @@ impl Server {
             p.eating = None;
             p.bow_since = None;
         }
+        p.ext.guard.holds(hotbar_slot);
         p.inventory.held_slot = hotbar_slot;
         p.inventory.dirty = true;
-        let (world, eid) = (p.world, p.entity_id);
-        let pk = protocol::mob_equipment(eid, p.inventory.held_item(), hotbar_slot, hotbar_slot, window::INVENTORY);
-        self.broadcast(&pk, |o, q| o != sid && q.world == world);
+        let eid = p.entity_id;
+        let pk = protocol::mob_equipment(eid, p.shown_item(), hotbar_slot, hotbar_slot, window::INVENTORY);
+        self.tell_watchers(sid, &pk);
         Ok(())
     }
 

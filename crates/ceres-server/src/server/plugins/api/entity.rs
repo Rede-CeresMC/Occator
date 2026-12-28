@@ -85,7 +85,7 @@ impl Server {
                 let look = match text("look") {
                     "text" => Look::Text,
                     "item" => Look::Item(self.item_or_empty(&a["item"])?),
-                    "block" => Look::Block(self.gd.default_block(text("block")).ok_or("unknown block")?),
+                    "block" => Look::Block(self.block_from(&a["block"])?),
                     "person" if a["skin"].is_object() => Look::Person(Box::new(protocol::PlayerInfo {
                         uuid: crate::server::skin::random_uuid(),
                         entity_id: 0,
@@ -137,6 +137,8 @@ impl Server {
                     riders: Vec::new(),
                     vehicle: a["vehicle"] == true,
                     lying: a["lying"] == true,
+                    lay_again: Default::default(),
+                    range: num(&a["range"]).map(|r| r.clamp(8.0, 512.0)),
                     walk: None,
                 };
                 return Ok(json!({"entity": self.add_puppet(pup)}));
@@ -164,8 +166,8 @@ impl Server {
         }
         if op == "entity.remove" {
             if let Some(i) = self.projectiles.iter().position(|p| p.eid() == eid) {
-                let pr = self.projectiles.swap_remove(i);
-                self.broadcast(&protocol::remove_actor(eid), |_, q| q.world == pr.world);
+                self.projectiles.swap_remove(i);
+                self.thing_goes(eid);
                 return Ok(json!({"ok": true}));
             }
             if self.with_mob(eid, |_, m| m.gone = true).is_some() {
@@ -202,7 +204,7 @@ impl Server {
                 });
             }
             "entity.animate" => {
-                let pk = protocol::animate_entity(text("animation"), "default", "ceres_plugin", 0.0, &[eid]);
+                let pk = protocol::animate_entity(text("animation"), "default", "query.any_animation_finished", "ceres_plugin", 0.0, &[eid]);
                 self.to_viewers(i, vec![pk]);
             }
             // "seat": blocks to the left, up and to the front of the entity

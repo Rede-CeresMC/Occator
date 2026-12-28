@@ -36,7 +36,7 @@ impl Entity {
         EntityBuilder(json!({"look": "item", "item": item.json()}))
     }
 
-    /// A whole block. The game always draws it full size and still: for a small one that turns,
+    /// A whole block, as in [`World::set_block`]: "furnace[minecraft:cardinal_direction=east]". The game always draws it full size and still: for a small one that turns,
     /// use a mod entity with the model "block" ([`Entity::of_type`]).
     pub fn block(block: &str) -> EntityBuilder {
         EntityBuilder(json!({"look": "block", "block": block}))
@@ -192,6 +192,11 @@ impl EntityBuilder {
     /// A person stretched out on the ground, as in a bed: a body, someone asleep.
     pub fn lying(self) -> Self {
         self.with("lying", json!(true))
+    }
+
+    /// Seen from this many blocks, by those who chose to see less too: a landmark of the place.
+    pub fn seen_from(self, blocks: f32) -> Self {
+        self.with("range", json!(blocks))
     }
 
     pub fn only_for(self, players: &[Player]) -> Self {

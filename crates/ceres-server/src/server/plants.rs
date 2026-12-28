@@ -300,7 +300,7 @@ impl Server {
         };
         if done {
             let center = [pos[0] as f32 + 0.5, pos[1] as f32 + 0.5, pos[2] as f32 + 0.5];
-            self.broadcast(&protocol::level_event(LEVEL_EVENT_BONE_MEAL, center, 0), |_, q| q.world == world);
+            self.tell_world(world, &protocol::level_event(LEVEL_EVENT_BONE_MEAL, center, 0));
         }
         done
     }
@@ -378,7 +378,7 @@ impl Server {
         }
         self.change_block(world, target, id);
         let at = [target[0] as f32 + 0.5, target[1] as f32 + 0.5, target[2] as f32 + 0.5];
-        self.broadcast(&protocol::level_sound_event("place", at, id), |_, q| q.world == world);
+        self.tell_world(world, &protocol::level_sound_event("place", at, id));
         self.swing_arm(sid);
         if gm != 1 {
             self.consume_held(sid, gm);
@@ -549,7 +549,7 @@ impl Server {
                 self.drop_at(world, [pos[0] as f32 + 0.5, pos[1] as f32 + 0.5, pos[2] as f32 + 0.5], it);
             }
             let at = [pos[0] as f32 + 0.5, pos[1] as f32 + 0.5, pos[2] as f32 + 0.5];
-            self.broadcast(&protocol::level_sound_event("block.sweet_berry_bush.pick", at, -1), |_, q| q.world == world);
+            self.tell_world(world, &protocol::level_sound_event("block.sweet_berry_bush.pick", at, -1));
             self.swing_arm(sid);
             return true;
         }
@@ -562,7 +562,7 @@ impl Server {
             self.drop_at(world, [pos[0] as f32 + 0.5, pos[1] as f32 + 0.3, pos[2] as f32 + 0.5], it);
         }
         let at = [pos[0] as f32 + 0.5, pos[1] as f32 + 0.5, pos[2] as f32 + 0.5];
-        self.broadcast(&protocol::level_sound_event("pick_berries.cave_vines", at, -1), |_, q| q.world == world);
+        self.tell_world(world, &protocol::level_sound_event("pick_berries.cave_vines", at, -1));
         self.swing_arm(sid);
         true
     }

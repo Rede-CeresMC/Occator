@@ -49,9 +49,9 @@ impl Server {
         self.next_entity_id += 1;
         let item = Tag::Compound(vec![("Fireworks".into(), data.clone())]);
         let pk = protocol::add_firework(eid, pos, motion, &nbt::to_network(&item));
-        self.broadcast(&pk, |_, q| q.world == world);
+        self.thing_flies(eid, world, pos, pk, owner);
         let center = pos;
-        self.broadcast(&protocol::level_sound_event("launch", center, -1), |_, q| q.world == world);
+        self.tell_world(world, &protocol::level_sound_event("launch", center, -1));
         self.fireworks.push(Firework { entity_id: eid, world, pos, motion, life, age: 0, data, rider, owner, shot: false });
     }
 
@@ -95,7 +95,7 @@ impl Server {
         if let Some(p) = self.players.get_mut(&sid) {
             p.out.push(mot.clone());
         }
-        self.broadcast(&mot, |o, q| o != sid && q.world == world);
+        self.tell_watchers(sid, &mot);
         self.spawn_firework(sid, world, pos, boost, fireworks_tag(&held), Some(sid));
         self.consume_held(sid, gm);
         true
@@ -103,7 +103,7 @@ impl Server {
 
     fn explode_firework(&mut self, f: &Firework) {
         let world = f.world;
-        self.broadcast(&protocol::actor_event(f.entity_id, ACTOR_EVENT_FIREWORK_PARTICLES, 0), |_, q| q.world == world);
+        self.tell_thing(f.entity_id, &protocol::actor_event(f.entity_id, ACTOR_EVENT_FIREWORK_PARTICLES, 0));
         let count = explosion_count(&f.data);
         if count == 0 {
             return;
@@ -115,7 +115,7 @@ impl Server {
         } else {
             "blast"
         };
-        self.broadcast(&protocol::level_sound_event(sound, f.pos, -1), |_, q| q.world == world);
+        self.tell_world(world, &protocol::level_sound_event(sound, f.pos, -1));
         // rockets with stars hurt whoever is close: 5 + 2 per star, less with distance
         let force = (count * 2 + 5) as f32;
         let near: Vec<(SessionId, f32)> = self
@@ -174,7 +174,7 @@ impl Server {
             }
             if shot && f.age > 2 {
                 let owner_eid = self.players.get(&owner).map(|p| p.entity_id);
-                let hit_entity = self.entity_at(world, pos, None, true).is_some_and(|e| match e {
+                let hit_entity = self.entity_at(world, pos, None).is_some_and(|e| match e {
                     mobs::Ent::Player(s) => s != owner,
                     mobs::Ent::Mob(m) => Some(m) != owner_eid,
                 });
@@ -185,12 +185,12 @@ impl Server {
                     continue;
                 }
             }
-            self.broadcast(&protocol::move_actor_absolute(eid, pos, false, false), |_, q| q.world == world);
+            self.thing_moves(eid, pos, &protocol::move_actor_absolute(eid, pos, false, false));
         }
         for i in done.into_iter().rev() {
             let f = self.fireworks.swap_remove(i);
             self.explode_firework(&f);
-            self.broadcast(&protocol::remove_actor(f.entity_id), |_, q| q.world == f.world);
+            self.thing_goes(f.entity_id);
         }
     }
 

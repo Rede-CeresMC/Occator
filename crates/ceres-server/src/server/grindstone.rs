@@ -85,7 +85,7 @@ impl Server {
         let Some(p) = self.players.get_mut(&sid) else { return };
         let Some(xp) = p.inventory.grind_xp.take() else { return };
         let (world, pos) = (p.world, p.pos);
-        self.broadcast(&protocol::level_sound_event("block.grindstone.use", pos, -1), |_, q| q.world == world);
+        self.tell_world(world, &protocol::level_sound_event("block.grindstone.use", pos, -1));
         if xp > 0 {
             self.spawn_xp(world, [pos[0], pos[1] - 1.0, pos[2]], xp);
         }

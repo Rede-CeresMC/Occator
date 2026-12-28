@@ -31,9 +31,14 @@ impl puppets::Puppet {
 impl Server {
     /// Everything a client needs to draw who sits on a puppet.
     pub(crate) fn rider_packets(&self, i: usize) -> Vec<Vec<u8>> {
+        self.seat_packets(i, |_| true)
+    }
+
+    /// The same, only for the riders that `who` picks.
+    pub(crate) fn seat_packets(&self, i: usize, who: impl Fn(SessionId) -> bool) -> Vec<Vec<u8>> {
         let pup = &self.puppets[i];
         let mut out = Vec::new();
-        for (n, (sid, seat)) in pup.riders.iter().enumerate() {
+        for (n, (sid, seat)) in pup.riders.iter().enumerate().filter(|(_, r)| who(r.0)) {
             let Some(p) = self.players.get(sid) else { continue };
             // the first one drives, the others are passengers
             out.push(protocol::set_actor_link(pup.eid, p.entity_id, if n == 0 { 1 } else { 2 }, true, false));

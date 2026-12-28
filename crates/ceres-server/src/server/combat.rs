@@ -202,11 +202,11 @@ impl Server {
         }
         // a hit that does no damage (snowball) only pushes: no invulnerability frames, no hunger
         if raw_damage <= 0.0 {
-            let (world, eid) = (p.world, p.entity_id);
+            let eid = p.entity_id;
             if let Some(kb) = knockback {
                 let mot_pk = protocol::set_actor_motion(eid, kb);
                 p.out.push(mot_pk.clone());
-                self.broadcast(&mot_pk, |o, q| o != sid && q.world == world);
+                self.tell_watchers(sid, &mot_pk);
             }
             return true;
         }
@@ -230,19 +230,19 @@ impl Server {
         if (p.gamemode == 0 || p.gamemode == 2) && !bypass_armor {
             p.exhaustion = (p.exhaustion + food::exhaustion::HURT).min(40.0);
         }
-        let (world, eid, health) = (p.world, p.entity_id, p.health);
+        let (eid, health) = (p.entity_id, p.health);
         if !lethal {
             let pk = p.vitals_packet();
             p.out.push(pk);
         }
 
-        self.broadcast(&protocol::actor_event(eid, actor_event::HURT_ANIMATION, 0), |_, q| q.world == world);
+        self.tell_both(sid, &protocol::actor_event(eid, actor_event::HURT_ANIMATION, 0));
         if let Some(kb) = knockback {
             let mot_pk = protocol::set_actor_motion(eid, kb);
             if let Some(p) = self.players.get_mut(&sid) {
                 p.out.push(mot_pk.clone());
             }
-            self.broadcast(&mot_pk, |o, q| o != sid && q.world == world);
+            self.tell_watchers(sid, &mot_pk);
         }
 
         if !bypass_armor && !harmless {
@@ -350,7 +350,7 @@ impl Server {
             self.respawn_player(sid);
             return;
         }
-        self.broadcast(&protocol::actor_event(eid, actor_event::DEATH_ANIMATION, 0), |_, q| q.world == world);
+        self.tell_both(sid, &protocol::actor_event(eid, actor_event::DEATH_ANIMATION, 0));
 
         let (_, dest_feet) = self.respawn_destination(sid);
         let dest_eyes = [dest_feet[0], dest_feet[1] + EYE_HEIGHT, dest_feet[2]];
@@ -416,9 +416,8 @@ impl Server {
             let dest_eyes = [dest_feet[0], dest_feet[1] + EYE_HEIGHT, dest_feet[2]];
             p.out.push(protocol::respawn(dest_eyes, respawn_state::READY_TO_SPAWN, eid));
         }
-        let world = self.players[&sid].world;
         let eid = self.players[&sid].entity_id;
-        self.broadcast(&protocol::actor_event(eid, actor_event::RESPAWN, 0), |_, q| q.world == world);
+        self.tell_both(sid, &protocol::actor_event(eid, actor_event::RESPAWN, 0));
         if let (Some(p), Some(yaw)) = (self.players.get_mut(&sid), yaw) {
             p.rot = [0.0, yaw, yaw];
         }
@@ -451,16 +450,31 @@ impl Server {
         dmg
     }
 
-    /// Stars of a critical hit and sparks of an enchanted weapon, for everyone.
+    /// Stars of a critical hit and sparks of an enchanted weapon, for everyone around.
     fn hit_particles(&mut self, world: usize, eid: i64, critical: bool, magic: bool) {
-        for (show, is_magic) in [(critical, false), (magic, true)] {
-            if show {
-                self.broadcast(&protocol::animate_hit(eid, is_magic), |_, q| q.world == world);
+        for is_magic in [critical.then_some(false), magic.then_some(true)].into_iter().flatten() {
+            let pk = protocol::animate_hit(eid, is_magic);
+            match self.by_entity.get(&eid) {
+                Some(sid) => self.tell_both(*sid, &pk),
+                None => self.tell_world(world, &pk),
             }
         }
     }
 
-    pub(crate) fn on_attack_entity(&mut self, attacker_sid: SessionId, target_eid: i64) {
+    /// Why a hit on a player did not count goes to server.log, to find PvP problems: one line every
+    /// 5 seconds, for a player clicks 15 times in one.
+    fn refuse_hit(&mut self, attacker: SessionId, target_eid: i64, why: &str) {
+        let tick = self.ticks;
+        let Some(p) = self.players.get_mut(&attacker).filter(|p| p.ext.refused_hit.is_none_or(|t| tick - t >= 100)) else { return };
+        p.ext.refused_hit = Some(tick);
+        crate::logfile::log(&format!("[Combat] attack by {} on entity {target_eid} ignored: {why}", p.name));
+    }
+
+    /// `eye` and `point`: from where and at which point of the body, as the game of the attacker says.
+    pub(crate) fn on_attack_entity(&mut self, attacker_sid: SessionId, target_eid: i64, eye: [f32; 3], point: [f32; 3]) {
+        if let Some(p) = self.players.get_mut(&attacker_sid) {
+            p.ext.guard.clicked();
+        }
         if !self.spear_ready(attacker_sid) {
             return;
         }
@@ -468,9 +482,6 @@ impl Server {
         if self.players.get(&attacker_sid).is_some_and(|p| !p.dead) {
             self.swing_arm(attacker_sid);
         }
-        // why an attack on a player did not count goes to server.log (to find PvP problems)
-        let attacker_name = self.players.get(&attacker_sid).map(|p| p.name.clone()).unwrap_or_default();
-        let refuse = |why: &str| crate::logfile::log(&format!("[Combat] attack by {attacker_name} on entity {target_eid} ignored: {why}"));
         if self.mobs.iter().any(|m| m.entity_id == target_eid) {
             let dmg = self.melee_damage(attacker_sid);
             let smash = self.mace_fall(attacker_sid);
@@ -492,12 +503,8 @@ impl Server {
             }
             return;
         }
-        let Some((&victim_sid, _)) =
-            self.players.iter().find(|(_, p)| p.state == State::Spawned && p.entity_id == target_eid)
-        else {
-            let known: Vec<i64> = self.players.values().map(|p| p.entity_id).collect();
-            return refuse(&format!("no spawned player with that id (players: {known:?})")); // no mobs yet
-        };
+        let victim_sid = self.by_entity.get(&target_eid).copied().filter(|v| self.players.get(v).is_some_and(|p| p.state == State::Spawned));
+        let Some(victim_sid) = victim_sid else { return self.refuse_hit(attacker_sid, target_eid, "no such player") };
         if victim_sid == attacker_sid {
             return;
         }
@@ -509,22 +516,22 @@ impl Server {
                 "attacker dead={} gm={}, victim dead={} gm={}, same world={}",
                 att.dead, att.gamemode, vic.dead, vic.gamemode, att.world == vic.world
             );
-            return refuse(&why);
+            return self.refuse_hit(attacker_sid, target_eid, &why);
         }
         let rules = *self.rules(att.world);
         if !rules.pvp {
-            return refuse("pvp is off");
+            return self.refuse_hit(attacker_sid, target_eid, "pvp is off");
         }
         if vic.ext.hidden.contains(&att.entity_id) || att.ext.hidden.contains(&vic.entity_id) {
-            return refuse("one of them does not see the other");
+            return self.refuse_hit(attacker_sid, target_eid, "one of them does not see the other");
         }
-        if !self.guard_attack(attacker_sid, victim_sid) {
-            return refuse("not possible (anti-cheat)");
+        if !self.guard_attack(attacker_sid, victim_sid, eye, point) {
+            return self.refuse_hit(attacker_sid, target_eid, "not possible (anti-cheat)");
         }
         let (Some(att), Some(vic)) = (self.players.get(&attacker_sid), self.players.get(&victim_sid)) else { return };
         let d2: f32 = (0..3).map(|i| (att.pos[i] - vic.pos[i]).powi(2)).sum();
         if d2 > rules.reach * rules.reach {
-            return refuse(&format!("out of reach ({:.1} blocks)", d2.sqrt()));
+            return self.refuse_hit(attacker_sid, target_eid, &format!("out of reach ({:.1} blocks)", d2.sqrt()));
         }
         let ev = serde_json::json!({"event": "attack", "player": att.name, "target": vic.name, "distance": d2.sqrt()});
         if !self.plugins_allow(ev) {
@@ -565,7 +572,7 @@ impl Server {
         }
         if self.damage_player(victim_sid, dmg, &msg, false, Some(kb), Source::by("attack", attacker_sid)) {
             // only hits that count make the hit sound
-            self.broadcast(&protocol::level_sound_event("attack.strong", victim_pos, -1), |_, q| q.world == world);
+            self.tell_world(world, &protocol::level_sound_event("attack.strong", victim_pos, -1));
             self.hit_particles(world, target_eid, critical, sharpness > 0);
             if let Some((fall, _)) = smash {
                 let feet = [victim_pos[0], victim_pos[1] - EYE_HEIGHT, victim_pos[2]];
@@ -589,9 +596,13 @@ impl Server {
             self.tick_food(sid);
             self.tick_shield(sid);
             self.tick_pose(sid);
+            // the ground may still be on its way from the disk: nothing around the body counts until then
+            let there = self.players.get(&sid).is_some_and(|p| self.worlds.worlds[p.world].is_loaded([p.pos[0].floor() as i32, 0, p.pos[2].floor() as i32]));
             if self.players.get(&sid).is_some_and(|p| p.gamemode != 1 && !p.bodiless()) {
                 self.tick_effects(sid);
-                self.tick_environment(sid);
+                if there {
+                    self.tick_environment(sid);
+                }
             }
             let Some(p) = self.players.get_mut(&sid) else { continue };
             if p.dead {
@@ -619,7 +630,7 @@ impl Server {
 
             // Fall tracking in every mode but spectator (the mace smash needs it in creative too);
             // fall damage only in survival / adventure
-            if gm != 6 {
+            if gm != 6 && there {
                 let on_ground = self.gd.is_solid(self.worlds.worlds[world].get_block(feet_block, &self.gd));
                 let tick = self.ticks;
                 if let Some(p) = self.players.get_mut(&sid) {
@@ -658,7 +669,7 @@ impl Server {
                 } else if let Some(p) = self.players.get_mut(&sid) {
                     p.fall_start_y = Some(p.fall_start_y.map_or(feet_y, |prev| prev.max(feet_y)));
                 }
-            } else if let Some(p) = self.players.get_mut(&sid) {
+            } else if let Some(p) = self.players.get_mut(&sid).filter(|_| gm == 6) {
                 p.fall_start_y = None;
             }
         }

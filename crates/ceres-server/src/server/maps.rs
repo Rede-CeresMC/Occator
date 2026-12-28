@@ -339,7 +339,7 @@ impl Server {
             return true;
         }
         let Some(path) = self.maps_dir().map(|d| d.join(format!("{id}.map"))) else { return false };
-        let Ok(b) = std::fs::read(&path) else { return false };
+        let Some(b) = self.disk.read(&path) else { return false };
         // old files have no scale byte
         let (scale, px_at) = match b.len() {
             n if n == 12 + SIZE * SIZE * 4 => (0, 12),
@@ -447,12 +447,9 @@ impl Server {
     }
 
     /// Writes changed maps to disk.
-    pub(crate) fn save_maps(&mut self) {
+    pub(crate) fn save_maps(&mut self, most: usize) {
         let Some(dir) = self.maps_dir() else { return };
-        for (id, m) in self.maps.maps.iter_mut().filter(|(_, m)| m.dirty) {
-            if std::fs::create_dir_all(&dir).is_err() {
-                return;
-            }
+        for (id, m) in self.maps.maps.iter_mut().filter(|(_, m)| m.dirty).take(most) {
             let mut b = Vec::with_capacity(12 + SIZE * SIZE * 4);
             b.extend((m.world as i32).to_le_bytes());
             b.extend(m.corner[0].to_le_bytes());
@@ -461,10 +458,8 @@ impl Server {
             for p in &m.pixels {
                 b.extend(p);
             }
-            let tmp = dir.join(format!("{id}.map.tmp"));
-            if std::fs::write(&tmp, &b).is_ok() && std::fs::rename(&tmp, dir.join(format!("{id}.map"))).is_ok() {
-                m.dirty = false;
-            }
+            self.disk.write(dir.join(format!("{id}.map")), b);
+            m.dirty = false;
         }
     }
 
@@ -584,7 +579,7 @@ impl Server {
         }
         // every minute: saved maps that nobody holds leave memory (they load again when asked)
         if self.ticks % 1200 == 0 && !self.maps.maps.is_empty() {
-            self.save_maps();
+            self.save_maps(usize::MAX);
             let held: std::collections::HashSet<i64> = self
                 .players
                 .values()

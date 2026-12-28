@@ -629,7 +629,7 @@ impl Server {
                 st.block = Some(b);
                 st.n = (num(p, "time_until_eat", 1.8) * 20.0) as u32;
                 let pk = protocol::actor_event(m.entity_id, 10, 0); // eating grass
-                self.broadcast(&pk, |_, q| q.world == m.world);
+                self.tell_world(m.world, &pk);
                 true
             }
             G::PickupItems => {
@@ -1431,7 +1431,7 @@ impl Server {
                     if self.cfg.mob_griefing {
                         let air = self.gd.air_id;
                         self.change_block(m.world, b, air);
-                        self.broadcast(&protocol::level_sound_event("break", [b[0] as f32, b[1] as f32, b[2] as f32], -1), |_, q| q.world == m.world);
+                        self.tell_world(m.world, &protocol::level_sound_event("break", [b[0] as f32, b[1] as f32, b[2] as f32], -1));
                     }
                 }
                 G::RaidGarden | G::Harvest => {
@@ -1589,8 +1589,8 @@ impl Server {
         m.ctl.speed = num(&g.p, "speed_multiplier", 1.0);
         if dist(pos, m.pos) < num(&g.p, "goal_radius", 1.5).max(1.2) {
             let it = self.items.swap_remove(i);
-            self.broadcast(&protocol::take_item_actor(it.entity_id, m.entity_id), |_, q| q.world == m.world);
-            self.broadcast(&protocol::remove_actor(it.entity_id), |_, q| q.world == m.world);
+            self.tell_thing(it.entity_id, &protocol::take_item_actor(it.entity_id, m.entity_id));
+            self.thing_goes(it.entity_id);
             let name = self.stack_name(&it.item);
             if let Some(old) = self.equip_item(m, it.item, &name) {
                 self.drop_at(m.world, [m.pos[0], m.pos[1] + 0.5, m.pos[2]], old);
@@ -1653,7 +1653,7 @@ impl Server {
                 for v in victims {
                     self.mob_hit(m, v, 6.0, None);
                 }
-                self.broadcast(&protocol::level_sound_event("attack.strong", pos, -1), |_, q| q.world == m.world);
+                self.tell_world(m.world, &protocol::level_sound_event("attack.strong", pos, -1));
             }
         }
     }

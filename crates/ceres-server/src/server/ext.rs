@@ -17,7 +17,21 @@ pub(crate) struct PlayerExt {
     pub score_tag: String,
     /// entity ids of players this one does not see
     pub hidden: HashSet<i64>,
-    /// entity ids taken away from this one because they are far (sight.rs)
+    /// players whose body this one was given (audience.rs)
+    pub near: FastSet<SessionId>,
+    /// small things it was given (things.rs)
+    pub things: FastSet<i64>,
+    /// and those who were given this one's
+    pub watchers: Vec<SessionId>,
+    /// the last places the others were told
+    pub trail: anticheat::Trail,
+    /// players in this one's player list
+    pub listed: FastSet<SessionId>,
+    /// this one's entry in the list, by protocol
+    pub list_entry: Vec<(u32, protocol::SharedBatch)>,
+    /// moved since the others were told; the value: on the ground
+    pub step: Option<bool>,
+    /// entity ids of mobs and puppets taken away from this one because they are far (sight.rs)
     pub far: HashSet<i64>,
     pub sight: Sight,
     /// came through one of the `proxies`
@@ -26,7 +40,7 @@ pub(crate) struct PlayerExt {
     pub proxy_ping: Option<u32>,
     pub device: Device,
     /// chunks sent without their small plants
-    pub bare: HashSet<(i32, i32)>,
+    pub bare: FastSet<(i32, i32)>,
     /// on the ground, as the server sees it
     pub on_ground: bool,
     /// movement in the last input (blocks per tick)
@@ -36,6 +50,12 @@ pub(crate) struct PlayerExt {
     /// who hurt this player last, and when (tick)
     pub last_attacker: Option<(SessionId, u64)>,
     pub last_puppet_click: u64,
+    /// input of the player in which the mining started
+    pub mining_since: u32,
+    /// what the player's file has (a hash), not to write the same again
+    pub saved: std::cell::Cell<Option<u64>>,
+    /// tick of the last hit that did not count and was told in the log
+    pub refused_hit: Option<u64>,
     /// fall damage is skipped until this tick (a plugin launched the player)
     pub no_fall_until: u64,
     /// the player's own skin, while a plugin has them wearing another
@@ -47,6 +67,12 @@ pub(crate) struct PlayerExt {
     /// nobody touches this player and they touch nobody: blocks go where they stand (and move
     /// them out), and hits, projectiles, items and mobs pass through. Walls still stop them.
     pub ghost: bool,
+    /// others do not see what is in the hands nor the armor (never seen on an invisible player)
+    pub hide_items: bool,
+    /// controls taken away (bits of `protocol::input_locks`)
+    pub locks: u32,
+    /// the boss bar on the player's screen
+    pub bossbar: Option<BossBar>,
     /// whether the client was given the recipes (None: nothing yet)
     pub recipes: Option<bool>,
     /// block (and world) everyone sees this player cracking
@@ -55,10 +81,65 @@ pub(crate) struct PlayerExt {
     pub no_mining: Option<[i32; 3]>,
     /// item and tick of the last use a plugin refused
     pub refused_use: Option<(i16, u64)>,
+    /// attribute packets still to send so that the link images of a form show up
+    pub form_images: u8,
     /// the cameras the client was told about, with this height for the raised one
     pub camera_raised: Option<f32>,
     /// what the anti-cheat remembers
     pub guard: anticheat::Guard,
+}
+
+#[derive(Clone, PartialEq)]
+pub(crate) struct BossBar {
+    pub title: String,
+    pub progress: f32,
+    pub color: u8,
+}
+
+/// The packets that turn the bar on the screen into the wanted one. The game ignores a second "show"
+/// while the bar is up: the title and the progress have events of their own.
+fn bossbar_packets(eid: i64, old: Option<&BossBar>, new: Option<&BossBar>) -> Vec<Vec<u8>> {
+    let Some(b) = new else { return vec![protocol::boss_event(eid, 2, "", 0.0, 0)] };
+    let send = |event| protocol::boss_event(eid, event, &b.title, b.progress, b.color);
+    match old {
+        Some(o) if o.color == b.color => {
+            let mut out = Vec::new();
+            if o.title != b.title {
+                out.push(send(5));
+            }
+            if o.progress != b.progress {
+                out.push(send(4));
+            }
+            out
+        }
+        // new, or another color: made again
+        _ => vec![protocol::boss_event(eid, 2, "", 0.0, 0), send(0)],
+    }
+}
+
+impl Player {
+    pub(crate) fn show_bossbar(&mut self, bar: Option<BossBar>) {
+        self.out.extend(bossbar_packets(self.entity_id, self.ext.bossbar.as_ref(), bar.as_ref()));
+        self.ext.bossbar = bar;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bossbar_updates_without_showing_again() {
+        let bar = |title: &str, progress, color| BossBar { title: title.into(), progress, color };
+        // the event comes right after the packet id and the entity id (one byte each)
+        let events = |o: Option<&BossBar>, n: Option<&BossBar>| bossbar_packets(1, o, n).iter().map(|p| p[2]).collect::<Vec<_>>();
+        let a = bar("01:39", 0.5, 3);
+        assert_eq!(events(None, Some(&a)), [2, 0]);
+        assert_eq!(events(Some(&a), Some(&a)), [0u8; 0]);
+        assert_eq!(events(Some(&a), Some(&bar("01:38", 0.4, 3))), [5, 4]);
+        assert_eq!(events(Some(&a), Some(&bar("01:39", 0.5, 2))), [2, 0]);
+        assert_eq!(events(Some(&a), None), [2]);
+    }
 }
 
 impl Default for PlayerExt {
@@ -71,26 +152,40 @@ impl Default for PlayerExt {
             nametag: None,
             score_tag: String::new(),
             hidden: HashSet::new(),
+            near: Default::default(),
+            things: Default::default(),
+            watchers: Vec::new(),
+            trail: Default::default(),
+            listed: Default::default(),
+            list_entry: Vec::new(),
+            step: None,
             far: HashSet::new(),
             sight: Sight::default(),
             proxied: false,
             proxy_ping: None,
             device: Device::default(),
-            bare: HashSet::new(),
+            bare: FastSet::default(),
             on_ground: true,
             velocity: [0.0; 3],
             clicks: VecDeque::new(),
             last_attacker: None,
             last_puppet_click: 0,
+            mining_since: 0,
+            saved: Default::default(),
+            refused_hit: None,
             no_fall_until: 0,
             own_skin: None,
             spin_until: 0,
             lock_inventory: false,
             ghost: false,
+            hide_items: false,
+            locks: 0,
+            bossbar: None,
             recipes: None,
             cracks: None,
             no_mining: None,
             refused_use: None,
+            form_images: 0,
             camera_raised: None,
             guard: anticheat::Guard::default(),
         }
@@ -107,6 +202,22 @@ impl Player {
         self.gamemode == 6 || self.ext.ghost
     }
 
+    /// Others see neither the armor nor what is in the hands. (The Invisibility effect hides the
+    /// hands only: the armor gives the player away, as in the game.)
+    pub(crate) fn bare(&self) -> bool {
+        self.ext.hide_items || self.actor_state.invisible || self.gamemode == 6
+    }
+
+    pub(crate) fn empty_handed(&self) -> bool {
+        self.bare() || self.actor_state.unseen
+    }
+
+    /// What others see in the hand.
+    pub(crate) fn shown_item(&self) -> &protocol::ItemDesc {
+        static NOTHING: std::sync::LazyLock<protocol::ItemDesc> = std::sync::LazyLock::new(Default::default);
+        if self.empty_handed() { &NOTHING } else { self.inventory.held_item() }
+    }
+
     pub(crate) fn feet(&self) -> [f32; 3] {
         [self.pos[0], self.pos[1] - 1.62, self.pos[2]]
     }
@@ -114,27 +225,5 @@ impl Player {
     /// Clicks in the last second.
     pub(crate) fn cps(&self, now: u64) -> u32 {
         self.ext.clicks.iter().filter(|t| now.saturating_sub(**t) < 20).count() as u32
-    }
-}
-
-impl Server {
-    /// `viewer` stops (or starts again) seeing `target`: body, name and tab list stay consistent.
-    pub(crate) fn set_visible(&mut self, viewer: SessionId, target: SessionId, visible: bool) {
-        if viewer == target {
-            return;
-        }
-        let Some(t) = self.players.get(&target) else { return };
-        let (eid, world) = (t.entity_id, t.world);
-        let bundle = if visible { self.add_player_bundle(t) } else { None };
-        let Some(v) = self.players.get_mut(&viewer) else { return };
-        v.ext.far.remove(&eid);
-        let changed = if visible { v.ext.hidden.remove(&eid) } else { v.ext.hidden.insert(eid) };
-        if !changed || v.world != world || v.state != State::Spawned {
-            return;
-        }
-        match bundle {
-            Some(b) => v.out.extend(b),
-            None => v.out.push(protocol::remove_actor(eid)),
-        }
     }
 }

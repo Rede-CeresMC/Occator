@@ -18,6 +18,7 @@ use ctr::cipher::{KeyIvInit, StreamCipher};
 use p384::ecdsa::{Signature, SigningKey, signature::Signer};
 use p384::pkcs8::{DecodePublicKey, EncodePublicKey};
 use sha2::{Digest, Sha256};
+use std::sync::{Arc, Mutex};
 
 type Aes256Ctr = ctr::Ctr32BE<Aes256>;
 const CHECKSUM_LEN: usize = 8;
@@ -98,7 +99,8 @@ impl BatchCipher {
 
 /// Both directions of one player's encrypted connection.
 pub struct Ciphers {
-    pub send: BatchCipher,
+    /// used by the network threads, one batch after the other
+    pub send: Arc<Mutex<BatchCipher>>,
     pub recv: BatchCipher,
 }
 
@@ -137,7 +139,7 @@ impl ServerKey {
         let token = format!("{h}.{c}.{}", URL_SAFE_NO_PAD.encode(sig.to_bytes()));
 
         let key = derive_key(&self.key, &client, &salt);
-        Ok((token, Ciphers { send: BatchCipher::new(key), recv: BatchCipher::new(key) }))
+        Ok((token, Ciphers { send: Arc::new(Mutex::new(BatchCipher::new(key))), recv: BatchCipher::new(key) }))
     }
 }
 

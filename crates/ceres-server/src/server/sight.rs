@@ -4,7 +4,7 @@
 use super::*;
 
 /// Entities come back this many blocks before they would leave, so that one on the edge does not blink.
-const EDGE: f32 = 6.0;
+pub(crate) const EDGE: f32 = 6.0;
 /// Every player is looked at once in this many ticks.
 const EVERY: u64 = 10;
 
@@ -45,7 +45,7 @@ pub(crate) struct Sight {
     pub entities: Option<f32>,
     /// so many mobs and nameless entities, the closest ones
     pub crowd: Option<usize>,
-    /// blocks (players are seen from anywhere unless this is set)
+    /// blocks, for the other players (None: as far as the chunks go)
     pub players: Option<f32>,
     /// blocks, for the particles of plugins
     pub particles: Option<f32>,
@@ -70,11 +70,6 @@ impl Sight {
 }
 
 impl Player {
-    /// The client was given this entity (or player) and still has it.
-    pub(crate) fn sees(&self, eid: i64) -> bool {
-        !self.ext.hidden.contains(&eid) && !self.ext.far.contains(&eid)
-    }
-
     /// Whether something at `pos` is out of the player's reach of `range` blocks.
     pub(crate) fn too_far(&self, pos: [f32; 3], range: f32, eid: i64) -> bool {
         let d2: f32 = (0..3).map(|i| (self.pos[i] - pos[i]).powi(2)).sum();
@@ -112,6 +107,7 @@ impl Server {
         }
         self.fit_radius(sid, false);
         self.update_view(sid);
+        self.look_for_players(sid);
     }
 
     pub(crate) fn entity_range(&self, p: &Player) -> f32 {
@@ -121,6 +117,7 @@ impl Server {
     /// Takes away the entities a player got too far from and brings back the others.
     pub(crate) fn tick_sight(&mut self) {
         let turn = self.ticks;
+        self.map_players();
         let due: Vec<SessionId> =
             self.players.iter().filter(|(_, p)| p.state == State::Spawned && (p.entity_id as u64 + turn) % EVERY == 0).map(|(s, _)| *s).collect();
         for sid in due {
@@ -131,7 +128,7 @@ impl Server {
     /// The mobs and nameless entities beyond the number this player gets, the furthest ones.
     fn crowd_of(&self, p: &Player, range: f32) -> HashSet<i64> {
         let Some(limit) = p.ext.sight.crowd.or((self.cfg.entity_limit > 0).then_some(self.cfg.entity_limit)) else { return HashSet::new() };
-        let puppets = self.puppets.iter().filter(|e| e.name.is_empty() && matches!(e.look, puppets::Look::Entity(_)) && e.allowed(p)).map(|e| (e.eid, e.pos));
+        let puppets = self.puppets.iter().filter(|e| e.name.is_empty() && e.range.is_none() && matches!(e.look, puppets::Look::Entity(_)) && e.allowed(p)).map(|e| (e.eid, e.pos));
         let mobs = self.mobs.iter().filter(|m| m.world == p.world && m.alive()).map(|m| (m.entity_id, m.pos));
         let mut near: Vec<(f32, i64)> = puppets
             .chain(mobs)
@@ -154,7 +151,7 @@ impl Server {
         let Some(p) = self.players.get(&sid) else { return };
         let range = self.entity_range(p);
         let known: HashSet<i64> = match p.ext.far.len() > 2000 {
-            true => self.puppets.iter().map(|e| e.eid).chain(self.mobs.iter().map(|m| m.entity_id)).chain(self.players.values().map(|q| q.entity_id)).collect(),
+            true => self.puppets.iter().map(|e| e.eid).chain(self.mobs.iter().map(|m| m.entity_id)).collect(),
             false => HashSet::new(),
         };
         let crowd = self.crowd_of(p, range);
@@ -172,20 +169,14 @@ impl Server {
             _ => false,
         };
         for (i, pup) in self.puppets.iter().enumerate().filter(|(_, pup)| pup.world == p.world && pup.allowed(p)) {
-            if p.riding != Some(pup.eid) && check(pup.eid, pup.pos, range * pup.stature()) {
+            if p.riding != Some(pup.eid) && check(pup.eid, pup.pos, pup.reach(range)) {
                 out.extend(pup.packets(self.gd.air_id));
-                out.extend(self.rider_packets(i));
+                out.extend(self.seat_packets(i, |r| r == sid || p.ext.near.contains(&r)));
             }
         }
         for m in self.mobs.iter().filter(|m| m.world == p.world && m.alive()) {
             if p.riding != Some(m.entity_id) && check(m.entity_id, m.pos, range * (m.t.height / 2.0).max(1.0)) {
                 out.extend(self.spawn_packets(m));
-            }
-        }
-        let players = p.ext.sight.players.unwrap_or(f32::INFINITY);
-        for (other, q) in self.players.iter().filter(|(o, q)| **o != sid && q.world == p.world && q.state == State::Spawned) {
-            if !p.ext.hidden.contains(&q.entity_id) && q.riding.is_none() && check(q.entity_id, q.pos, players) {
-                out.extend(self.add_player_bundle(&self.players[other]).into_iter().flatten());
             }
         }
         let p = self.players.get_mut(&sid).unwrap();
@@ -198,5 +189,7 @@ impl Server {
             p.ext.far.retain(|eid| known.contains(eid)); // the rest no longer exist
         }
         p.out.extend(out);
+        self.look_for_players(sid);
+        self.look_for_things(sid);
     }
 }

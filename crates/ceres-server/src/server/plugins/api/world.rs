@@ -222,7 +222,7 @@ impl Server {
                     sign.set("IsWaxed", Tag::Byte(b as i8));
                 }
                 self.worlds.worlds[world].set_block_entity(pos, sign.clone(), &self.gd);
-                self.broadcast(&protocol::block_actor_data(pos, &sign), |_, q| q.world == world);
+                self.tell_world(world, &protocol::block_actor_data(pos, &sign));
                 Ok(json!({"ok": true}))
             }
             _ => Err(format!("unknown request {op}")),
@@ -234,7 +234,7 @@ impl Server {
         let changed: Vec<_> = list.into_iter().filter(|(pos, id)| w.get_block(*pos, &self.gd) != *id && w.set_block(*pos, *id, &self.gd)).collect();
         if changed.len() <= RESEND_ABOVE {
             for (pos, id) in &changed {
-                self.broadcast(&protocol::update_block(*pos, *id), |_, p| p.world == world);
+                self.tell_world(world, &protocol::update_block(*pos, *id));
             }
         } else {
             let chunks: HashSet<(i32, i32)> = changed.iter().map(|(p, _)| (p[0] >> 4, p[2] >> 4)).collect();
@@ -281,6 +281,7 @@ impl Server {
             }
             "world.copy" => {
                 let to = a["to"].as_str().unwrap_or_default();
+                self.disk.flush();
                 self.worlds.copy_world(&name, to)?;
                 self.mark_temporary(to);
                 return Ok(json!({"ok": true}));
@@ -306,7 +307,7 @@ impl Server {
                     "name": w.folder, "time": w.time, "daylight": w.do_daylight_cycle, "autosave": w.autosave,
                     "weather": match w.weather { Weather::Clear => "clear", Weather::Rain => "rain", Weather::Thunder => "thunder" },
                     "view_distance": w.view_distance,
-                    "spawn": w.spawn, "players": players, "rules": self.rules(world).to_json(),
+                    "spawn": w.spawn, "origin": w.origin(), "players": players, "rules": self.rules(world).to_json(),
                 }));
             }
             // what is in the world: the entities plugins put there and the animals and monsters
@@ -344,7 +345,7 @@ impl Server {
                 }
                 w.mark_level_dat_dirty();
                 if let Some(t) = time {
-                    self.broadcast(&protocol::set_time(t as i32), |_, p| p.world == world);
+                    self.tell_world(world, &protocol::set_time(t as i32));
                 }
             }
             "world.rules" => {
@@ -386,11 +387,11 @@ impl Server {
             "world.sound" => {
                 let f = |k: &str| a[k].as_f64().unwrap_or(1.0) as f32;
                 let pk = protocol::play_sound(a["sound"].as_str().unwrap_or_default(), pos()?, f("volume"), f("pitch"));
-                self.broadcast(&pk, |_, p| p.world == world);
+                self.tell_world(world, &pk);
             }
             "world.particle" => {
                 let pk = protocol::spawn_particle(a["particle"].as_str().unwrap_or_default(), pos()?, None, None);
-                self.broadcast(&pk, |_, p| p.world == world);
+                self.tell_world(world, &pk);
             }
             // many at once: {"particles": [{"name", "x", "y", "z", "color": 0xRRGGBB, "block"}, ...], "range", "players"}
             "world.particles" => {

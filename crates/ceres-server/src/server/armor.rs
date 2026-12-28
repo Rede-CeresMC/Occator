@@ -74,7 +74,7 @@ impl Server {
         let (world, pos) = (p.world, p.pos);
         self.sync_full_inventory(sid);
         self.broadcast_equipment(sid);
-        self.broadcast(&protocol::level_sound_event(sound, pos, -1), |_, q| q.world == world);
+        self.tell_world(world, &protocol::level_sound_event(sound, pos, -1));
         true
     }
 }

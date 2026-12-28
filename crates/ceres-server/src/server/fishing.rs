@@ -71,8 +71,8 @@ impl Server {
         let start = [pos[0] + dir[0] * 0.4, pos[1] - 0.2, pos[2] + dir[2] * 0.4];
         let bid = self.next_entity_id;
         self.next_entity_id += 1;
-        self.broadcast(&protocol::add_projectile(bid, "minecraft:fishing_hook", start, motion, eid, None), |_, q| q.world == world);
-        self.broadcast(&protocol::level_sound_event("throw", start, -1), |_, q| q.world == world);
+        self.thing_flies(bid, world, start, protocol::add_projectile(bid, "minecraft:fishing_hook", start, motion, eid, None), sid);
+        self.tell_world(world, &protocol::level_sound_event("throw", start, -1));
         self.swing_arm(sid);
         let lure = blocks::enchant_level(&rod, ENCHANT_LURE) as u32;
         self.bobbers.push(Bobber { entity_id: bid, owner: sid, world, pos: start, motion, state: State::Flying, wait: Self::bite_wait(lure), bite: 0, fish: None, age: 0 });
@@ -84,7 +84,7 @@ impl Server {
     }
 
     fn reel_in(&mut self, sid: SessionId, b: Bobber, rod: &ItemDesc) {
-        self.broadcast(&protocol::remove_actor(b.entity_id), |_, q| q.world == b.world);
+        self.thing_goes(b.entity_id);
         let Some(p) = self.players.get(&sid) else { return };
         let (world, eye, survival, name) = (p.world, p.pos, p.gamemode != 1, p.name.clone());
         let hooked = match b.state {
@@ -129,7 +129,7 @@ impl Server {
                                 if let Some(q) = self.players.get_mut(&o) {
                                     q.out.push(pk.clone());
                                 }
-                                self.broadcast(&pk, |x, q| x != o && q.world == world);
+                                self.tell_watchers(o, &pk);
                             }
                         }
                         mobs::Ent::Mob(eid) => {
@@ -144,7 +144,7 @@ impl Server {
             State::Ground => wear = 2,
             _ => {}
         }
-        self.broadcast(&protocol::level_sound_event("throw", eye, -1), |_, q| q.world == world);
+        self.tell_world(world, &protocol::level_sound_event("throw", eye, -1));
         self.swing_arm(sid);
         if survival && wear > 0 {
             self.wear_held(sid, wear);
@@ -188,14 +188,14 @@ impl Server {
                     for _ in 0..steps as u32 {
                         let next = [new_pos[0] + motion[0] / steps, new_pos[1] + motion[1] / steps, new_pos[2] + motion[2] / steps];
                         // anything with a body on the way gets hooked
-                        if let Some(e) = self.entity_at(world, next, None, true).filter(|e| *e != mobs::Ent::Player(owner)) {
+                        if let Some(e) = self.entity_at(world, next, None).filter(|e| *e != mobs::Ent::Player(owner)) {
                             (new_state, new_pos) = (State::Hooked(e), next);
                             break;
                         }
                         let (solid, water) = block_at(self, next);
                         if water {
                             (new_state, new_pos) = (State::Water, next);
-                            self.broadcast(&protocol::level_sound_event("splash", next, -1), |_, q| q.world == world);
+                            self.tell_world(world, &protocol::level_sound_event("splash", next, -1));
                             break;
                         }
                         if solid {
@@ -238,22 +238,22 @@ impl Server {
                             f[2] += (pos[2] - f[2]) * 0.1;
                             let at = [f[0], pos[1] + 0.1, f[2]];
                             if rand::random::<u32>() % 100 < 85 {
-                                self.broadcast(&protocol::level_event(PARTICLE | PARTICLE_WATER_WAKE, at, 0), |_, q| q.world == world);
+                                self.tell_world(world, &protocol::level_event(PARTICLE | PARTICLE_WATER_WAKE, at, 0));
                             }
                         }
                         if wait == 21 {
-                            self.broadcast(&protocol::actor_event(eid, FISHHOOK_BUBBLE, 0), |_, q| q.world == world);
+                            self.tell_thing(eid, &protocol::actor_event(eid, FISHHOOK_BUBBLE, 0));
                         }
                         if wait == 1 {
                             self.bobbers[i].fish = None;
                             for _ in 0..5 {
                                 let at = [pos[0] + rand::random::<f32>() * 0.5 - 0.25, pos[1] + 0.1, pos[2] + rand::random::<f32>() * 0.5 - 0.25];
-                                self.broadcast(&protocol::level_event(PARTICLE | PARTICLE_BUBBLE, at, 0), |_, q| q.world == world);
+                                self.tell_world(world, &protocol::level_event(PARTICLE | PARTICLE_BUBBLE, at, 0));
                             }
                             self.bobbers[i].bite = 20 + rand::random::<u32>() % 20;
                             new_pos[1] -= 0.2; // the bobber dips
-                            self.broadcast(&protocol::actor_event(eid, FISHHOOK_HOOKTIME, 0), |_, q| q.world == world);
-                            self.broadcast(&protocol::level_sound_event("splash", pos, -1), |_, q| q.world == world);
+                            self.tell_thing(eid, &protocol::actor_event(eid, FISHHOOK_HOOKTIME, 0));
+                            self.tell_world(world, &protocol::level_sound_event("splash", pos, -1));
                         }
                     }
                 }
@@ -271,13 +271,12 @@ impl Server {
             b.state = new_state;
             if new_pos != b.pos {
                 b.pos = new_pos;
-                let pk = protocol::move_actor_absolute(eid, new_pos, false, false);
-                self.broadcast(&pk, |_, q| q.world == world);
+                self.thing_moves(eid, new_pos, &protocol::move_actor_absolute(eid, new_pos, false, false));
             }
         }
         for i in gone.into_iter().rev() {
             let b = self.bobbers.swap_remove(i);
-            self.broadcast(&protocol::remove_actor(b.entity_id), |_, q| q.world == b.world);
+            self.thing_goes(b.entity_id);
         }
     }
 }

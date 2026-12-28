@@ -238,7 +238,7 @@ impl Server {
         }
         if let Some(p) = self.players.get(&sid) {
             let (world, pos) = (p.world, p.pos);
-            self.broadcast(&protocol::level_sound_event("block.enchanting_table.use", pos, -1), |_, q| q.world == world);
+            self.tell_world(world, &protocol::level_sound_event("block.enchanting_table.use", pos, -1));
         }
         self.refresh_enchant_offers(sid);
     }
@@ -246,6 +246,20 @@ impl Server {
 
 fn has_any_enchant(item: &ItemDesc) -> bool {
     (0..=40).any(|id| blocks::enchant_level(item, id) > 0)
+}
+
+/// The words written in runes next to an offer (they mean nothing). The client refuses an empty text.
+fn runes(seed: u32) -> String {
+    const WORDS: [&str; 24] = [
+        "air", "animal", "bless", "cold", "creature", "curse", "darkness", "earth", "elder", "fire", "fresh", "galvanize",
+        "grow", "humanoid", "imbue", "light", "mental", "scrolls", "sphere", "spirit", "twist", "undead", "water", "xyzzy",
+    ];
+    let mut n = seed.wrapping_mul(0x9e37_79b9);
+    let words: Vec<&str> = (0..3).map(|_| {
+        n = n.rotate_left(11).wrapping_mul(0x85eb_ca6b);
+        WORDS[(n >> 8) as usize % WORDS.len()]
+    }).collect();
+    words.join(" ")
 }
 
 fn enchant_options_packet(offers: &[EnchantOffer]) -> Vec<u8> {
@@ -261,7 +275,7 @@ fn enchant_options_packet(offers: &[EnchantOffer]) -> Vec<u8> {
                 w.u8(*lvl);
             }
             w.uvarint(0); // self-activated
-            w.string("");
+            w.string(&runes(o.net_id as u32));
             w.varint(o.net_id);
         }
     })

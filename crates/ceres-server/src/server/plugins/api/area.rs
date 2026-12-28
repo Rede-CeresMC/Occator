@@ -158,7 +158,7 @@ impl Server {
             let pos = place([i / (s.size[1] * s.size[2]), i / s.size[2] % s.size[1], i % s.size[2]]);
             structures::move_tile(&mut tile, pos, turn);
             self.worlds.worlds[world].set_block_entity(pos, tile.clone(), &self.gd);
-            self.broadcast(&protocol::block_actor_data(pos, &tile), |_, q| q.world == world);
+            self.tell_world(world, &protocol::block_actor_data(pos, &tile));
         }
         let size = if turn % 2 == 1 { [s.size[2], s.size[1], s.size[0]] } else { s.size };
         Ok(json!({"size": size, "changed": changed}))

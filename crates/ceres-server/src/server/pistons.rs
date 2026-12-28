@@ -180,7 +180,7 @@ impl Server {
 
     fn piston_set(&mut self, world: usize, pos: [i32; 3], id: i32) {
         if self.worlds.worlds[world].set_block(pos, id, &self.gd) {
-            self.broadcast(&protocol::update_block(pos, id), |_, q| q.world == world);
+            self.tell_world(world, &protocol::update_block(pos, id));
         }
     }
 
@@ -230,12 +230,12 @@ impl Server {
             ("BreakBlocks".into(), Tag::List(3, Vec::new())),
         ]);
         self.worlds.worlds[world].set_block_entity(pos, tile.clone(), &self.gd);
-        self.broadcast(&protocol::block_actor_data(pos, &tile), |_, q| q.world == world);
+        self.tell_world(world, &protocol::block_actor_data(pos, &tile));
     }
 
     fn piston_sound(&mut self, world: usize, pos: [i32; 3], sound: &str) {
         let center = [pos[0] as f32 + 0.5, pos[1] as f32 + 0.5, pos[2] as f32 + 0.5];
-        self.broadcast(&protocol::level_sound_event(sound, center, -1), |_, q| q.world == world);
+        self.tell_world(world, &protocol::level_sound_event(sound, center, -1));
     }
 
     /// Players and mobs standing where a block arrived move one block along.

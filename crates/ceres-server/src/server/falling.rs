@@ -58,7 +58,7 @@ impl Server {
         let eid = self.next_entity_id;
         self.next_entity_id += 1;
         let at = [pos[0] as f32 + 0.5, pos[1] as f32, pos[2] as f32 + 0.5];
-        self.broadcast(&protocol::add_falling_block(eid, at, block), |_, q| q.world == world);
+        self.thing_appears(eid, world, at, protocol::add_falling_block(eid, at, block));
         self.falling.push(FallingBlock { entity_id: eid, world, block, pos: at, speed: 0.0, age: 0 });
     }
 
@@ -102,13 +102,13 @@ impl Server {
                 landed.push(i);
             } else {
                 f.pos[1] = next_y;
-                let pk = protocol::move_actor_absolute(eid, f.pos, false, false);
-                self.broadcast(&pk, |_, q| q.world == world);
+                let pos = f.pos;
+                self.thing_moves(eid, pos, &protocol::move_actor_absolute(eid, pos, false, false));
             }
         }
         for i in landed.into_iter().rev() {
             let f = self.falling.swap_remove(i);
-            self.broadcast(&protocol::remove_actor(f.entity_id), |_, q| q.world == f.world);
+            self.thing_goes(f.entity_id);
             if f.pos[1] < ceres_world::MIN_Y as f32 {
                 continue; // fell out of the world
             }

@@ -193,7 +193,7 @@ impl Server {
                     let (eid, left) = (e.entity_id, e.item.count);
                     if left == 0 {
                         self.items.swap_remove(i);
-                        self.broadcast(&protocol::remove_actor(eid), |_, q| q.world == world);
+                        self.thing_goes(eid);
                     }
                 }
             }

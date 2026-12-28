@@ -168,7 +168,7 @@ impl Server {
         let block = self.worlds.worlds[world].get_block(pos, &self.gd);
         if let Some(sound) = container_sound(self.gd.block_name(block), open) {
             let center = [pos[0] as f32 + 0.5, pos[1] as f32 + 0.5, pos[2] as f32 + 0.5];
-            self.broadcast(&protocol::level_sound_event(sound, center, -1), |_, q| q.world == world);
+            self.tell_world(world, &protocol::level_sound_event(sound, center, -1));
         }
     }
 
@@ -254,7 +254,7 @@ impl Server {
         if lid {
             let viewers = self.container_viewers(world, pos);
             for half in std::iter::once(pos).chain(pair) {
-                self.broadcast(&protocol::block_event(half, 1, viewers as i32), |_, q| q.world == world);
+                self.tell_world(world, &protocol::block_event(half, 1, viewers as i32));
             }
         }
         true
@@ -480,7 +480,7 @@ impl Server {
         if let Some((_, _, true)) = container_kind(self.gd.block_name(block)) {
             let viewers = self.container_viewers(c.world, c.pos);
             for half in std::iter::once(c.pos).chain(c.pair) {
-                self.broadcast(&protocol::block_event(half, 1, viewers as i32), |_, q| q.world == c.world);
+                self.tell_world(c.world, &protocol::block_event(half, 1, viewers as i32));
             }
         }
     }

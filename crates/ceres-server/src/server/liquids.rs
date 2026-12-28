@@ -128,7 +128,7 @@ impl Server {
         if let Some(id) = self.gd.default_block(name) {
             self.change_block(world, pos, id);
             let center = [pos[0] as f32 + 0.5, pos[1] as f32 + 0.5, pos[2] as f32 + 0.5];
-            self.broadcast(&protocol::level_sound_event("fizz", center, -1), |_, q| q.world == world);
+            self.tell_world(world, &protocol::level_sound_event("fizz", center, -1));
         }
         true
     }
@@ -371,7 +371,7 @@ impl Server {
 
     pub(crate) fn liquid_sound(&mut self, world: usize, pos: [i32; 3], sound: &str) {
         let center = [pos[0] as f32 + 0.5, pos[1] as f32 + 0.5, pos[2] as f32 + 0.5];
-        self.broadcast(&protocol::level_sound_event(sound, center, -1), |_, q| q.world == world);
+        self.tell_world(world, &protocol::level_sound_event(sound, center, -1));
     }
 
     pub(crate) fn resync_held(&mut self, sid: SessionId) {

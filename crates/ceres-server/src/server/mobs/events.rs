@@ -371,7 +371,7 @@ impl Server {
             m.love -= 1;
             if m.age % 10 == 0 {
                 let pk = protocol::actor_event(m.entity_id, 21, 0); // hearts
-                self.broadcast(&pk, |_, q| q.world == m.world);
+                self.tell_mob(m, &pk);
             }
         }
         m.love_cooldown = m.love_cooldown.saturating_sub(1);

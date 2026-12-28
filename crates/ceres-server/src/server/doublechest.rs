@@ -51,7 +51,7 @@ impl Server {
             tile.set("pairlead", Tag::Byte(lead as i8));
         }
         w.set_block_entity(pos, tile.clone(), &self.gd);
-        self.broadcast(&protocol::block_actor_data(pos, &tile), |_, q| q.world == world);
+        self.tell_world(world, &protocol::block_actor_data(pos, &tile));
     }
 
     /// A chest was just placed: pair it with a free chest of the same kind beside it.

@@ -275,11 +275,11 @@ impl Server {
                     let air = self.gd.air_id;
                     self.close_container(sid, true);
                     self.change_block(world, pos, air);
-                    self.broadcast(&protocol::level_event(SOUND_ANVIL_BREAK, center, 0), |_, q| q.world == world);
+                    self.tell_world(world, &protocol::level_event(SOUND_ANVIL_BREAK, center, 0));
                     return;
                 }
             }
         }
-        self.broadcast(&protocol::level_event(SOUND_ANVIL_USE, center, 0), |_, q| q.world == world);
+        self.tell_world(world, &protocol::level_event(SOUND_ANVIL_USE, center, 0));
     }
 }

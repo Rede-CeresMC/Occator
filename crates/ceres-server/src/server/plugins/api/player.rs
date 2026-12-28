@@ -121,10 +121,11 @@ impl Server {
             "player.emote" => {
                 let id = super::entity::emote_name(text("emote"))?;
                 let p = &self.players[&sid];
-                let (world, eid) = (p.world, p.entity_id);
+                let eid = p.entity_id;
                 // no xuid: the player's own game plays it too
                 let pk = protocol::emote(eid, &id, 0, "", "", 3);
-                self.broadcast(&pk, |_, q| q.world == world && q.sees(eid));
+                self.tell_watchers(sid, &pk);
+                self.players.get_mut(&sid).unwrap().out.push(pk);
             }
             "player.camera" => {
                 let place = |k: &str| combat::json_vec3(&a[k]);
@@ -280,11 +281,9 @@ impl Server {
             "player.list_name" => {
                 let p = self.players.get_mut(&sid).unwrap();
                 let name = a["name"].as_str().map_or_else(|| p.name.clone(), String::from);
-                let Some(info) = p.info.as_mut().filter(|i| i.name != name) else { return Ok(json!({"ok": true})) };
-                info.name = name;
-                let pks = [protocol::player_list_remove(&info.uuid), protocol::player_list_add(&[info])];
-                for pk in pks {
-                    self.broadcast(&pk, |_, _| true);
+                if p.info.as_ref().is_some_and(|i| i.name != name) {
+                    self.change_info(sid, |info| info.name = name);
+                    self.list_again(sid);
                 }
             }
             "player.close_window" => {
@@ -330,6 +329,7 @@ impl Server {
         let mut unknown = Vec::new();
         let (mut vitals, mut state, mut abilities, mut tag) = (false, false, false, false);
         let mut gamemode = None;
+        let mut hands = false;
         let (before, mut sight) = (self.players[&sid].ext.sight.clone(), false);
         // the limits first: health is held to the new max_health, flying to the new may_fly
         let mut list: Vec<(&String, &Value)> = fields.as_object().into_iter().flatten().collect();
@@ -390,7 +390,10 @@ impl Server {
                     put!(p.fire_ticks, v.as_u64().map(|n| n.min(72_000) as u32), state);
                     p.actor_state.on_fire = p.fire_ticks > 0;
                 }
-                "invisible" => put!(p.actor_state.invisible, b, state),
+                "invisible" => {
+                    put!(p.actor_state.invisible, b, state);
+                    hands = true;
+                }
                 "immobile" => put!(p.actor_state.immobile, b, state),
                 "hide_nametag" => put!(p.actor_state.hide_nametag, b, state),
                 "scale" => put!(p.actor_state.scale, f.map(|f| (f.clamp(0.05, 20.0) * 100.0) as u16), state),
@@ -400,6 +403,16 @@ impl Server {
                 }
                 "score_tag" => put!(p.ext.score_tag, Some(v.as_str().unwrap_or_default().to_string()), tag),
                 "ghost" => put!(p.ext.ghost, b, state),
+                "hide_items" => put!(p.ext.hide_items, b, hands),
+                // ["move", "jump", ...]: null or [] gives them back
+                "locks" => {
+                    let bit = |v: &Value| protocol::INPUT_LOCKS.iter().find(|l| v == l.0).map(|l| l.1).ok_or_else(|| format!("locks: {v} is not camera, move, sneak, jump or dismount"));
+                    let locks = v.as_array().into_iter().flatten().map(bit).try_fold(0, |all, b| b.map(|b| all | b))?;
+                    if p.ext.locks != locks {
+                        p.ext.locks = locks;
+                        p.out.push(protocol::input_locks(locks));
+                    }
+                }
                 k if p.ext.sight.set(k, v) => sight = true,
                 "lock_inventory" => p.ext.lock_inventory = b.unwrap_or(false),
                 "held_slot" => {
@@ -425,14 +438,16 @@ impl Server {
             let pk = p.vitals_with_movement();
             p.out.push(pk);
         }
+        if hands {
+            self.broadcast_equipment(sid);
+        }
         if state {
             self.sync_actor_state(sid);
         }
         if tag {
             let p = &self.players[&sid];
-            let (world, eid) = (p.world, p.entity_id);
-            let pk = protocol::set_actor_metadata(eid, &[protocol::Meta::Str(84, p.ext.score_tag.clone())]);
-            self.broadcast(&pk, |o, q| o != sid && q.world == world && q.sees(eid));
+            let pk = protocol::set_actor_metadata(p.entity_id, &[protocol::Meta::Str(84, p.ext.score_tag.clone())]);
+            self.tell_watchers(sid, &pk);
         }
         Ok(json!({"ok": true, "unknown": unknown}))
     }

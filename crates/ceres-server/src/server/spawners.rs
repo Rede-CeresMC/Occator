@@ -45,7 +45,7 @@ impl Server {
         tag.set("EntityIdentifier", Tag::String(entity));
         tag.set("Delay", Tag::Short(20));
         self.worlds.worlds[world].set_block_entity(clicked, tag.clone(), &self.gd);
-        self.broadcast(&protocol::block_actor_data(clicked, &tag), |_, q| q.world == world);
+        self.tell_world(world, &protocol::block_actor_data(clicked, &tag));
         self.swing_arm(sid);
         if gm != 1 {
             self.consume_held(sid, gm);
@@ -109,7 +109,7 @@ impl Server {
                     }
                 }
                 if made > 0 {
-                    self.broadcast(&protocol::level_event(2004, center, 0), |_, q| q.world == world); // spawn smoke
+                    self.tell_world(world, &protocol::level_event(2004, center, 0)); // spawn smoke
                 }
             }
         }
