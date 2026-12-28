@@ -35,18 +35,19 @@ jobs:
           - { os: windows-2022, name: occator-windows-x64, file: occator.exe }
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
 
       - name: Build
         run: cargo build --release --locked -p ceres-server --bin occator
       - name: Unit tests
-        run: cargo test --release --locked --workspace
+        # not the examples: the crowd of bots only runs on Linux
+        run: cargo test --release --locked --workspace --lib --bins
       - name: It opens
         run: ./target/release/${{ matrix.file }} --version
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         with:
           name: ${{ matrix.name }}
           path: target/release/${{ matrix.file }}
@@ -59,14 +60,24 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v5
+      - uses: actions/checkout@v5
+        with:
+          path: source
       - name: Pack
         run: |
           chmod +x occator-linux-x64/occator
-          tar -C occator-linux-x64 -czf occator-linux-x64.tar.gz occator
-          (cd occator-windows-x64 && zip ../occator-windows-x64.zip occator.exe)
+          for d in occator-linux-x64 occator-windows-x64; do cp source/LICENSE "$d/LICENSE.txt"; done
+          tar -C occator-linux-x64 -czf occator-linux-x64.tar.gz occator LICENSE.txt
+          (cd occator-windows-x64 && zip ../occator-windows-x64.zip occator.exe LICENSE.txt)
           sha256sum *.tar.gz *.zip > SHA256SUMS
       - name: Draft release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft --generate-notes *.tar.gz *.zip SHA256SUMS
+          GH_REPO: ${{ github.repository }}
+        run: |
+          # one made by hand already has its files
+          gh release view "$GITHUB_REF_NAME" && exit 0
+          notes="source/docs/releases/$GITHUB_REF_NAME.md"
+          [ -f "$notes" ] && set -- --notes-file "$notes" || set -- --generate-notes
+          gh release create "$GITHUB_REF_NAME" --draft "$@" *.tar.gz *.zip SHA256SUMS
