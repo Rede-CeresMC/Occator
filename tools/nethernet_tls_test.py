@@ -40,7 +40,8 @@ check(s.recv(100).startswith(b"HTTP/1.1 100"), "the server asks for a body that 
 s.sendall(b"abc"); check(b"503" in s.recv(1000), "and then answers"); s.close()
 
 s = socket.create_connection(("127.0.0.1", port), 5)
-s.sendall(b"\x16\x03\x01" + os.urandom(400)); s.settimeout(5)
+# with its true length: a longer one would, rightly, be waited for
+s.sendall(b"\x16\x03\x01\x01\x90" + os.urandom(400)); s.settimeout(5)
 try: end = s.recv(1000)
 except ConnectionError: end = b""
 check(len(end) < 100, "rubbish that looks like TLS is dropped"); s.close()
