@@ -19,6 +19,8 @@ def check(cond, what):
     ok &= bool(cond)
 
 class Bot(Client):
+    answers_latency = False
+
     def __init__(self, name, lag=0):
         super().__init__(name)
         self.lag, self.inbox = lag, []
@@ -81,7 +83,7 @@ class Bot(Client):
         self.v[0] *= grip; self.v[2] *= grip
 
     def hit(self, eid):
-        pk = uvarint(0x1e) + svarint(0) + bytes(1) + uvarint(3) + uvarint(0) + uvarint(eid) + uvarint(1) + svarint(0)
+        pk = uvarint(0x1e) + svarint(0) + bytes(1) + uvarint(3) + uvarint(0) + uvarint(eid) + svarint(1) + svarint(0)
         self.send(pk + bytes(0 if OLD else 1) + bytes(8) + struct.pack("<fff", *self.pos) + bytes(12))
 
     def run(self, seconds, act, rate=20.0):

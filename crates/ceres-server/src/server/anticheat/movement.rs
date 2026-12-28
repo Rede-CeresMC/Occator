@@ -25,6 +25,8 @@ const PUSH_WITHOUT_ACK: u32 = 50;
 /// How much excess (in blocks) makes a flag.
 const VERTICAL_LIMIT: f32 = 0.5;
 const SIDE_LIMIT: f32 = 0.45;
+/// What the legs may do without a key down, of what they do with one (rounding, small pushes).
+const NO_KEYS: f32 = 0.25;
 /// Average sideways speed of 20 inputs: jumping all the way with a sprint reaches 0.36.
 const WINDOW: usize = 20;
 const WINDOW_LIMIT: f32 = 0.415;
@@ -52,6 +54,8 @@ pub(crate) struct Step {
     pub jump: u8,
     /// slowed down by eating
     pub eating: bool,
+    /// a key or the stick is down (or was, one input ago)
+    pub keys: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -208,9 +212,11 @@ impl Movement {
         let faster = (self.speed.0 / WALK).max(1.0);
         let run = self.speed.0 * 1.3;
         let slip = s.around.slip.max(before.slip).clamp(0.4, 0.99);
-        let mut allowed = old_h * AIR_FRICTION + 0.026 * faster;
+        // without any key down there is only what is left of the last speed
+        let legs = if s.keys { 1.0 } else { NO_KEYS };
+        let mut allowed = old_h * AIR_FRICTION + 0.026 * faster * legs;
         if on_ground {
-            let ground = old_h * slip * AIR_FRICTION + run * (0.6f32 / slip).powi(3);
+            let ground = old_h * slip * AIR_FRICTION + run * (0.6f32 / slip).powi(3) * legs;
             // standing flat for a while there is no air time to blame
             allowed = if self.flat >= 3 { ground } else { allowed.max(ground) };
             if v[1] > 0.25 {
@@ -298,11 +304,13 @@ mod tests {
         m: Movement,
         flags: Vec<Excess>,
         seed: u32,
+        keys: bool,
+        down: bool,
     }
 
     impl Sim {
         fn new() -> Sim {
-            Sim { pos: [0.0; 3], v: [0.0; 3], ground: true, slip: 0.6, speed: 0.1, m: Movement::default(), flags: vec![], seed: 9 }
+            Sim { pos: [0.0; 3], v: [0.0; 3], ground: true, slip: 0.6, speed: 0.1, m: Movement::default(), flags: vec![], seed: 9, keys: true, down: true }
         }
         fn random(&mut self) -> f32 {
             self.seed = self.seed.wrapping_mul(1664525).wrapping_add(1013904223);
@@ -310,11 +318,13 @@ mod tests {
         }
         fn report(&mut self) {
             let around = Around { support: self.pos[1] <= 0.6, loose: false, bouncy: false, slip: self.slip };
-            let s = Step { feet: self.pos, around, speed: self.speed, jump: 0, eating: false };
+            let s = Step { feet: self.pos, around, speed: self.speed, jump: 0, eating: false, keys: self.keys };
             self.flags.extend(self.m.step(&s, |_| false));
         }
         /// One tick: sprinting that way, maybe jumping.
         fn tick(&mut self, yaw: f32, forward: bool, jump: bool) {
+            // the server looks at two inputs together
+            self.keys = std::mem::replace(&mut self.down, forward) || forward;
             let grip = if self.ground { self.slip * 0.91 } else { 0.91 };
             if jump && self.ground {
                 self.v[1] = 0.42;
@@ -468,6 +478,23 @@ mod tests {
     }
 
     #[test]
+    fn walking_without_keys_is_flagged() {
+        let mut s = Sim::new();
+        for t in 0..40 {
+            s.tick(0.0, true, t % 12 == 0);
+        }
+        // the keys up: the client slides to a stop, and that is fine
+        (0..40).for_each(|_| s.tick(0.0, false, false));
+        assert!(s.flags.is_empty(), "{:?}", s.flags);
+        s.keys = false;
+        for _ in 0..40 {
+            s.pos[0] += 0.2; // a normal walk, and nobody is walking
+            s.report();
+        }
+        assert!(s.flags.iter().any(|f| f.check == "speed"));
+    }
+
+    #[test]
     fn ignoring_a_push_is_flagged() {
         let mut s = Sim::new();
         for _ in 0..10 {
@@ -481,5 +508,50 @@ mod tests {
         }
         assert_eq!(s.flags.len(), 1);
         assert_eq!(s.flags[0].check, "velocity");
+    }
+
+    /// Moves recorded from the original game, if there are any at hand:
+    /// `CERES_AC_MOVES=file.jsonl cargo test real_moves -- --nocapture`, one recording a line, with
+    /// `CERES_AC_CHEATERS=name,name` for who was testing cheats in them.
+    #[test]
+    fn real_moves() {
+        let Ok(file) = std::env::var("CERES_AC_MOVES") else { return };
+        let cheaters = std::env::var("CERES_AC_CHEATERS").unwrap_or_default();
+        let mut found: std::collections::BTreeMap<(bool, String), (u32, u32, Vec<String>)> = Default::default();
+        for line in std::fs::read_to_string(file).unwrap().lines() {
+            let r: serde_json::Value = serde_json::from_str(line).unwrap();
+            let cheater = cheaters.split(',').any(|c| r["jogador"] == c);
+            let of = |name: &str| r["bits"].as_array().unwrap().iter().position(|b| b == name).unwrap();
+            let bits = ["support", "soft", "bouncy", "uncertain", "inside", "rebase", "ignored"].map(of);
+            let mut m = Movement::default();
+            let (mut flags, mut before) = (Vec::new(), Vec::new());
+            let rows = r["movimentos"].as_array().unwrap();
+            for (n, row) in rows.iter().enumerate() {
+                let f = |i: usize| row[i].as_f64().unwrap_or(0.0) as f32;
+                let [support, soft, bouncy, uncertain, inside, rebase, ignored] = bits.map(|b| row[8].as_u64().unwrap() >> b & 1 == 1);
+                if rebase || ignored {
+                    m.reset(3);
+                }
+                let pushes: Vec<[f32; 2]> = row[12].as_array().unwrap().iter()
+                    .map(|p| ["h", "vy"].map(|k| p[k].as_f64().unwrap_or(0.0) as f32)).collect();
+                for p in pushes.iter().filter(|p| !before.contains(*p)) {
+                    m.pushed([p[0], p[1], 0.0], n as u32);
+                }
+                before = pushes;
+                let around = Around { support, loose: soft || uncertain || inside, bouncy, slip: f(9) };
+                // the recordings have the speed of a sprint
+                let s = Step { feet: [f(2), f(3), f(4)], around, speed: (f(10) / 1.3).max(0.1), jump: f(11) as u8, eating: false, keys: true };
+                flags.extend(m.step(&s, |_| true).map(|e| format!("{}: {}", e.check, e.detail)));
+            }
+            let kind = r["checagem"].as_str().unwrap().to_string();
+            let sum = found.entry((cheater, kind)).or_default();
+            sum.0 += 1;
+            sum.1 += !flags.is_empty() as u32;
+            sum.2.extend(flags.into_iter().take(2));
+        }
+        for ((cheater, kind), (all, flagged, examples)) in &found {
+            println!("{} {kind}: {flagged} of {all} {:?}", if *cheater { "cheater" } else { "honest " }, &examples[..examples.len().min(3)]);
+        }
+        assert!(found.iter().all(|((cheater, _), s)| *cheater || s.1 == 0));
     }
 }
