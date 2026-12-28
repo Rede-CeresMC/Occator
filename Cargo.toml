@@ -7,7 +7,6 @@ version = "0.1.0"
 edition = "2024"
 license = "GPL-3.0-only"
 repository = "https://github.com/Rede-CeresMC/Occator"
-authors = ["Rede CeresMC"]
 
 [workspace.dependencies]
 ceres-codec = { path = "crates/ceres-codec" }
@@ -17,19 +16,37 @@ ceres-world = { path = "crates/ceres-world" }
 async-trait = "0.1.92"
 base64 = "0.23.1"
 bytes = "1.12.2"
-flate2 = "1.1.11"
+# zlib-rs: pure Rust like the default, and two to three times as fast (chunks, batches, LevelDB)
+flate2 = { version = "1.1.11", default-features = false, features = ["zlib-rs"] }
 p384 = { version = "0.14.0", features = ["ecdsa", "pkcs8"] }
 rand = "0.10.4"
 rtc = { version = "0.21.1", default-features = false }
 rusty-leveldb = "4.0.2"
 serde_json = "1.0.154"
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "net", "io-util", "macros", "sync", "time"] }
+tokio-rustls = { version = "0.26.4", default-features = false, features = ["ring", "tls12"] }
 webrtc = "0.21.1"
 
 [profile.release]
 lto = "thin"
 codegen-units = 1
 
+# to try changes: `cargo build --profile fast` compiles in a fraction of the time; not for a real server
+[profile.fast]
+inherits = "release"
+lto = false
+codegen-units = 16
+incremental = true
+
+# with full optimisation but without the LTO above, the plugin engine overflows the stack
+# (it counts on tail calls); at level 1 it takes its portable way
+[profile.fast.package.wasmi]
+opt-level = 1
+
 # world generation is far too slow unoptimised: always build it optimised
 [profile.dev.package.ceres-worldgen]
 opt-level = 3
+
+# 4.0.2 with one fix (version.rs): looking for a key whose next one was deleted found nothing
+[patch.crates-io]
+rusty-leveldb = { path = "vendor/rusty-leveldb" }
