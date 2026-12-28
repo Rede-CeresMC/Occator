@@ -13,13 +13,15 @@ macro_rules! eprintln {
     ($($t:tt)*) => { crate::say(&format!($($t)*), true) };
 }
 
+pub mod counters;
 pub mod nethernet;
 pub mod raknet;
 pub mod transport;
 
+pub use counters::{LinkStats, NET, Totals};
 pub use nethernet::NetherNetServer;
-pub use raknet::RakNetServer;
-pub use transport::{NetEvent, SessionId, Transport};
+pub use raknet::{Line, RakNetClient, RakNetServer};
+pub use transport::{Mail, NetEvent, SessionId, Transport};
 
 /// Lines a second this crate may write: anybody can make it speak, by sending rubbish to the port.
 const LINES_PER_SECOND: u32 = 40;

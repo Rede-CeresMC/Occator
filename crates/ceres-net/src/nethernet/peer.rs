@@ -11,7 +11,7 @@ const MAX_PENDING: usize = 64;
 
 /// The group an address counts in: the address itself for IPv4, its /64 for IPv6 (one host can
 /// use a whole /64).
-fn address_group(ip: std::net::IpAddr) -> std::net::IpAddr {
+pub(crate) fn address_group(ip: std::net::IpAddr) -> std::net::IpAddr {
     match ip {
         std::net::IpAddr::V4(_) => ip,
         std::net::IpAddr::V6(v6) => {
@@ -29,7 +29,7 @@ pub(crate) struct Handler {
     pub(crate) sid: SessionId,
     pub(crate) peer: SocketAddr,
     pub(crate) sessions: Sessions,
-    pub(crate) ev_tx: Mutex<std_mpsc::Sender<NetEvent>>,
+    pub(crate) events: EventsIn,
     pub(crate) gathered: mpsc::UnboundedSender<()>,
     pub(crate) opened: AtomicBool,
     pub(crate) closed: AtomicBool,
@@ -41,7 +41,7 @@ pub(crate) struct Handler {
 
 impl Handler {
     pub(crate) fn emit(&self, e: NetEvent) {
-        let _ = self.ev_tx.lock().unwrap().send(e);
+        self.events.send(e);
     }
     /// The connection left the "being set up" state (opened or closed).
     pub(crate) fn settle(&self) {
@@ -122,7 +122,11 @@ impl PeerConnectionEventHandler for H {
                     return;
                 }
                 if let Some(s) = h.sessions.lock().unwrap().get_mut(&h.sid) {
-                    s.reliable = Some(dc.clone());
+                    if s.mail.is_none() {
+                        let (tx, rx) = mpsc::unbounded_channel();
+                        s.mail = Some(tx);
+                        tokio::spawn(send_mail(h.sid, dc.clone(), s.max_payload, rx, h.sessions.clone()));
+                    }
                 }
                 h.settle();
                 // opening and closing (handshake timeout) can race: whichever happened, the game
@@ -149,7 +153,11 @@ impl PeerConnectionEventHandler for H {
                             continue; // the game does not use the unreliable channel
                         }
                         match assembler.push(&msg.data) {
-                            Ok(Some(packet)) => h.emit(NetEvent::Packet(h.sid, packet)),
+                            Ok(Some(packet)) => {
+                                counters::add(&NET.batches_in, 1);
+                                counters::add(&NET.batch_bytes_in, packet.len());
+                                h.emit(NetEvent::Packet(h.sid, packet, Instant::now()))
+                            }
                             Ok(None) => {}
                             Err(e) => {
                                 eprintln!("[NetherNet] session {}: {e}", h.sid);
@@ -218,7 +226,7 @@ pub(crate) async fn negotiate(
     peer: SocketAddr,
     host_header: &str,
     sessions: Sessions,
-    ev_tx: std_mpsc::Sender<NetEvent>,
+    events: EventsIn,
 ) -> Result<String, String> {
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
     let identity = identity::client_identity(&offer, now).map_err(|e| format!("invalid identity: {e}"))?;
@@ -238,7 +246,7 @@ pub(crate) async fn negotiate(
         sid,
         peer,
         sessions: sessions.clone(),
-        ev_tx: Mutex::new(ev_tx),
+        events,
         gathered: gather_tx,
         opened: AtomicBool::new(false),
         closed: AtomicBool::new(false),
@@ -297,7 +305,7 @@ pub(crate) async fn negotiate(
     sessions
         .lock()
         .unwrap()
-        .insert(sid, Session { pc: pc.clone(), reliable: None, max_payload: peer_max_message_size(&offer) });
+        .insert(sid, Session { pc: pc.clone(), mail: None, max_payload: peer_max_message_size(&offer) });
     // closed (timed out) while the peer connection was being built: do not keep it around
     if handler.closed.load(Ordering::SeqCst) {
         sessions.lock().unwrap().remove(&sid);
