@@ -8,7 +8,7 @@ use super::*;
 #[derive(Clone)]
 pub(crate) struct PaletteEntry {
     pub(crate) id: i32,
-    pub(crate) disk: Rc<[u8]>,
+    pub(crate) disk: std::sync::Arc<[u8]>,
     /// saved before its look was a state: worked out when the chunk is first sent
     pub(crate) shapeless: bool,
 }
@@ -16,7 +16,81 @@ pub(crate) struct PaletteEntry {
 #[derive(Clone)]
 pub(crate) struct Storage {
     pub(crate) palette: Vec<PaletteEntry>,
-    pub(crate) idx: Box<[u16; 4096]>,
+    idx: Packed,
+}
+
+/// 4096 numbers with only the bits they need: 0, 1, 2, 4, 8 or 16 each. Most sections have a handful
+/// of different blocks, and a world is mostly this.
+#[derive(Clone)]
+struct Packed {
+    bits: u8,
+    words: Box<[u64]>,
+}
+
+impl Packed {
+    fn zeros(bits: u8) -> Packed {
+        Packed { bits, words: vec![0; 64 * bits as usize].into_boxed_slice() }
+    }
+
+    fn bits_for(len: usize) -> u8 {
+        match len {
+            0..=1 => 0,
+            2 => 1,
+            3..=4 => 2,
+            5..=16 => 4,
+            17..=256 => 8,
+            _ => 16,
+        }
+    }
+
+    fn from(all: &[u16; 4096], len: usize) -> Packed {
+        let mut p = Packed::zeros(Packed::bits_for(len));
+        if p.bits > 0 {
+            let each = 64 / p.bits as usize;
+            for (word, values) in p.words.iter_mut().zip(all.chunks(each)) {
+                *word = values.iter().rev().fold(0, |w, v| w << p.bits | *v as u64);
+            }
+        }
+        p
+    }
+
+    fn unpack(&self) -> Box<[u16; 4096]> {
+        let mut all = Box::new([0u16; 4096]);
+        if self.bits > 0 {
+            let (each, mask) = (64 / self.bits as usize, (1u64 << self.bits) - 1);
+            for (values, word) in all.chunks_mut(each).zip(&self.words) {
+                let mut w = *word;
+                for v in values {
+                    *v = (w & mask) as u16;
+                    w >>= self.bits;
+                }
+            }
+        }
+        all
+    }
+
+    fn get(&self, i: usize) -> usize {
+        if self.bits == 0 {
+            return 0;
+        }
+        let each = 64 / self.bits as usize;
+        (self.words[i / each] >> (i % each * self.bits as usize) & ((1u64 << self.bits) - 1)) as usize
+    }
+
+    /// `len`: how many different numbers there are now.
+    fn set(&mut self, i: usize, v: usize, len: usize) {
+        let bits = Packed::bits_for(len);
+        if bits > self.bits {
+            *self = Packed::from(&self.unpack(), len);
+        }
+        if self.bits == 0 {
+            return;
+        }
+        let each = 64 / self.bits as usize;
+        let shift = i % each * self.bits as usize;
+        let word = &mut self.words[i / each];
+        *word = *word & !(((1u64 << self.bits) - 1) << shift) | (v as u64) << shift;
+    }
 }
 
 const BIT_SIZES: [u8; 8] = [1, 2, 3, 4, 5, 6, 8, 16];
@@ -68,7 +142,7 @@ pub(crate) fn pack(w: &mut W, idx: &[u16; 4096], bits: u8) {
 
 impl Storage {
     pub(crate) fn filled(entry: PaletteEntry) -> Storage {
-        Storage { palette: vec![entry], idx: Box::new([0; 4096]) }
+        Storage { palette: vec![entry], idx: Packed::zeros(0) }
     }
 
     /// One layer in disk format (header, words, palette of little-endian NBT states).
@@ -88,12 +162,12 @@ impl Storage {
             let start = r.p;
             let (_, state) = nbt::read_root(r, Flavor::LittleEndian)?;
             let id = gd.lookup_block(&state);
-            palette.push(PaletteEntry { id, disk: Rc::from(&r.b[start..r.p]), shapeless: gd.lacks_shape(&state, id) });
+            palette.push(PaletteEntry { id, disk: std::sync::Arc::from(&r.b[start..r.p]), shapeless: gd.lacks_shape(&state, id) });
         }
         if palette.is_empty() {
             palette.push(gd.entry(gd.air_id));
         }
-        let idx = unpack(words, bits, palette.len());
+        let idx = Packed::from(&unpack(words, bits, palette.len()), palette.len());
         Ok(Storage { palette, idx })
     }
 
@@ -113,17 +187,22 @@ impl Storage {
         Ok(s)
     }
 
+    /// Bytes it takes in memory.
+    pub(crate) fn size(&self) -> usize {
+        self.idx.words.len() * 8 + self.palette.capacity() * size_of::<PaletteEntry>()
+    }
+
     /// (block, saved state, how many) of each block in use.
     pub(crate) fn census(&self) -> Vec<(&PaletteEntry, usize)> {
         let mut n = vec![0; self.palette.len()];
-        for v in self.idx.iter() {
+        for v in self.idx.unpack().iter() {
             n[*v as usize] += 1;
         }
         self.palette.iter().zip(n).filter(|(_, n)| *n > 0).collect()
     }
 
     pub(crate) fn get(&self, i: usize) -> i32 {
-        self.palette[self.idx[i] as usize].id
+        self.palette[self.idx.get(i)].id
     }
 
     pub(crate) fn set(&mut self, i: usize, entry: PaletteEntry) {
@@ -134,7 +213,7 @@ impl Storage {
                 self.palette.len() - 1
             }
         };
-        self.idx[i] = p as u16;
+        self.idx.set(i, p, self.palette.len());
     }
 
     /// The blocks still without their look: (index, block).
@@ -142,7 +221,8 @@ impl Storage {
         if !self.palette.iter().any(|e| e.shapeless) {
             return Vec::new();
         }
-        let blocks = self.idx.iter().enumerate().map(|(i, p)| (i, &self.palette[*p as usize]));
+        let idx = self.idx.unpack();
+        let blocks = idx.iter().enumerate().map(|(i, p)| (i, &self.palette[*p as usize]));
         blocks.filter(|(_, e)| e.shapeless).map(|(i, e)| (i, e.id)).collect()
     }
 
@@ -152,18 +232,20 @@ impl Storage {
             self.palette.push(entry);
             self.palette.len() - 1
         });
-        self.idx[i] = p as u16;
+        self.idx.set(i, p, self.palette.len());
     }
 
     pub(crate) fn only(&self, id: i32) -> bool {
-        let used = self.used();
-        used.iter().all(|u| self.palette[*u].id == id)
+        if self.palette.iter().all(|e| e.id == id) {
+            return true;
+        }
+        self.palette.iter().any(|e| e.id == id) && self.used().iter().all(|u| self.palette[*u].id == id)
     }
 
     /// Palette indices actually referenced, in palette order.
     fn used(&self) -> Vec<usize> {
         let mut seen = vec![false; self.palette.len()];
-        for v in self.idx.iter() {
+        for v in self.idx.unpack().iter() {
             seen[*v as usize] = true;
         }
         (0..self.palette.len()).filter(|i| seen[*i]).collect()
@@ -177,14 +259,14 @@ impl Storage {
             remap[*old] = new as u16;
         }
         let mut idx = Box::new([0u16; 4096]);
-        for (i, v) in self.idx.iter().enumerate() {
+        for (i, v) in self.idx.unpack().iter().enumerate() {
             idx[i] = remap[*v as usize];
         }
         (used.iter().map(|i| &self.palette[*i]).collect(), idx)
     }
 
     /// The same blocks with `gone` changed to `air`.
-    pub(crate) fn without(&self, gone: &std::collections::HashSet<i32>, air: PaletteEntry) -> std::borrow::Cow<'_, Storage> {
+    pub(crate) fn without(&self, gone: &ceres_codec::FastSet<i32>, air: PaletteEntry) -> std::borrow::Cow<'_, Storage> {
         if !self.palette.iter().any(|e| gone.contains(&e.id)) {
             return std::borrow::Cow::Borrowed(self);
         }
@@ -193,11 +275,13 @@ impl Storage {
             s.palette.push(air);
             s.palette.len() - 1
         });
-        for v in s.idx.iter_mut() {
+        let mut idx = s.idx.unpack();
+        for v in idx.iter_mut() {
             if gone.contains(&s.palette[*v as usize].id) {
                 *v = at as u16;
             }
         }
+        s.idx = Packed::from(&idx, s.palette.len());
         std::borrow::Cow::Owned(s)
     }
 
@@ -224,6 +308,33 @@ impl Storage {
         }
         for e in palette {
             w.bytes(&e.disk);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn packed_numbers_come_back() {
+        // more and more different numbers, each written over what was there
+        let mut p = Packed::zeros(0);
+        let mut plain = [0u16; 4096];
+        for step in 0..60_000usize {
+            let len = 1 + step / 100;
+            let (i, v) = (step.wrapping_mul(2_654_435_761) >> 7 & 4095, step % len);
+            p.set(i, v, len);
+            plain[i] = v as u16;
+            if step % 997 == 0 {
+                assert_eq!(*p.unpack(), plain, "step {step}");
+            }
+        }
+        assert!((0..4096).all(|i| p.get(i) == plain[i] as usize));
+        assert_eq!(p.bits, 16);
+        for len in [1, 2, 4, 16, 256, 4096] {
+            let all: [u16; 4096] = std::array::from_fn(|i| (i % len) as u16);
+            assert_eq!(*Packed::from(&all, len).unpack(), all);
         }
     }
 }

@@ -6,12 +6,18 @@ pub struct WorldManager {
     pub root: PathBuf,
     pub worlds: Vec<World>,
     pub default: usize,
+    /// void worlds other than the default one get a place of their own, far from the others
+    pub spread: bool,
+    /// number of the place to try first: a place just left is the last to be used again
+    next_place: usize,
+    /// where the chunks of the maps opened before are, by the stamp of their files
+    known: HashMap<u64, Vec<place::Area>>,
 }
 
 impl WorldManager {
     /// Opens the worlds of the folder: all of them, or only those `wanted` accepts (the default
     /// one always; the others stay on disk until a plugin or a command loads them).
-    pub fn load_all(root: &Path, default_name: &str, wanted: &dyn Fn(&str) -> bool, gd: &GameData) -> Res<WorldManager> {
+    pub fn load_all(root: &Path, default_name: &str, wanted: &dyn Fn(&str) -> bool, spread: bool, gd: &GameData) -> Res<WorldManager> {
         std::fs::create_dir_all(root).map_err(|e| format!("{}: {e}", root.display()))?;
         let mut worlds = Vec::new();
         let mut dirs: Vec<PathBuf> = std::fs::read_dir(root)
@@ -60,7 +66,51 @@ impl WorldManager {
             eprintln!("[Worlds] level-name \"{default_name}\" not found, using \"{}\"", worlds[0].folder);
             0
         });
-        Ok(WorldManager { root: root.to_path_buf(), worlds, default })
+        let mut all = WorldManager { root: root.to_path_buf(), worlds, default, spread, next_place: 0, known: HashMap::new() };
+        for i in 0..all.worlds.len() {
+            all.place(i, None);
+        }
+        Ok(all)
+    }
+
+    /// Finds where to put a world just opened. The default one stays where it is on disk.
+    fn place(&mut self, i: usize, stamp: Option<u64>) {
+        if !self.spread {
+            return;
+        }
+        // terrain without end has no place where it does not meet another world: it stays where it
+        // is and, unless it is the default one, nobody needs to know where its chunks are
+        let endless = !matches!(self.worlds[i].generator, Generator::None);
+        if endless && i != self.default {
+            return;
+        }
+        let w = &mut self.worlds[i];
+        w.areas = match stamp.and_then(|s| self.known.get(&s)) {
+            Some(a) => a.clone(),
+            None => w.read_areas(),
+        };
+        if let Some(s) = stamp {
+            if self.known.len() >= 256 {
+                self.known.clear();
+            }
+            self.known.insert(s, w.areas.clone());
+        }
+        if i == self.default {
+            return;
+        }
+        let spawn = (w.spawn[0] >> 4, w.spawn[2] >> 4);
+        if w.areas.is_empty() {
+            w.areas.push([spawn.0, spawn.0, spawn.1, spawn.1]);
+        }
+        // at start every world is in the list already: only those that have their place count
+        let taken: Vec<place::Area> = self.worlds.iter().enumerate().filter(|(j, o)| *j != i && o.is_open() && (*j == self.default || o.origin != (0, 0))).flat_map(|(_, o)| o.areas()).collect();
+        match place::find_place(&self.worlds[i].areas, spawn, &taken, self.next_place) {
+            Some((origin, next)) => {
+                self.worlds[i].set_origin(origin);
+                self.next_place = next;
+            }
+            None => eprintln!("[Worlds] no free place for \"{}\": it stays at its own coordinates", self.worlds[i].folder),
+        }
     }
 
     pub fn create_world(&mut self, folder: &str, generator: &Generator, gd: &GameData) -> Res<usize> {
@@ -72,12 +122,12 @@ impl WorldManager {
             return Err(format!("the folder \"{folder}\" already exists"));
         }
         let w = World::create(&self.root.join(folder), folder, generator, gd)?;
-        Ok(self.add(w))
+        Ok(self.add(w, None))
     }
 
     /// Puts a world in a free place (one left by an unloaded world) or at the end.
-    fn add(&mut self, w: World) -> usize {
-        match self.worlds.iter().position(|o| !o.is_open()) {
+    fn add(&mut self, w: World, stamp: Option<u64>) -> usize {
+        let i = match self.worlds.iter().position(|o| !o.is_open()) {
             Some(i) => {
                 self.worlds[i] = w;
                 i
@@ -86,7 +136,9 @@ impl WorldManager {
                 self.worlds.push(w);
                 self.worlds.len() - 1
             }
-        }
+        };
+        self.place(i, stamp);
+        i
     }
 
     pub fn index_of(&self, folder: &str) -> Option<usize> {
@@ -112,8 +164,9 @@ impl WorldManager {
         if !dir.join("level.dat").is_file() {
             return Err(format!("there is no world \"{folder}\""));
         }
+        let stamp = if self.spread { place::stamp(&dir) } else { None }; // opening changes the files
         let w = World::open(&dir)?;
-        Ok(self.add(w))
+        Ok(self.add(w, stamp))
     }
 
     /// Copies a world (a map kept as a template) to a new folder. When it is loaded, somebody may be

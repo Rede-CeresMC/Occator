@@ -2,6 +2,7 @@
 //! block entities (0x31) and level.dat persistence.
 
 use crate::data::GameData;
+use ceres_codec::{FastMap};
 use ceres_codec::binary::{R, Res, W};
 use ceres_codec::nbt::{self, Flavor, Tag};
 use ceres_protocol as protocol;
@@ -11,6 +12,7 @@ use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::Arc;
 
 mod chunk;
 mod column;
@@ -19,6 +21,8 @@ pub mod java_gen;
 mod leveldb;
 mod manager;
 mod palette;
+pub mod place;
+mod store;
 
 pub use generator::Generator;
 pub use manager::{WorldManager, valid_folder};
@@ -27,6 +31,7 @@ use chunk::*;
 use column::*;
 use leveldb::*;
 use palette::*;
+use store::{Found, RawColumn, Store};
 
 const MIN_SUBCHUNK: i32 = -4;
 const MAX_SUBCHUNK: i32 = 19;
@@ -44,6 +49,9 @@ const TAG_VERSION_OLD: u8 = 0x76;
 /// ChunkVersion::v1_21_120, what PocketMine-MP and vanilla currently write
 const CHUNK_VERSION: u8 = 42;
 const LEVEL_DAT_VERSION: i32 = 10;
+/// `Generator` in level.dat, and the generator type in StartGame, of a void world: with it, vanilla
+/// leaves every chunk that is not saved empty (1 is normal terrain, 2 flat)
+pub const GENERATOR_VOID: i32 = 5;
 
 const BIOME_PLAINS: i32 = 1;
 
@@ -75,16 +83,24 @@ pub struct World {
     pub weather_ticks: u32,
     pub flat: bool,
     pub void_world: bool,
+    /// chunks added to the saved position to get where the players see it (see place.rs)
+    origin: (i32, i32),
+    /// groups of saved chunks, as on disk
+    areas: Vec<place::Area>,
     level_dat_version: i32,
     level_dat: Tag,
     level_dat_dirty: bool,
     /// None once the world was unloaded (its place in the list stays, empty, to be used again)
-    db: Option<DB>,
+    db: Option<Store>,
+    /// chunks asked for, that the files' thread has not given yet
+    asked: ceres_codec::FastSet<(i32, i32)>,
+    /// changed chunks waiting for their turn to be written (see `save_some`)
+    to_save: Vec<(i32, i32)>,
     /// false: changes stay in memory and `reset` throws them away (match maps)
     pub autosave: bool,
-    columns: HashMap<(i32, i32), Column>,
+    columns: FastMap<(i32, i32), Column>,
     /// compressed LevelChunk batch per chunk and protocol
-    cache: HashMap<(i32, i32), HashMap<(u32, bool), Rc<Vec<u8>>>>,
+    cache: FastMap<(i32, i32), HashMap<(u32, bool), protocol::SharedBatch>>,
     /// for flat worlds: what an ungenerated chunk looks like
     flat_template: Option<Column>,
     /// what chunks that are not on disk yet look like
@@ -101,6 +117,8 @@ pub struct World {
     changes: std::collections::VecDeque<(u64, [i32; 3])>,
     /// tick of the newest change that no longer fit in `changes`
     changes_forgotten: u64,
+    /// chunks somebody could not wait for, read or made on the caller's thread, and the time they took
+    pub at_once: (u32, std::time::Duration),
 }
 
 impl World {
@@ -120,11 +138,11 @@ impl World {
         ];
         let display_name = ld.get("LevelName").and_then(|t| t.as_str()).unwrap_or(&folder).to_string();
         let gen_name = ld.get("generatorName").and_then(|t| t.as_str()).unwrap_or("");
-        let void_world = gen_name.eq_ignore_ascii_case("void");
+        let void_world = geti("Generator") == Some(GENERATOR_VOID as i64) || gen_name.eq_ignore_ascii_case("void");
         let flat = !void_world && (geti("Generator") == Some(2) || gen_name.eq_ignore_ascii_case("flat"));
         let do_daylight_cycle = geti("dodaylightcycle").map(|v| v != 0).unwrap_or(true);
         let generator = Generator::from_level_dat(&ld);
-        let db = DB::open(dir.join("db"), bedrock_options()).map_err(|e| format!("leveldb {}: {e}", dir.display()))?;
+        let db = Store::open(dir).map_err(|e| format!("leveldb {}: {e}", dir.display()))?;
         Ok(World {
             dir: dir.to_path_buf(),
             folder,
@@ -136,14 +154,18 @@ impl World {
             weather_ticks: 0,
             flat,
             void_world,
+            origin: (0, 0),
+            areas: Vec::new(),
             view_distance: None,
             level_dat_version,
             level_dat: ld,
             level_dat_dirty: false,
             db: Some(db),
+            asked: Default::default(),
+            to_save: Vec::new(),
             autosave: true,
-            columns: HashMap::new(),
-            cache: HashMap::new(),
+            columns: FastMap::default(),
+            cache: FastMap::default(),
             flat_template: None,
             generator,
             java: None,
@@ -151,6 +173,7 @@ impl World {
             now: 0,
             changes: Default::default(),
             changes_forgotten: 0,
+            at_once: Default::default(),
         })
     }
 
@@ -191,7 +214,7 @@ impl World {
                 fields.push(("FlatWorldLayers".into(), Tag::String(generator::flat_layers_json(layers, *biome))));
             }
             _ => {
-                fields.push(("Generator".into(), Tag::Int(2)));
+                fields.push(("Generator".into(), Tag::Int(GENERATOR_VOID)));
                 fields.push(("generatorName".into(), Tag::String("void".into())));
             }
         }
@@ -216,9 +239,34 @@ impl World {
         use rusty_leveldb::LdbIterator;
         let mut blocks = std::collections::BTreeMap::new();
         let mut errors = Vec::new();
-        let Some(db) = &mut self.db else { return Err("the world is closed".into()) };
-        let mut it = db.new_iter().map_err(|e| e.to_string())?;
-        while let Some((k, v)) = it.next() {
+        let Some(db) = &self.db else { return Err("the world is closed".into()) };
+        // a piece at a time: a map may not fit in memory
+        let mut after: Vec<u8> = Vec::new();
+        let mut piece = std::collections::VecDeque::new();
+        loop {
+            if piece.is_empty() {
+                let from = std::mem::take(&mut after);
+                piece = db.run(move |db| -> Res<std::collections::VecDeque<(Vec<u8>, Vec<u8>)>> {
+                    let mut it = db.new_iter().map_err(|e| e.to_string())?;
+                    if from.is_empty() {
+                        it.seek_to_first();
+                    } else {
+                        it.seek(&from);
+                    }
+                    let mut out = std::collections::VecDeque::new();
+                    while let Some((k, v)) = it.current() {
+                        if k[..] != from[..] {
+                            out.push_back((k.to_vec(), v.to_vec()));
+                        }
+                        if out.len() >= 4096 || !it.advance() {
+                            break;
+                        }
+                    }
+                    Ok(out)
+                })??;
+            }
+            let Some((k, v)) = piece.pop_front() else { break };
+            after = k.clone();
             // x, z, (dimension), tag, y
             if !matches!(k.len(), 10 | 14) || k[k.len() - 2] != TAG_SUBCHUNK {
                 if matches!(k.len(), 9 | 13) && k[k.len() - 1] == 0x30 {
@@ -257,9 +305,10 @@ impl World {
         if self.db.is_none() || !self.autosave {
             return Ok(());
         }
-        self.level_dat.set("SpawnX", Tag::Int(self.spawn[0]));
+        let [ox, oz] = self.origin();
+        self.level_dat.set("SpawnX", Tag::Int(self.spawn[0] - ox));
         self.level_dat.set("SpawnY", Tag::Int(self.spawn[1]));
-        self.level_dat.set("SpawnZ", Tag::Int(self.spawn[2]));
+        self.level_dat.set("SpawnZ", Tag::Int(self.spawn[2] - oz));
         self.level_dat.set("Time", Tag::Long(self.time));
         self.level_dat.set("dodaylightcycle", Tag::Byte(self.do_daylight_cycle as i8));
         write_level_dat_file(&self.dir.join("level.dat"), self.level_dat_version, &self.level_dat)?;
@@ -313,6 +362,11 @@ impl World {
         self.columns.contains_key(&(pos[0] >> 4, pos[2] >> 4))
     }
 
+    /// Bytes the chunks take in memory, and those of the chunks ready to be sent.
+    pub fn memory(&self) -> (usize, usize) {
+        (self.columns.values().map(Column::size).sum(), self.cache.values().flat_map(|c| c.values()).map(|b| b.size()).sum())
+    }
+
     pub fn loaded_chunk_count(&self) -> usize {
         self.columns.len()
     }
@@ -320,6 +374,7 @@ impl World {
     /// The column at chunk x/z, loading it (or making it from the flat template) if needed.
     fn column(&mut self, x: i32, z: i32, gd: &GameData) -> &mut Column {
         if !self.columns.contains_key(&(x, z)) {
+            let start = std::time::Instant::now();
             let col = match self.load_column(x, z, gd) {
                 Ok(Some(c)) => c,
                 Ok(None) => self.missing_column(x, z, gd),
@@ -329,15 +384,18 @@ impl World {
                 }
             };
             self.columns.insert((x, z), col);
+            self.at_once.0 += 1;
+            self.at_once.1 += start.elapsed();
         }
         self.columns.get_mut(&(x, z)).unwrap()
     }
 
     fn load_column(&mut self, x: i32, z: i32, gd: &GameData) -> Res<Option<Column>> {
-        match self.db.as_mut() {
-            Some(db) => Column::load(db, x, z, gd),
-            None => Ok(None),
-        }
+        let (ox, oz) = self.origin;
+        let Some(db) = &self.db else { return Ok(None) };
+        self.asked.remove(&(x, z)); // it is here before the answer
+        let raw = db.read(x - ox, z - oz)?;
+        raw.map(|raw| Column::at(raw, self.origin, gd)).transpose()
     }
 
     pub fn is_open(&self) -> bool {
@@ -349,6 +407,8 @@ impl World {
         self.columns.clear();
         self.cache.clear();
         self.fluid_ticks.clear();
+        self.asked.clear();
+        self.to_save.clear();
     }
 
     /// Closes the files (saving first when `autosave` is on). What is left is an empty void world
@@ -365,6 +425,8 @@ impl World {
         self.do_daylight_cycle = false;
         self.weather = Weather::Clear;
         self.folder.clear();
+        self.origin = (0, 0);
+        self.areas.clear();
         saved
     }
 
@@ -415,38 +477,53 @@ impl World {
         self.java.as_mut()
     }
 
-    /// Whether chunk x/z can be sent now. A chunk the Java generator still has to make is asked
-    /// for (made on its worker threads) and false is returned until it is done.
-    pub fn chunk_ready(&mut self, x: i32, z: i32, gd: &GameData) -> bool {
-        if self.columns.contains_key(&(x, z)) || !matches!(self.generator, Generator::Java { .. }) {
+    /// Whether chunk x/z is in memory. One that is not is asked for (to the disk and, when it is not
+    /// there, to the Java generator, both on their own threads) and false is returned until it comes.
+    pub fn chunk_ready(&mut self, x: i32, z: i32, gd: &Arc<GameData>) -> bool {
+        if self.columns.contains_key(&(x, z)) {
             return true;
         }
-        if self.java.as_ref().is_some_and(|j| j.is_pending(x, z)) {
-            return false;
+        let Some(db) = &self.db else { return true };
+        if !self.java.as_ref().is_some_and(|j| j.is_pending(x, z)) && self.asked.insert((x, z)) {
+            db.ask((x, z), self.origin, self.generator.clone(), gd.clone());
         }
-        if self.is_saved(x, z) {
-            return true;
-        }
-        match self.java_gen(gd) {
-            Some(j) => {
-                j.request(x, z);
-                false
-            }
-            None => true,
-        }
+        false
     }
 
-    /// Takes in the chunks the workers finished.
-    pub fn poll_generated(&mut self, gd: &GameData) -> usize {
-        let Some(j) = self.java.as_mut() else { return 0 };
-        let done = j.take_done(gd);
-        let n = done.len();
-        for (key, col, ticks) in done {
-            // a chunk made meanwhile on the main thread wins
-            if let std::collections::hash_map::Entry::Vacant(v) = self.columns.entry(key) {
-                v.insert(col);
-                self.fluid_ticks.extend(ticks);
+    /// Takes in the chunks the other threads finished, for at most `budget`.
+    pub fn poll_chunks(&mut self, gd: &Arc<GameData>, budget: std::time::Duration) -> usize {
+        let start = std::time::Instant::now();
+        if let (Some(j), Some(db)) = (self.java.as_mut(), &self.db) {
+            while let Some(p) = j.take_done() {
+                // a chunk made meanwhile on this thread wins
+                if !self.columns.contains_key(&(p.x, p.z)) {
+                    self.asked.insert((p.x, p.z));
+                    db.convert(p, j.converter.clone(), gd.clone());
+                }
             }
+        }
+        let mut n = 0;
+        while !self.asked.is_empty() && start.elapsed() < budget {
+            let Some(Found { key, column, fluid_ticks }) = self.db.as_ref().and_then(|db| db.found()) else { break };
+            if !self.asked.remove(&key) || self.columns.contains_key(&key) {
+                continue;
+            }
+            let mut column = match column {
+                Some(c) => c,
+                None => match self.java_gen(gd) {
+                    Some(j) => {
+                        j.request(key.0, key.1);
+                        continue;
+                    }
+                    None => self.missing_column(key.0, key.1, gd),
+                },
+            };
+            if matches!(self.generator, Generator::Flat { .. }) && !column.on_disk {
+                column.dirty = 0; // see `missing_column`
+            }
+            self.columns.insert(key, column);
+            self.fluid_ticks.extend(fluid_ticks);
+            n += 1;
         }
         n
     }
@@ -461,9 +538,9 @@ impl World {
         }
     }
 
-    /// Ready-to-send batch payload (compression prefix included) for one chunk, for a client on
+    /// Ready-to-send batch for one chunk, for a client on
     /// `protocol`. `bare`: without grass, flowers and the like, for chunks seen from afar.
-    pub fn chunk_batch(&mut self, x: i32, z: i32, gd: &GameData, protocol: u32, bare: bool) -> Rc<Vec<u8>> {
+    pub fn chunk_batch(&mut self, x: i32, z: i32, gd: &GameData, protocol: u32, bare: bool) -> protocol::SharedBatch {
         if let Some(b) = self.cache.get(&(x, z)).and_then(|c| c.get(&(protocol, bare))) {
             return b.clone();
         }
@@ -476,7 +553,7 @@ impl World {
         if let Some(other) = protocol::compat::layout(protocol, &pk) {
             pk = other;
         }
-        let batch = Rc::new(protocol::encode_batch(&[pk], true));
+        let batch = protocol::SharedBatch::new(vec![pk]);
         self.cache.entry((x, z)).or_default().insert((protocol, bare), batch.clone());
         batch
     }
@@ -511,8 +588,9 @@ impl World {
     }
 
     fn is_saved(&mut self, x: i32, z: i32) -> bool {
-        let Some(db) = self.db.as_mut() else { return false };
-        [TAG_VERSION, TAG_VERSION_OLD].into_iter().any(|tag| db.get(&chunk_key(x, z, tag, None)).is_some())
+        let Some(db) = &self.db else { return false };
+        let (x, z) = (x - self.origin.0, z - self.origin.1);
+        db.run(move |db| [TAG_VERSION, TAG_VERSION_OLD].into_iter().any(|tag| db.get(&chunk_key(x, z, tag, None)).is_some())).unwrap_or(false)
     }
 
     /// The biome id at a block position (plains for chunks without biome data).
@@ -611,28 +689,68 @@ impl World {
 
     /// Like `save`, even when `autosave` is off.
     pub fn save_now(&mut self, gd: &GameData) -> Res<usize> {
-        let Some(db) = self.db.as_mut() else { return Ok(0) };
+        self.to_save = self.changed();
+        let n = self.write_chunks(usize::MAX, gd);
+        if self.level_dat_dirty {
+            let _ = self.save_level_dat();
+        }
+        self.flush().map(|_| n)
+    }
+
+    fn changed(&self) -> Vec<(i32, i32)> {
+        self.columns.iter().filter(|(_, c)| c.is_dirty()).map(|(k, _)| *k).collect()
+    }
+
+    /// Hands at most `most` of the chunks waiting in `to_save` to the disk.
+    fn write_chunks(&mut self, most: usize, gd: &GameData) -> usize {
+        let Some(db) = &self.db else { return 0 };
         let mut batch = WriteBatch::default();
         let mut n = 0;
-        for ((x, z), col) in self.columns.iter_mut() {
-            if col.is_dirty() {
-                col.save(&mut batch, *x, *z, gd);
+        while n < most {
+            let Some(key) = self.to_save.pop() else { break };
+            if let Some(col) = self.columns.get_mut(&key).filter(|c| c.is_dirty()) {
+                col.save(&mut batch, key.0, key.1, self.origin, gd);
                 n += 1;
             }
         }
         if n > 0 {
-            db.write(batch, false).map_err(|e| format!("leveldb write: {e}"))?;
-            db.flush().map_err(|e| format!("leveldb flush: {e}"))?;
+            db.write(batch);
         }
-        if self.level_dat_dirty {
-            let _ = self.save_level_dat();
-        }
-        Ok(n)
+        n
     }
 
-    /// Hands to the disk what the database still holds in its own buffer, so its files can be copied.
+    /// The saving of every day, called each tick: every `round` ticks the chunks that changed are
+    /// listed, and until the next list a few of them are written each time.
+    pub fn save_some(&mut self, turn: u64, round: u64, gd: &GameData) -> Res<usize> {
+        if !self.autosave {
+            return Ok(0);
+        }
+        let Some(db) = &self.db else { return Ok(0) };
+        let at = turn % round;
+        if at == 0 {
+            db.trouble()?;
+            self.to_save = self.changed();
+            if self.level_dat_dirty {
+                self.save_level_dat()?;
+            }
+        }
+        if self.to_save.is_empty() {
+            return Ok(0);
+        }
+        // done well before the next list is made
+        let left = (round * 4 / 5).saturating_sub(at).max(1) as usize;
+        Ok(self.write_chunks(self.to_save.len().div_ceil(left), gd))
+    }
+
+    /// Whether the section around this position may hold one of `which` blocks. Chunks not in memory
+    /// hold none.
+    pub fn section_may_have(&self, pos: [i32; 3], which: &ceres_codec::FastSet<i32>) -> bool {
+        self.columns.get(&(pos[0] >> 4, pos[2] >> 4)).is_some_and(|c| c.may_have(pos[1], which))
+    }
+
+    /// Waits until everything handed over is on the disk, so its files can be copied.
     pub fn flush(&mut self) -> Res<()> {
-        self.db.as_mut().map_or(Ok(()), |db| db.flush().map_err(|e| format!("leveldb flush: {e}")))
+        self.db.as_ref().map_or(Ok(()), |db| db.flush())
     }
 
     /// Forgets chunks nobody is near. Changed chunks stay until they have been saved.
@@ -672,5 +790,7 @@ fn write_level_dat_file(path: &Path, version: i32, tag: &Tag) -> Res<()> {
     out.extend_from_slice(&version.to_le_bytes());
     out.extend_from_slice(&(payload.len() as i32).to_le_bytes());
     out.extend_from_slice(&payload);
-    std::fs::write(path, out).map_err(|e| format!("{}: {e}", path.display()))
+    // never half a file: without it the world does not open
+    let tmp = path.with_extension("dat.tmp");
+    std::fs::write(&tmp, out).and_then(|_| std::fs::rename(&tmp, path)).map_err(|e| format!("{}: {e}", path.display()))
 }

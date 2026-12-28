@@ -11,7 +11,7 @@
 //! - fire with nothing under it clings to the solid blocks around;
 //! - redstone dust points at dust, and at what gives power.
 //!
-//! Used when a block changes, and for maps saved before these states existed.
+//! Used when a block changes, and for saved blocks without these states or that join nothing.
 
 use super::*;
 
@@ -43,6 +43,11 @@ fn kind_of(name: &str) -> Option<Kind> {
         _ if n.ends_with("_stairs") => Kind::Stairs,
         _ => return None,
     })
+}
+
+/// Whether a state is one that says which sides a block joins.
+pub(super) fn from_neighbours(state: &str) -> bool {
+    ["minecraft:connection_", "wall_connection_type_", "redstone_"].iter().any(|p| state.starts_with(p) && state != "redstone_signal") || state == "minecraft:corner"
 }
 
 fn is_gate(name: &str) -> bool {
@@ -211,6 +216,19 @@ mod tests {
         let (oak, birch, nether) = (block(&gd, "oak_fence", &[]), block(&gd, "birch_fence", &[]), block(&gd, "nether_brick_fence", &[]));
         let s = shape(&gd, oak, &[([0, 0, -1], birch), ([1, 0, 0], nether), ([0, 0, 1], block(&gd, "stone", &[]))]);
         assert!(on(&s, "north") && !on(&s, "east") && on(&s, "south") && !on(&s, "west"));
+    }
+
+    #[test]
+    fn saved_blocks_that_join_nothing_are_worked_out_again() {
+        let gd = data();
+        let lacks = |id: i32| gd.lacks_shape(&Tag::Compound(vec![("states".into(), gd.block_states[&id].states.clone())]), id);
+        for name in ["iron_bars", "glass_pane", "oak_fence", "cobblestone_wall", "oak_stairs"] {
+            assert!(lacks(block(&gd, name, &[])), "{name}");
+        }
+        assert!(!lacks(block(&gd, "iron_bars", &[("minecraft:connection_east", flag(true))])));
+        assert!(!lacks(block(&gd, "stone", &[])));
+        let bars = block(&gd, "iron_bars", &[]);
+        assert!(on(&shape(&gd, bars, &[([1, 0, 0], bars)]), "east"));
     }
 
     #[test]

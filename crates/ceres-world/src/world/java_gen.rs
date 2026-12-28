@@ -200,75 +200,8 @@ pub fn bedrock_biome(name: &str, temperature: f32, dimension: &str) -> i32 {
     }
 }
 
-/// A world's Java generator: the dimension, its worker threads and the chunks being made.
-pub struct JavaGen {
-    pub dim: Arc<Dimension>,
-    /// terrain workers and the decorating coordinator
-    service: ceres_worldgen::pipeline::ChunkService,
-    pending: HashSet<(i32, i32)>,
-    /// palette id -> Bedrock runtime id
-    blocks: Vec<i32>,
-    /// biome index -> Bedrock biome id
-    biomes: Vec<i32>,
-    eval: Eval,
-}
-
-impl JavaGen {
-    pub fn new(dimension: &str, seed: i64, gd: &GameData) -> Res<JavaGen> {
-        ceres_worldgen::feature::blocks::load(&Path::new(DATA_DIR).join("java_blocks.json"));
-        let dim = Arc::new(Dimension::load(registry(), dimension, seed)?);
-        for m in dim.missing().iter().take(10) {
-            eprintln!("[Worldgen] {dimension}: unknown {m}");
-        }
-        let blocks = (0..dim.palette.len() as u16).map(|i| bedrock_block(&dim.palette.get(i), gd)).collect();
-        let biomes = dim.biomes.names.iter().enumerate().map(|(i, n)| bedrock_biome(n, dim.temperatures.get(i).copied().unwrap_or(0.8), dimension)).collect();
-        // terrain threads (decoration gets half as many more): about half the machine, so the
-        // game (and a client on the same PC) keep their share
-        let threads = (std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2) / 2).clamp(1, 6);
-        let service = ceres_worldgen::pipeline::ChunkService::start(dim.clone(), registry(), seed, threads);
-        Ok(JavaGen { dim, service, pending: HashSet::new(), blocks, biomes, eval: Eval::default() })
-    }
-
-    /// Asks the workers for a chunk (once).
-    pub fn request(&mut self, x: i32, z: i32) {
-        if self.pending.insert((x, z)) {
-            self.service.request(x, z);
-        }
-    }
-
-    pub fn is_pending(&self, x: i32, z: i32) -> bool {
-        self.pending.contains(&(x, z))
-    }
-
-    /// Finished chunks, as columns.
-    pub(crate) fn take_done(&mut self, gd: &GameData) -> Vec<((i32, i32), Column, Vec<[i32; 3]>)> {
-        let mut out = Vec::new();
-        let t = std::time::Instant::now();
-        // a few per tick: converting costs ~4 ms each on the main thread; the rest waits
-        while out.len() < 8 {
-            let Some(p) = self.service.try_recv() else { break };
-            self.pending.remove(&(p.x, p.z));
-            let col = self.to_column(&p, gd);
-            out.push(((p.x, p.z), col, p.fluid_ticks));
-        }
-        if std::env::var_os("WORLDGEN_SYNC_LOG").is_some() && !out.is_empty() {
-            eprintln!("[Worldgen] {} chunks converted on the main thread in {:?}", out.len(), t.elapsed());
-        }
-        out
-    }
-
-    /// Makes a chunk right now on this thread (something needs it immediately).
-    pub(crate) fn generate_now(&mut self, x: i32, z: i32, gd: &GameData) -> Column {
-        let t = std::time::Instant::now();
-        let p = self.dim.generate(x, z, &mut self.eval);
-        let c = self.to_column(&p, gd);
-        if std::env::var_os("WORLDGEN_SYNC_LOG").is_some() {
-            eprintln!("[Worldgen] chunk {x},{z} made on the main thread in {:?}\n{}", t.elapsed(), std::backtrace::Backtrace::force_capture());
-        }
-        c
-    }
-
-    fn to_column(&mut self, p: &ProtoChunk, gd: &GameData) -> Column {
+impl Converter {
+    pub(crate) fn to_column(&mut self, p: &ProtoChunk, gd: &GameData) -> Column {
         // states the decoration added since the last chunk
         while self.blocks.len() < self.dim.palette.len() {
             let i = self.blocks.len() as u16;
@@ -346,6 +279,72 @@ impl JavaGen {
             tag.set("y", Tag::Int(pos[1]));
             tag.set("z", Tag::Int(pos[2]));
             c.block_entities.insert(*pos, tag);
+        }
+        c
+    }
+}
+
+/// A world's Java generator: the dimension, its worker threads and the chunks being made.
+pub struct JavaGen {
+    pub dim: Arc<Dimension>,
+    /// terrain workers and the decorating coordinator
+    service: ceres_worldgen::pipeline::ChunkService,
+    pending: HashSet<(i32, i32)>,
+    pub(crate) converter: Arc<std::sync::Mutex<Converter>>,
+    eval: Eval,
+}
+
+/// Turns what the generator makes into chunks of this server.
+pub(crate) struct Converter {
+    dim: Arc<Dimension>,
+    /// palette id -> Bedrock runtime id
+    blocks: Vec<i32>,
+    /// biome index -> Bedrock biome id
+    biomes: Vec<i32>,
+}
+
+impl JavaGen {
+    pub fn new(dimension: &str, seed: i64, gd: &GameData) -> Res<JavaGen> {
+        ceres_worldgen::feature::blocks::load(&Path::new(DATA_DIR).join("java_blocks.json"));
+        let dim = Arc::new(Dimension::load(registry(), dimension, seed)?);
+        for m in dim.missing().iter().take(10) {
+            eprintln!("[Worldgen] {dimension}: unknown {m}");
+        }
+        let blocks = (0..dim.palette.len() as u16).map(|i| bedrock_block(&dim.palette.get(i), gd)).collect();
+        let biomes = dim.biomes.names.iter().enumerate().map(|(i, n)| bedrock_biome(n, dim.temperatures.get(i).copied().unwrap_or(0.8), dimension)).collect();
+        // terrain threads (decoration gets half as many more): about half the machine, so the
+        // game (and a client on the same PC) keep their share
+        let threads = (std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2) / 2).clamp(1, 6);
+        let service = ceres_worldgen::pipeline::ChunkService::start(dim.clone(), registry(), seed, threads);
+        let converter = Arc::new(std::sync::Mutex::new(Converter { dim: dim.clone(), blocks, biomes }));
+        Ok(JavaGen { dim, service, pending: HashSet::new(), converter, eval: Eval::default() })
+    }
+
+    /// Asks the workers for a chunk (once).
+    pub fn request(&mut self, x: i32, z: i32) {
+        if self.pending.insert((x, z)) {
+            self.service.request(x, z);
+        }
+    }
+
+    pub fn is_pending(&self, x: i32, z: i32) -> bool {
+        self.pending.contains(&(x, z))
+    }
+
+    /// A finished chunk, still to be converted.
+    pub(crate) fn take_done(&mut self) -> Option<ProtoChunk> {
+        let p = self.service.try_recv()?;
+        self.pending.remove(&(p.x, p.z));
+        Some(p)
+    }
+
+    /// Makes a chunk right now on this thread (something needs it immediately).
+    pub(crate) fn generate_now(&mut self, x: i32, z: i32, gd: &GameData) -> Column {
+        let t = std::time::Instant::now();
+        let p = self.dim.generate(x, z, &mut self.eval);
+        let c = self.converter.lock().unwrap().to_column(&p, gd);
+        if std::env::var_os("WORLDGEN_SYNC_LOG").is_some() {
+            eprintln!("[Worldgen] chunk {x},{z} made on the main thread in {:?}\n{}", t.elapsed(), std::backtrace::Backtrace::force_capture());
         }
         c
     }

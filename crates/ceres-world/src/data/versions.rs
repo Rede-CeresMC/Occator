@@ -6,6 +6,7 @@
 
 use super::*;
 use ceres_protocol::compat::BlockIds;
+use std::sync::Arc;
 
 pub(super) fn state_hash(name: &str, states: &Tag) -> i32 {
     let t = Tag::Compound(vec![("name".into(), Tag::String(name.into())), ("states".into(), states.clone())]);
@@ -13,7 +14,7 @@ pub(super) fn state_hash(name: &str, states: &Tag) -> i32 {
 }
 
 /// protocol -> server id -> the client's id, only for the ones that differ.
-pub(super) fn load(path: &Path, block_states: &HashMap<i32, BlockStateInfo>) -> Res<HashMap<u32, BlockIds>> {
+pub(super) fn load(path: &Path, block_states: &FastMap<i32, BlockStateInfo>) -> Res<HashMap<u32, Arc<BlockIds>>> {
     let name = path.display();
     let raw = std::fs::read(path).map_err(|e| format!("{name}: {e}"))?;
     let all: HashMap<String, serde_json::Value> = serde_json::from_slice(&raw).map_err(|e| format!("{name}: {e}"))?;
@@ -47,7 +48,7 @@ pub(super) fn load(path: &Path, block_states: &HashMap<i32, BlockStateInfo>) -> 
             states.sort_by(|a, b| a.0.cmp(&b.0));
             ids.insert(*id, state_hash(&b.name, &Tag::Compound(states)));
         }
-        out.insert(protocol.parse().map_err(|_| format!("{name}: bad protocol {protocol}"))?, BlockIds::new(ids));
+        out.insert(protocol.parse().map_err(|_| format!("{name}: bad protocol {protocol}"))?, Arc::new(BlockIds::new(ids)));
     }
     Ok(out)
 }

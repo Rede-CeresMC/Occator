@@ -2,13 +2,13 @@
 //! every player.
 
 use crate::mods::Mods;
+use ceres_codec::{FastMap, FastSet};
 use ceres_codec::binary::{R, Res, W};
 use ceres_codec::nbt::{self, Flavor, Tag};
 use ceres_protocol::{id, packet};
 use std::collections::HashMap;
 use std::io::Read;
 use std::path::Path;
-use std::rc::Rc;
 
 mod biomes;
 mod blocks;
@@ -43,28 +43,28 @@ pub struct GameData {
     /// state key (see nbt::state_key) -> hashed network runtime id
     pub block_ids: HashMap<String, i32>,
     /// network id -> BlockStateInfo (name + states compound)
-    pub block_states: HashMap<i32, BlockStateInfo>,
+    pub block_states: FastMap<i32, BlockStateInfo>,
     /// "minecraft:stone" -> first/default block runtime id
     pub default_blocks: HashMap<String, i32>,
     /// network id -> little-endian NBT {name, states, version} as stored in worlds
-    pub state_nbt: HashMap<i32, Rc<[u8]>>,
+    pub state_nbt: FastMap<i32, std::sync::Arc<[u8]>>,
     pub air_id: i32,
     /// grass, flowers and the like: left out of chunks seen from afar when a player asks
-    pub small_plants: std::collections::HashSet<i32>,
+    pub small_plants: FastSet<i32>,
     /// what stands for a block nobody knows: never the "update!" block, which shows as an error
     pub fallback_id: i32,
     upgrader: upgrade::Upgrader,
     /// protocol -> the ids of the blocks it knows by another id
-    client_blocks: HashMap<u32, ceres_protocol::compat::BlockIds>,
+    client_blocks: HashMap<u32, std::sync::Arc<ceres_protocol::compat::BlockIds>>,
     /// saved state -> block, for the ones already seen
-    known_states: std::cell::RefCell<HashMap<Vec<u8>, i32>>,
-    unknown_blocks: std::cell::RefCell<Vec<String>>,
+    known_states: std::sync::RwLock<HashMap<Vec<u8>, i32>>,
+    unknown_blocks: std::sync::Mutex<Vec<String>>,
     pub items_by_name: HashMap<String, ItemInfo>,
-    pub items_by_id: HashMap<i16, ItemInfo>,
+    pub items_by_id: FastMap<i16, ItemInfo>,
     /// 0-based creative item net id -> item details
     pub creative_items: Vec<CreativeEntry>,
     /// block runtime id -> matching creative item (for BlockPickRequest and survival drops)
-    pub block_to_item: HashMap<i32, CreativeEntry>,
+    pub block_to_item: FastMap<i32, CreativeEntry>,
     pub block_definitions: Vec<u8>,
     pub block_definition_count: u32,
     pub item_registry: Vec<u8>,
@@ -242,9 +242,9 @@ impl GameData {
         add_new_blocks(&mut palette, &dir.join("block_palette_1.26.70.nbt"))?;
         add_mod_blocks(&mut palette, mods);
         let mut block_ids = HashMap::new();
-        let mut block_states = HashMap::new();
+        let mut block_states = FastMap::default();
         let mut default_blocks = HashMap::new();
-        let mut state_nbt = HashMap::new();
+        let mut state_nbt = FastMap::default();
         for b in palette.get("blocks").and_then(|t| t.as_list()).ok_or("block_palette: no blocks")? {
             let name = b.get("name").and_then(|t| t.as_str()).ok_or("block without name")?;
             let nid = b.get("network_id").and_then(|t| t.as_i64()).ok_or("block without network_id")? as i32;
@@ -259,7 +259,7 @@ impl GameData {
             ]);
             let mut w = W::new();
             nbt::write_root(&mut w, "", &disk, Flavor::LittleEndian);
-            state_nbt.insert(nid, Rc::from(w.0));
+            state_nbt.insert(nid, std::sync::Arc::from(w.0));
         }
         const PLANTS: [&str; 27] = [
             "short_grass", "tall_grass", "fern", "large_fern", "short_dry_grass", "tall_dry_grass", "deadbush", "bush", "firefly_bush", "leaf_litter",
@@ -304,7 +304,7 @@ impl GameData {
             list.push(serde_json::json!({"name": b.id, "id": b.item_id(), "component_based": false, "version": 2}));
         }
         let mut items_by_name = HashMap::with_capacity(list.len());
-        let mut items_by_id = HashMap::with_capacity(list.len());
+        let mut items_by_id = FastMap::default();
         let item_registry = packet(id::ITEM_REGISTRY, |w| {
             w.uvarint(list.len() as u32);
             for it in &list {
@@ -340,7 +340,7 @@ impl GameData {
         let (creative_content, creative_items) = encode_creative(&dir.join("creative_items.json"), &item_ids, &mod_creative)?;
         let creative_item_count = creative_items.len();
 
-        let mut block_to_item: HashMap<i32, CreativeEntry> = HashMap::new();
+        let mut block_to_item: FastMap<i32, CreativeEntry> = FastMap::default();
         for ce in &creative_items {
             if ce.block_runtime_id != 0 {
                 block_to_item.entry(ce.block_runtime_id).or_insert_with(|| ce.clone());
@@ -458,11 +458,11 @@ impl GameData {
     /// The block a saved state is today: the exact one, whatever version saved it, or the closest.
     pub fn lookup_block(&self, state: &Tag) -> i32 {
         let key = nbt::to_le(state);
-        if let Some(id) = self.known_states.borrow().get(&key) {
+        if let Some(id) = self.known_states.read().unwrap().get(&key) {
             return *id;
         }
         let id = self.resolve_block(state);
-        self.known_states.borrow_mut().insert(key, id);
+        self.known_states.write().unwrap().insert(key, id);
         id
     }
 
@@ -487,19 +487,24 @@ impl GameData {
             Some(id) => (id, "the closest state is used"),
             None => (self.fallback_id, "stone is used"),
         };
-        self.unknown_blocks.borrow_mut().push(format!("{} -> {now}", nbt::state_key(&name, Some(&states))));
+        self.unknown_blocks.lock().unwrap().push(format!("{} -> {now}", nbt::state_key(&name, Some(&states))));
         id
     }
 
     /// The ids a client on `protocol` knows some blocks by.
-    pub fn client_blocks(&self, protocol: u32) -> &ceres_protocol::compat::BlockIds {
+    pub fn client_blocks(&self, protocol: u32) -> &std::sync::Arc<ceres_protocol::compat::BlockIds> {
         &self.client_blocks[&protocol]
     }
 
-    /// Whether a saved state is from before the states its neighbours give it existed.
+    /// Whether a saved block still needs the states its neighbours give it: they are missing (saved
+    /// before they existed) or all say it stands alone, as other servers write them.
     pub(crate) fn lacks_shape(&self, saved: &Tag, id: i32) -> bool {
-        let now = &self.block_states[&id].states;
-        self.has_shape(id) && now.as_compound().unwrap_or(&[]).iter().any(|(k, _)| saved.get("states").and_then(|s| s.get(k)).is_none())
+        if !self.has_shape(id) {
+            return false;
+        }
+        let now = self.block_states[&id].states.as_compound().unwrap_or(&[]);
+        let missing = now.iter().any(|(k, _)| saved.get("states").and_then(|s| s.get(k)).is_none());
+        missing || now.iter().filter(|(k, _)| shape::from_neighbours(k)).all(|(_, v)| v.as_str() == Some("none") || v.as_i64() == Some(0))
     }
 
     fn states_of(&self, name: &str) -> Vec<i32> {
@@ -508,7 +513,7 @@ impl GameData {
 
     /// Saved blocks no table knows, since the last call (each once).
     pub fn take_unknown_blocks(&self) -> Vec<String> {
-        std::mem::take(&mut self.unknown_blocks.borrow_mut())
+        std::mem::take(&mut self.unknown_blocks.lock().unwrap())
     }
 
     /// The block of a numeric id and meta (worlds from before 1.2.13).

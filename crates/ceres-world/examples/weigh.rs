@@ -68,7 +68,7 @@ fn main() {
             }
             if any {
                 chunks += 1;
-                bytes += w.chunk_batch(x, z, &gd, ceres_protocol::PROTOCOL, false).len();
+                bytes += w.chunk_batch(x, z, &gd, ceres_protocol::PROTOCOL, false).bytes().len();
             }
         }
     }

@@ -192,7 +192,7 @@ impl Generator {
     /// The generator of a world from its level.dat.
     pub fn from_level_dat(ld: &Tag) -> Generator {
         let name = ld.get("generatorName").and_then(|t| t.as_str()).unwrap_or("");
-        if name.eq_ignore_ascii_case("void") {
+        if name.eq_ignore_ascii_case("void") || ld.get("Generator").and_then(|t| t.as_i64()) == Some(GENERATOR_VOID as i64) {
             return Generator::None;
         }
         if name.eq_ignore_ascii_case("occator_java") {

@@ -85,29 +85,55 @@ impl Column {
         }
     }
 
+    /// Bytes it takes in memory, more or less.
+    pub(crate) fn size(&self) -> usize {
+        size_of::<Column>()
+            + self.subs.capacity() * size_of::<Option<SubChunk>>()
+            + self.subs.iter().flatten().flat_map(|s| &s.layers).map(|l| l.size() + size_of::<Storage>()).sum::<usize>()
+            + self.biomes.as_ref().map_or(0, Vec::len)
+            + self.entities_raw.as_ref().map_or(0, Vec::len)
+            + self.block_entities.len() * 600
+    }
+
     pub(crate) fn is_dirty(&self) -> bool {
         self.dirty != 0 || self.block_entities_dirty
     }
 
-    pub(crate) fn load(db: &mut DB, x: i32, z: i32, gd: &GameData) -> Res<Option<Column>> {
-        if db.get(&chunk_key(x, z, TAG_VERSION, None)).is_none()
-            && db.get(&chunk_key(x, z, TAG_VERSION_OLD, None)).is_none()
-        {
-            return Ok(None);
+    /// A saved chunk of a world whose saved positions are `origin` chunks away.
+    pub(crate) fn at(raw: RawColumn, origin: (i32, i32), gd: &GameData) -> Res<Column> {
+        let mut c = Column::from_disk(raw, gd)?;
+        if origin != (0, 0) {
+            c.move_block_entities(origin.0 * 16, origin.1 * 16);
         }
+        Ok(c)
+    }
+
+    fn from_disk(raw: RawColumn, gd: &GameData) -> Res<Column> {
         let mut c = Column::empty();
         c.on_disk = true;
-        for (i, y) in (MIN_SUBCHUNK..=MAX_SUBCHUNK).enumerate() {
-            if let Some(d) = db.get(&chunk_key(x, z, TAG_SUBCHUNK, Some(y as i8))) {
-                c.subs[i] = SubChunk::read_disk(&d, gd)?;
-            }
+        for (i, d) in &raw.subs {
+            c.subs[*i] = SubChunk::read_disk(d, gd)?;
         }
-        c.biomes = db.get(&chunk_key(x, z, TAG_DATA_3D, None)).map(|b| b.to_vec());
-        if let Some(be) = db.get(&chunk_key(x, z, TAG_BLOCK_ENTITIES, None)) {
-            c.block_entities = decode_block_entities(&be);
-        }
-        c.entities_raw = db.get(&chunk_key(x, z, TAG_ENTITIES, None)).map(|b| b.to_vec());
-        Ok(Some(c))
+        c.biomes = raw.biomes;
+        c.block_entities = raw.block_entities.map(|b| decode_block_entities(&b)).unwrap_or_default();
+        c.entities_raw = raw.entities;
+        Ok(c)
+    }
+
+    /// Whether the section with this height holds, or held a moment ago, one of `which` blocks.
+    pub(crate) fn may_have(&self, y: i32, which: &ceres_codec::FastSet<i32>) -> bool {
+        Column::sub_index(y).and_then(|s| self.subs[s].as_ref()).and_then(|s| s.layers.first()).is_some_and(|l| l.palette.iter().any(|e| which.contains(&e.id)))
+    }
+
+    pub(crate) fn move_block_entities(&mut self, dx: i32, dz: i32) {
+        let old = std::mem::take(&mut self.block_entities);
+        self.block_entities = old
+            .into_iter()
+            .map(|(p, mut t)| {
+                place::move_block_entity(&mut t, dx, dz);
+                ([p[0] + dx, p[1], p[2] + dz], t)
+            })
+            .collect();
     }
 
     fn sub_index(y: i32) -> Option<usize> {
@@ -189,8 +215,10 @@ impl Column {
         (count as u32, w.0)
     }
 
-    /// Writes the changed subchunks, block entities, and preserved chunk data.
-    pub(crate) fn save(&mut self, batch: &mut rusty_leveldb::WriteBatch, x: i32, z: i32, gd: &GameData) {
+    /// Writes the changed subchunks, block entities, and preserved chunk data. The world has its
+    /// `origin` (in chunks) taken off: on disk it stays where it always was.
+    pub(crate) fn save(&mut self, batch: &mut rusty_leveldb::WriteBatch, x: i32, z: i32, origin: (i32, i32), gd: &GameData) {
+        let (x, z) = (x - origin.0, z - origin.1);
         let new = !self.on_disk;
         if new {
             batch.put(&chunk_key(x, z, TAG_VERSION, None), &[CHUNK_VERSION]);
@@ -233,7 +261,9 @@ impl Column {
             } else {
                 let mut w = W::with_capacity(1024);
                 for tag in self.block_entities.values() {
-                    nbt::write_root(&mut w, "", tag, Flavor::LittleEndian);
+                    let mut tag = tag.clone();
+                    place::move_block_entity(&mut tag, -origin.0 * 16, -origin.1 * 16);
+                    nbt::write_root(&mut w, "", &tag, Flavor::LittleEndian);
                 }
                 batch.put(&key, &w.0);
             }
