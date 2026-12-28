@@ -1,0 +1,72 @@
+# Compiles the server for Linux and Windows and runs its unit tests. Each run leaves the executables
+# to download at the bottom of its page; a tag like v0.2.0 also makes a draft release with them, that
+# somebody has to look at and publish.
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+    paths:
+      - "crates/**"
+      - "vendor/**"
+      - "data/**"
+      - "Cargo.*"
+      - "server.properties.example"
+      - ".github/workflows/build.yml"
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # an old system on purpose: what is made there also runs on newer ones
+          - { os: ubuntu-22.04, name: occator-linux-x64, file: occator }
+          - { os: windows-2022, name: occator-windows-x64, file: occator.exe }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build
+        run: cargo build --release --locked -p ceres-server --bin occator
+      - name: Unit tests
+        run: cargo test --release --locked --workspace
+      - name: It opens
+        run: ./target/release/${{ matrix.file }} --version
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.name }}
+          path: target/release/${{ matrix.file }}
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+      - name: Pack
+        run: |
+          chmod +x occator-linux-x64/occator
+          tar -C occator-linux-x64 -czf occator-linux-x64.tar.gz occator
+          (cd occator-windows-x64 && zip ../occator-windows-x64.zip occator.exe)
+          sha256sum *.tar.gz *.zip > SHA256SUMS
+      - name: Draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft --generate-notes *.tar.gz *.zip SHA256SUMS
