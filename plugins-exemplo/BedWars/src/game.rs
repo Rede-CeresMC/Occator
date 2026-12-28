@@ -827,7 +827,7 @@ impl Game {
                 self.beds_gone_at = Some(self.clock);
                 self.say("§c§lTodas as camas foram destruídas! §eA morte súbita começa em 1 minuto.");
                 self.title("§c§lFIM DAS CAMAS!", "§eMorte súbita em 1 minuto!");
-                self.sound("mob.ghast.scream", 1.0);
+                self.sound("block.bell.hit", 0.9);
                 self.drop_away();
             }
             Event::End => {
@@ -1224,10 +1224,8 @@ impl Game {
         for m in &self.members {
             if m.team == team {
                 m.player.send_title_timed("§c§lCAMA DESTRUÍDA!", "§fVocê não vai mais ressurgir!", 5, 60, 10);
-                m.player.play_sound("mob.wither.death", 1.0, 1.0);
-            } else {
-                m.player.play_sound("mob.enderdragon.growl", 0.7, 1.0);
             }
+            m.player.play_sound("mob.ghast.charge", 1.0, 1.0);
         }
         self.drop_away();
         self.draw_board();
@@ -1488,7 +1486,7 @@ impl Game {
                 self.remove_bed(team);
             }
             self.say(&format!("§c§lTIME ELIMINADO! §r§7O time {}{} §7está fora.", c.code, c.name));
-            self.sound("mob.enderdragon.death", 1.0);
+            self.sound("respawn_anchor.deplete", 1.0);
         }
         let alive: Vec<usize> = (0..self.teams.len()).filter(|t| self.standing(*t) > 0).collect();
         if alive.len() <= 1 && !(self.training && alive.len() == 1) {
@@ -1521,7 +1519,7 @@ impl Game {
             }
             let (title, sound) = match winner {
                 Some(_) if won => ("§6§lVITÓRIA!", "random.totem"),
-                Some(_) => ("§c§lDERROTA", "mob.wither.death"),
+                Some(_) => ("§c§lDERROTA", "beacon.deactivate"),
                 None => ("§e§lEMPATE", "random.levelup"),
             };
             m.player.close_menu();

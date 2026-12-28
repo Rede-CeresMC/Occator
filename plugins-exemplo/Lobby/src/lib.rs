@@ -116,7 +116,7 @@ impl Lobby {
                 (true, Some(saved)) if n["png"].is_null() => Entity::person_saved(saved),
                 _ => Entity::person_png(&text(&n["png"]), false),
             };
-            let look = look.scale(n["scale"].as_f64().unwrap_or(1.0) as f32).facing(n["yaw"].as_f64().unwrap_or(0.0) as f32, 0.0).name(&if plate { String::new() } else { text(&n["title"]) });
+            let look = look.seen_from(n["range"].as_f64().unwrap_or(128.0) as f32).scale(n["scale"].as_f64().unwrap_or(1.0) as f32).facing(n["yaw"].as_f64().unwrap_or(0.0) as f32, 0.0).name(&if plate { String::new() } else { text(&n["title"]) });
             match look.spawn(&world, point(&n["pos"])) {
                 Ok(entity) => self.npcs.push(Npc {
                     entity,

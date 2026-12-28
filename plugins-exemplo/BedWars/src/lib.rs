@@ -459,8 +459,13 @@ impl Plugin for BedWars {
                 }
             }
             "tempo" => {
-                if let (Some(g), Ok(second)) = (self.game_of(player), arg(1).parse()) {
-                    g.skip_to(second);
+                let Some(g) = self.game_of(player) else { return player.send_message("§cEntre em uma partida primeiro.") };
+                match arg(1).parse() {
+                    Ok(second) => {
+                        g.skip_to(second);
+                        player.send_message(&format!("§aA partida foi para o segundo {second}."));
+                    }
+                    Err(_) => player.send_message("§cO segundo precisa ser um número a partir de 0."),
                 }
             }
             "favoritos" => self.edit_favorites(player),
@@ -472,9 +477,8 @@ impl Plugin for BedWars {
                 None => player.send_message("§cEntre em uma partida primeiro."),
             },
             "loja" => {
-                if let Some(g) = self.game_of(player) {
-                    g.open_shop_for(player, arg(1) == "melhorias");
-                }
+                let Some(g) = self.game_of(player) else { return player.send_message("§cEntre em uma partida primeiro.") };
+                g.open_shop_for(player, arg(1) == "melhorias");
             }
             _ => self.open_menu(player),
         }
