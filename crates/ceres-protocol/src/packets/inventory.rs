@@ -31,9 +31,10 @@ pub mod use_item_action {
 }
 
 pub mod entity_use_action {
-    pub const INTERACT: u32 = 0;
-    pub const ATTACK: u32 = 1;
-    pub const ITEM_INTERACT: u32 = 2;
+    pub const INTERACT: i32 = 0;
+    pub const ATTACK: i32 = 1;
+    /// using the held item on a body
+    pub const ITEM_INTERACT: i32 = 2;
 }
 
 pub mod block_action {
@@ -205,6 +206,8 @@ pub fn read_block_pick_request(r: &mut R) -> Res<([i32; 3], bool, u8)> {
 #[derive(Debug, Clone)]
 pub struct UseItem {
     pub action: i32,
+    /// 1: the player pressed the button; 2: held down, the game repeats it
+    pub trigger: u8,
     pub block_pos: [i32; 3],
     pub face: u8,
     pub hotbar_slot: i32,
@@ -218,7 +221,8 @@ pub struct UseItem {
 pub enum InvTransaction {
     UseItem(UseItem),
     Drop { slot: u8, count: u16, expected: ItemDesc },
-    UseOnEntity { target_eid: i64, action: u32, hotbar_slot: i32 },
+    /// `player_pos`: the eyes of the player; `click_pos`: the point of the body they hit, in the world
+    UseOnEntity { target_eid: i64, action: i32, hotbar_slot: i32, item: ItemDesc, player_pos: [f32; 3], click_pos: [f32; 3] },
     /// let go of the use button (bow, eating)
     Release,
     Mismatch,
@@ -272,7 +276,7 @@ fn read_net_actions(r: &mut R) -> Res<Vec<NetInvAction>> {
 fn read_use_item_body(r: &mut R, legacy: bool) -> Res<UseItem> {
     let _ = read_net_actions(r)?;
     let action = if legacy { r.uvarint()? as i32 } else { r.varint()? };
-    r.u8()?; // trigger type
+    let trigger = r.u8()?;
     let block_pos = read_block_pos(r)?;
     let face = r.u8()?;
     let hotbar_slot = r.varint()?;
@@ -283,7 +287,7 @@ fn read_use_item_body(r: &mut R, legacy: bool) -> Res<UseItem> {
     let block_runtime_id = r.uvarint()? as i32;
     r.u8()?; // client interact prediction
     r.u8()?; // client cooldown state
-    Ok(UseItem { action, block_pos, face, hotbar_slot, item, player_pos, click_pos, block_runtime_id })
+    Ok(UseItem { action, trigger, block_pos, face, hotbar_slot, item, player_pos, click_pos, block_runtime_id })
 }
 
 fn skip_changed_slots(r: &mut R) -> Res<()> {
@@ -328,15 +332,18 @@ pub fn read_inventory_transaction(r: &mut R, hand_slot: bool) -> Res<Option<InvT
         3 => {
             let _ = read_net_actions(r)?;
             let target_eid = r.uvarlong()? as i64;
-            let action = r.uvarint()?;
+            // zigzag, like the action of a block click; 1.26.50 clients may write it plain (1 is a hit in both)
+            let action = match r.varint()? {
+                -1 if !hand_slot => entity_use_action::ATTACK,
+                a => a,
+            };
             let hotbar_slot = r.varint()?;
             if hand_slot {
                 r.u8()?; // hand slot (2225+)
             }
-            let _item = read_item(r)?;
-            let _player_pos = read_vec3(r)?;
-            let _click_pos = read_vec3(r)?;
-            Ok(Some(InvTransaction::UseOnEntity { target_eid, action, hotbar_slot }))
+            let item = read_item(r)?;
+            let (player_pos, click_pos) = (read_vec3(r)?, read_vec3(r)?);
+            Ok(Some(InvTransaction::UseOnEntity { target_eid, action, hotbar_slot, item, player_pos, click_pos }))
         }
         4 => Ok(Some(InvTransaction::Release)),
         _ => Ok(None),
@@ -347,7 +354,18 @@ pub fn read_inventory_transaction(r: &mut R, hand_slot: bool) -> Res<Option<InvT
 #[derive(Debug, Default)]
 pub struct AuthInputTail {
     pub flags: Vec<i32>,
+    /// 1 mouse, 2 touch, 3 gamepad
+    pub mode: u32,
+    /// pitch and yaw of the ray that picks blocks and entities (on a touch screen, the finger's)
+    pub pointing: [f32; 2],
+    /// where the camera looks; None: not told
+    pub camera: Option<[f32; 3]>,
+    /// the keys or the stick before the game touches them (sideways, forward)
+    pub raw_move: Option<[f32; 2]>,
+    /// the clock of the client
     pub tick: u64,
+    /// how the client says it moves
+    pub delta: [f32; 3],
     pub use_item: Option<UseItem>,
     pub stack_request: Option<StackRequest>,
     /// (action, block position, face)
@@ -360,6 +378,21 @@ impl AuthInputTail {
     }
 }
 
+fn read_auth_input_end(r: &mut R, tail: &mut AuthInputTail) -> Res<()> {
+    if r.bool()? {
+        (r.f32_le()?, r.f32_le()?); // rotation of the vehicle
+    }
+    if r.bool()? {
+        r.varlong()?; // the vehicle this client moves
+    }
+    (r.f32_le()?, r.f32_le()?); // the stick, after the game
+    let camera = read_vec3(r)?;
+    let raw = [r.f32_le()?, r.f32_le()?];
+    tail.camera = Some(camera).filter(|c| c.iter().all(|v| v.is_finite()) && *c != [0.0; 3]);
+    tail.raw_move = Some(raw);
+    Ok(())
+}
+
 /// Reads PlayerAuthInput from the field right after the head yaw.
 /// `legacy`: a 1.26.50/52 client (protocol 2193; see read_use_item_body).
 pub fn read_auth_input_tail(r: &mut R, legacy: bool) -> Res<AuthInputTail> {
@@ -368,13 +401,12 @@ pub fn read_auth_input_tail(r: &mut R, legacy: bool) -> Res<AuthInputTail> {
     for _ in 0..flag_count {
         tail.flags.push(r.varint()?);
     }
-    r.uvarint()?; // input mode
+    tail.mode = r.uvarint()?;
     r.uvarint()?; // play mode
     r.varint()?; // interaction mode
-    r.f32_le()?; // interact rotation
-    r.f32_le()?;
+    tail.pointing = [r.f32_le()?, r.f32_le()?];
     tail.tick = r.uvarlong()?;
-    read_vec3(r)?; // delta
+    tail.delta = read_vec3(r)?;
     if r.bool()? {
         let request_id = r.varint()?;
         if r.bool()? && request_id < -1 && request_id & 1 == 0 {
@@ -402,6 +434,8 @@ pub fn read_auth_input_tail(r: &mut R, legacy: bool) -> Res<AuthInputTail> {
             tail.block_actions.push((action, pos, face));
         }
     }
+    // nothing the game needs is past here: what cannot be read is only not known
+    let _ = read_auth_input_end(r, &mut tail);
     Ok(tail)
 }
 

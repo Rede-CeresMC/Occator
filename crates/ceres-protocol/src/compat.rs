@@ -33,6 +33,7 @@
 use crate::id;
 use crate::mp;
 use ceres_codec::binary::{R, W};
+use ceres_codec::FastMap;
 use std::collections::HashMap;
 
 pub const PROTOCOL_2193: u32 = 2193;
@@ -50,26 +51,20 @@ pub fn supported(protocol: u32) -> bool {
 /// Game versions the server accepts, newest first (for messages).
 pub const VERSIONS: &str = "1.26.70, 1.26.60, 1.26.50";
 
-/// Rewrites, in place, the 2225 packets of a batch for a player on `protocol`, who knows some
-/// blocks by other ids.
-pub fn rewrite_all(protocol: u32, packets: &mut [Vec<u8>], ids: &BlockIds) {
-    for pk in packets.iter_mut() {
-        if let Some(v) = ids.rewrite(pk) {
-            *pk = v;
-        }
-        if let Some(v) = layout(protocol, pk) {
-            *pk = v;
-        }
-    }
+/// A 2225 packet as a player on `protocol`, who knows some blocks by other ids, must get it.
+/// `None` = unchanged.
+pub fn rewrite(protocol: u32, pk: &[u8], ids: &BlockIds) -> Option<Vec<u8>> {
+    let blocks = ids.rewrite(pk);
+    layout(protocol, blocks.as_deref().unwrap_or(pk)).or(blocks)
 }
 
 /// Block ids that change from the server to a client of another version.
 #[derive(Default)]
-pub struct BlockIds(HashMap<i32, i32>);
+pub struct BlockIds(FastMap<i32, i32>);
 
 impl BlockIds {
     pub fn new(ids: HashMap<i32, i32>) -> BlockIds {
-        BlockIds(ids)
+        BlockIds(ids.into_iter().collect())
     }
 
     pub fn get(&self, id: i32) -> i32 {
@@ -226,7 +221,7 @@ fn own_version(pk: &mut [u8], own: &[u8]) -> bool {
 }
 
 const TRANSFER: u32 = 0x55;
-const PLAY_SOUND: u32 = 0x56;
+use crate::PLAY_SOUND;
 
 /// 2225 packet -> 2259 bytes. `None` = the packet is the same in both protocols (or could not be
 /// read, in which case it goes unchanged).

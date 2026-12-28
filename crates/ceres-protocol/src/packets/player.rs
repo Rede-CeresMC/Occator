@@ -70,7 +70,7 @@ pub struct ActorState {
     pub unseen: bool,
     /// bubbles of the visible effects (see [`pack_effects`])
     pub effects: i64,
-    /// set by plugins: not drawn (items in hand and armor still are)
+    /// set by plugins: not drawn, nor what is in the hands, the armor and the dust of sprinting
     pub invisible: bool,
     /// set by plugins: the client does not let the player move
     pub immobile: bool,
@@ -92,6 +92,17 @@ impl ActorState {
         }
     }
 
+    /// Not drawn at all, by a plugin or by the effect.
+    pub fn hidden(&self) -> bool {
+        self.invisible || self.unseen
+    }
+
+    /// What the others are told: who is not drawn does not sprint either, as the dust raised would
+    /// show where they are. The player itself gets the real state: it would stop running.
+    pub fn as_others_see(&self) -> ActorState {
+        ActorState { sprinting: self.sprinting && !self.hidden(), ..*self }
+    }
+
     pub fn scale_factor(&self) -> f32 {
         if self.scale == 0 { 1.0 } else { self.scale as f32 / 100.0 }
     }
@@ -110,7 +121,8 @@ pub const MAX_AIR_SUPPLY: i16 = 300;
 
 impl ActorState {
     fn flags(&self) -> (i64, i64) {
-        let mut f1: i64 = (1 << 14) | (1 << 15) | (1 << 48) | (1 << 49);
+        // 19 (CAN_CLIMB): without it the game treats ladders and vines as air
+        let mut f1: i64 = (1 << 14) | (1 << 15) | (1 << 19) | (1 << 48) | (1 << 49);
         let mut f2: i64 = 0;
         if self.air_lost == 0 {
             f1 |= 1 << 35; // BREATHING: no bubbles shown
@@ -127,7 +139,7 @@ impl ActorState {
         if self.using_item {
             f1 |= 1 << 4;
         }
-        if self.invisible || self.unseen {
+        if self.hidden() {
             f1 |= 1 << 5;
         }
         if self.spinning {
@@ -188,6 +200,13 @@ pub struct PlayerInfo {
     pub skin: std::rc::Rc<Vec<u8>>,
 }
 
+/// The platform as other clients accept it. They refuse numbers that are not in their list (and
+/// close the game of who gets them), and what a client says about itself is not to be trusted.
+fn write_platform(w: &mut W, platform: i32) {
+    const UNKNOWN: i32 = -1;
+    w.i32_le(if matches!(platform, 1..=4 | 8 | 9 | 11..=13 | 15) { platform } else { UNKNOWN });
+}
+
 pub fn player_list_add(players: &[&PlayerInfo]) -> Vec<u8> {
     packet(mp::PLAYER_LIST, |w| {
         w.uvarint(players.len() as u32);
@@ -200,7 +219,7 @@ pub fn player_list_add(players: &[&PlayerInfo]) -> Vec<u8> {
             w.string(&p.xuid);
             w.string(""); // playfab id
             w.string(""); // platform chat id
-            w.i32_le(p.build_platform);
+            write_platform(w, p.build_platform);
             w.bytes(&p.skin);
             w.bool(false); // teacher
             w.bool(false); // host
@@ -289,8 +308,9 @@ fn player_metadata(w: &mut W, name: &str, state: &ActorState, old: Option<&Actor
     let asleep = |s: &ActorState| if s.sleeping.is_some() { 1 << 1 } else { 0 };
     let mut out = vec![Meta::Long(0, flags)];
     let changed = |f: &dyn Fn(&ActorState) -> bool| old.is_none_or(f);
-    if old.is_none() {
-        out.push(Meta::Str(4, name.to_string()));
+    // the game draws the name of a player whatever the flags say: a hidden one has to be empty
+    if changed(&|o| o.no_name() != state.no_name()) {
+        out.push(Meta::Str(4, if state.no_name() { String::new() } else { name.to_string() }));
     }
     if changed(&|o| air(o) != air(state)) {
         out.push(Meta::Short(7, air(state)));
@@ -361,7 +381,7 @@ pub fn add_player(
         w.uvarint(0); // links
         w.bool(false); // passenger of block
         w.string(&p.device_id);
-        w.i32_le(p.build_platform);
+        write_platform(w, p.build_platform);
     })
 }
 
@@ -805,12 +825,12 @@ pub fn set_actor_data_state(entity_id: i64, nametag: &str, state: &ActorState) -
     })
 }
 
-/// Only what differs between two states. `tick`: for the player itself, the tick of the input that
+/// Only what differs between two states (`nametag` for when the name comes back). `tick`: for the player itself, the tick of the input that
 /// caused it, so that the answer does not undo what they pressed since (0 for everybody else).
-pub fn set_actor_data_change(entity_id: i64, old: &ActorState, new: &ActorState, tick: u64) -> Vec<u8> {
+pub fn set_actor_data_change(entity_id: i64, nametag: &str, old: &ActorState, new: &ActorState, tick: u64) -> Vec<u8> {
     packet(SET_ACTOR_DATA, |w| {
         w.uvarlong(entity_id as u64);
-        player_metadata(w, "", new, Some(old));
+        player_metadata(w, nametag, new, Some(old));
         w.uvarint(0); // synced int properties
         w.uvarint(0); // synced float properties
         w.uvarlong(tick);

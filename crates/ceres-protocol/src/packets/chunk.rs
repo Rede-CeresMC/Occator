@@ -12,6 +12,8 @@ pub const LEVEL_EVENT: u32 = 0x19;
 pub const UPDATE_BLOCK: u32 = 0x15;
 pub const BLOCK_ACTOR_DATA: u32 = 0x38;
 pub const LEVEL_SOUND_EVENT: u32 = 0x7b;
+pub const PLAY_SOUND: u32 = 0x56;
+pub const SPAWN_PARTICLE: u32 = 0x76;
 pub const OPEN_SIGN: u32 = 0x12f;
 
 pub mod level_event {
@@ -255,12 +257,13 @@ pub fn spawn_particle(name: &str, pos: [f32; 3], entity: Option<i64>, molang: Op
     })
 }
 
-/// AnimateEntity (0x9e): plays an animation of the resource pack on some entities.
-pub fn animate_entity(animation: &str, next: &str, controller: &str, blend_out: f32, entities: &[i64]) -> Vec<u8> {
+/// AnimateEntity (0x9e): plays an animation of the resource pack on some entities, until the MoLang
+/// `stop` is true ("0": it stays).
+pub fn animate_entity(animation: &str, next: &str, stop: &str, controller: &str, blend_out: f32, entities: &[i64]) -> Vec<u8> {
     packet(0x9e, |w| {
         w.string(animation);
         w.string(next);
-        w.string("query.any_animation_finished");
+        w.string(stop);
         w.i32_le(0);
         w.string(controller);
         w.f32_le(blend_out);

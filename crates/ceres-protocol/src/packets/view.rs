@@ -134,6 +134,14 @@ pub const HUD: [&str; 13] = [
     "status_effects", "item_text",
 ];
 
+/// What a player can be kept from doing, and its bit in [`input_locks`].
+pub const INPUT_LOCKS: [(&str, u32); 5] = [("camera", 1 << 1), ("move", 1 << 4), ("sneak", 1 << 5), ("jump", 1 << 6), ("dismount", 1 << 8)];
+
+/// UpdateClientInputLocks (0xc4): the controls that do nothing from now on (0: all work again).
+pub fn input_locks(locks: u32) -> Vec<u8> {
+    packet(0xc4, |w| w.uvarint(locks))
+}
+
 /// SetHud (0x134): hides these parts of the screen, or gives them back.
 pub fn set_hud(parts: &[usize], visible: bool) -> Vec<u8> {
     packet(0x134, |w| {

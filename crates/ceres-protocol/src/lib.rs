@@ -50,5 +50,5 @@ mod batch;
 pub mod compat;
 pub mod packets;
 
-pub use batch::{COMPRESSION_NONE, COMPRESSION_ZLIB, decode_batch, encode_batch, packet};
+pub use batch::{COMPRESSION_NONE, COMPRESSION_ZLIB, Outbox, Part, SharedBatch, decode_batch, encode_batch, packet};
 pub use packets::*;

@@ -26,6 +26,8 @@ pub struct StartGame<'a> {
     pub pvp: bool,
     /// 0 overworld, 1 nether, 2 the end
     pub dimension: i32,
+    /// type of the first world: 1 terrain, 2 flat, 5 void
+    pub generator: i32,
 }
 
 pub fn start_game(s: &StartGame) -> Vec<u8> {
@@ -44,7 +46,7 @@ pub fn start_game(s: &StartGame) -> Vec<u8> {
         w.u16_le(0); // spawn settings: biome type default
         w.string(""); // biome name
         w.varint(s.dimension); // dimension
-        w.varint(1); // generator overworld
+        w.varint(s.generator);
         w.varint(s.gamemode); // world gamemode
         w.bool(false); // hardcore
         w.varint(s.difficulty);
