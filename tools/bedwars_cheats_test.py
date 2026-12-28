@@ -58,8 +58,8 @@ print("the same chest")
 clear(a); clear(b); api("block.set", world=W, x=2, y=64, z=-6, block="chest"); tp(a, 2.5, 64, -4.5); tp(b, 3.5, 64, -4.5)
 def open_chest(c):
     item = struct.pack("<hH", 0, 0) + uvarint(0) + bytes(1) + uvarint(0) + uvarint(0)
-    data = svarint(0) + b"\x01" + svarint(2) + svarint(64) + svarint(-6) + bytes([3]) + svarint(6) + b"\x00" + item
-    c.send(uvarint(0x1e) + svarint(0) + b"\x00" + uvarint(2) + uvarint(0) + data + struct.pack("<fff", *c.pos) + struct.pack("<fff", 0.5, 0.5, 1.0) + uvarint(0) + b"\x01\x00"); pump(0.4)
+    data = svarint(0) + b"\x01" + b"".join(svarint(v) for v in real(c, (2, 64, -6))) + bytes([3]) + svarint(6) + b"\x00" + item
+    c.send(uvarint(0x1e) + svarint(0) + b"\x00" + uvarint(2) + uvarint(0) + data + struct.pack("<fff", *real(c, c.pos)) + struct.pack("<fff", 0.5, 0.5, 1.0) + uvarint(0) + b"\x01\x00"); pump(0.4)
 put_in_hand(a, "emerald", n=5); punch = lambda c, p: (c.send(_auth_input(c, [(0, p, 1)])), pump(0.15), c.send(_auth_input(c, [(1, p, 1)])), pump(0.3))
 punch(a, (2, 64, -6)); left = count(a, "emerald")
 for c in (a, b): hold(c, 6); open_chest(c)

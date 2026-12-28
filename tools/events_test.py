@@ -126,7 +126,7 @@ print("mobs")
 api("block.fill", world="world", **{"from": {"x": 310, "y": 71, "z": 310}, "to": {"x": 330, "y": 74, "z": 330}}, block="minecraft:air")
 api("player.set", player=ME, fields={"gamemode": 0}); api("player.teleport", player=ME, x=X, y=Y, z=Z); c.move(X, Y + 1.62, Z); c.pump(.3)
 def summon(kind="minecraft:cow"): return api("world.summon", world="world", type=kind, x=X + 1.5, y=Y, z=Z)
-def strike(eid): c.send(uvarint(0x1e) + svarint(0) + bytes(1) + uvarint(3) + uvarint(0) + uvarint(eid) + uvarint(1) + svarint(0) + bytes(9) + struct.pack("<fff", *c.pos) + bytes(12)); c.pump(.6)
+def strike(eid): c.send(uvarint(0x1e) + svarint(0) + bytes(1) + uvarint(3) + uvarint(0) + uvarint(eid) + svarint(1) + svarint(0) + bytes(9) + struct.pack("<fff", *c.pos) + bytes(12)); c.pump(.6)
 def anyone(n, text): return any(text in s for s in said(n))
 def cows(): return [e["entity"] for e in api("world.entities", world="world")["entities"] if e["type"] == "minecraft:cow"]
 def near(eid): e = api("entity.get", entity=eid); c.pos = [e["x"] + 1, e["y"] + 1.62, e["z"]]; api("player.teleport", player=ME, x=e["x"] + 1, y=e["y"], z=e["z"]); c.move(*c.pos); c.pump(.2)
@@ -137,7 +137,10 @@ command("/modo nada"); cow = summon()["entity"]; near(cow); command("/modo olha"
 n = len(c.received); strike(cow); check(anyone(n, f"machuca {cow} entity_attack 1 por {ME}"), "who hits it and how hard")
 command("/modo tranca"); [strike(cow) for _ in range(12)]; check(api("entity.get", entity=cow).get("world"), "hits that take nothing"); command("/modo mata")
 near(cow); n = len(c.received); strike(cow); check(anyone(n, f"morre minecraft:cow por {ME}"), "it dies, and who did it")
-c.pump(2.5); inv = json.dumps(api("inv.get", player=ME)); check('"minecraft:emerald"' in inv and "beef" not in inv and "leather" not in inv, "it leaves what the plugin said")
+# what falls jumps to a side: the player walks around it
+for dx, dz in [(0, 0), (1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1), (0, -1), (1, -1)]:
+    x, y, z = c.pos; api("player.teleport", player=ME, x=x + dx, y=y - 1.62, z=z + dz); c.move(x + dx, y, z + dz); c.pump(.5); c.pos = [x, y, z]
+inv = json.dumps(api("inv.get", player=ME)); check('"minecraft:emerald"' in inv and "beef" not in inv and "leather" not in inv, "it leaves what the plugin said")
 c.pump(1); m = me(); check((m["xp_level"], m["xp_points"]) == (5, 11), f"and its experience, doubled ({m['xp_level']}, {m['xp_points']})")
 command("/modo nada"); pig = summon("pig")["entity"]; n = len(c.received); check(api("entity.remove", entity=pig).get("ok"), "a mob taken away"); c.pump(.3); check(any(p == 0x0e for p, _ in c.received[n:]) and api("entity.get", entity=pig).get("error"), "and gone")
 

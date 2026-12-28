@@ -59,7 +59,8 @@ cp target/plugin-build/wasm32-unknown-unknown/release/plugin_amigo.wasm "$RUN/pl
 # the same one, needing a plugin that does not exist: it must not load
 printf 'name: Orfao\nversion: 1.0.0\ndepend: Fantasma\n' > "$RUN/plugins/Orfao/plugin.yml"
 cp "$RUN/plugins/Amigo/plugin.wasm" "$RUN/plugins/Orfao/plugin.wasm"
-if [ -d worlds ]; then tar --exclude=LOCK -cf - worlds | tar -C "$RUN" -xf -; fi
+# only the default world: the tests create the others they use
+if [ -d worlds/world ]; then tar --exclude=LOCK -cf - worlds/world | tar -C "$RUN" -xf -; fi
 # the mobs of the real server would get in the way of the mob tests
 rm -f "$RUN"/worlds/*/mobs.json
 printf "BotOp
@@ -200,6 +201,9 @@ python -I tools/containers_test.py check || status=1
 # third run: Xbox Live verification on, fake logins must be refused
 stop_server
 sed -i 's/^xbox-auth=off$/xbox-auth=on/' "$RUN/server.properties"
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 2 -subj /CN=localhost \
+    -keyout "$RUN/key.pem" -out "$RUN/cert.pem" 2> /dev/null
+printf 'nethernet-tls-cert=cert.pem\nnethernet-tls-key=key.pem\n' >> "$RUN/server.properties"
 (cd "$RUN" && exec "$EXE" > server3.out 2>&1) &
 SERVER=$!
 for _ in $(seq 1 100); do grep -q "Done" "$RUN/server3.out" 2>/dev/null && break; sleep 0.1; done
@@ -207,6 +211,7 @@ for _ in $(seq 1 100); do grep -q "Done" "$RUN/server3.out" 2>/dev/null && break
 for _ in $(seq 1 150); do grep -q "Xbox Live keys loaded" "$RUN/server3.out" 2>/dev/null && break; sleep 0.1; done
 python -I tools/auth_test.py || status=1
 python -I tools/nethernet_identity_test.py "$RUN/server3.out" || status=1
+python -I tools/nethernet_tls_test.py || status=1
 fi
 fi
 

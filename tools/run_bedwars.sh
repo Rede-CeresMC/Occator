@@ -44,6 +44,7 @@ allow-unverified-ops=on
 xbox-auth=off
 view-distance=${BW_VIEW:-4}
 max-players=300
+spread-worlds=${CERES_SPREAD:-on}
 EOF
 (cd "$RUN" && exec ./ceres-bw > server.out 2>&1) &
 SERVER=$!

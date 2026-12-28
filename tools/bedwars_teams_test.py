@@ -27,15 +27,19 @@ def api(op, **f):
             if p == 0x09 and i >= 0: return json.JSONDecoder().raw_decode(q[i + 4:].decode("utf-8", "replace"))[0]
         pump(0.02)
     return {"error": "no answer"}
-def info(x): return api("player.get", player=x.name)
+def info(x):
+    i = api("player.get", player=x.name)
+    x.off = tuple(api("world.get", world=i.get("world")).get("origin", (0, 0)))
+    return i
+def real(x): return (x.pos[0] + x.off[0], x.pos[1], x.pos[2] + x.off[1])
 def said(x, n, text): return any(text.encode() in q for p, q in x.received[n:] if p in (0x09, 0x58))
 def tp(x, *at):
     api("player.teleport", player=x.name, x=at[0], y=at[1], z=at[2])
     x.move(at[0], at[1] + 1.62, at[2]); pump(0.1)
 def hit(x, y):
     eid = info(y)["entity"]
-    x.send(uvarint(0x1e) + svarint(0) + bytes(1) + uvarint(3) + uvarint(0) + uvarint(eid) + uvarint(1) + svarint(0)
-           + bytes(1) + bytes(8) + struct.pack("<fff", *x.pos) + bytes(12))
+    x.send(uvarint(0x1e) + svarint(0) + bytes(1) + uvarint(3) + uvarint(0) + uvarint(eid) + svarint(1) + svarint(0)
+           + bytes(1) + bytes(8) + struct.pack("<fff", *real(x)) + bytes(12))
     pump(0.3)
 def answer(x, n, data):
     """Answers the last form received."""
@@ -60,7 +64,7 @@ api("player.set", player=red[1].name, fields={"held_slot": 0})
 item = struct.pack("<hH", 0, 0) + uvarint(0) + bytes(1) + uvarint(0) + uvarint(0)
 def click_air(x):
     q = svarint(1) + bytes([1]) + svarint(0) * 3 + bytes([255]) + svarint(0) + bytes(1) + item
-    q += struct.pack("<fff", *x.pos) + bytes(12) + uvarint(0) + bytes([1, 0])
+    q += struct.pack("<fff", *real(x)) + bytes(12) + uvarint(0) + bytes([1, 0])
     x.send(uvarint(0x1e) + svarint(0) + bytes(1) + uvarint(2) + uvarint(0) + q); pump(0.3)
 click_air(red[1])
 check(any(p == 0x64 for p, _ in red[1].received[n:]), "the wool opens the list of teams")

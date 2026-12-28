@@ -83,7 +83,7 @@ def use(c):
            + svarint(0) + bytes(1) + ITEM + struct.pack("<fff", *c.pos) + bytes(12) + uvarint(0) + bytes([1, 0]))
 def release(c): c.send(uvarint(0x1e) + svarint(0) + bytes(1) + uvarint(4) + uvarint(0))
 def touch(c, eid):
-    c.send(uvarint(0x1e) + svarint(0) + bytes(1) + uvarint(3) + uvarint(0) + uvarint(eid) + uvarint(1) + svarint(0)
+    c.send(uvarint(0x1e) + svarint(0) + bytes(1) + uvarint(3) + uvarint(0) + uvarint(eid) + svarint(1) + svarint(0)
            + bytes(1) + bytes(8) + struct.pack("<fff", *c.pos) + bytes(12))
 def hold(item, **more):
     slots = [{"part": "main", "slot": 0, "item": item}, {"part": "main", "slot": 1, "item": more.get("ammo")}]

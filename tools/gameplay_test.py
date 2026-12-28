@@ -2,7 +2,7 @@
 block orientation & interaction, PvP combat, weather/titles/worlds and moderation."""
 import sys, os, struct, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from bedrock_client import Client, block_id, update_blocks, uvarint, svarint, string, read_uvarint
+from bedrock_client import PROTOCOL, Client, block_id, update_blocks, uvarint, svarint, string, read_uvarint
 
 ok = True
 def check(cond, what):
@@ -141,7 +141,7 @@ op.pump(0.3); peer.pump(0.3)
 peer.received.clear()
 atk_item = bytes(8)
 atk = uvarint(0x1e) + svarint(0) + b"\x00" + uvarint(3) + uvarint(0)
-atk += uvarint(peer_eid) + uvarint(1) + svarint(0) + b"\x00" + atk_item + struct.pack("<fff", *op.pos) + struct.pack("<fff", 0, 0, 0)
+atk += uvarint(peer_eid) + svarint(1) + svarint(0) + b"\x00" + atk_item + struct.pack("<fff", *op.pos) + struct.pack("<fff", 0, 0, 0)
 op.send(atk)
 peer.pump(3.0, lambda: any(p == 0x1b for p, _ in peer.received) and any(p == 0x28 for p, _ in peer.received))
 check(any(p == 0x1b for p, _ in peer.received), "PvP attack triggers hurt ActorEvent (0x1b)")
@@ -196,7 +196,7 @@ peer.close()
 
 banned = Client("BotPeer")
 banned.connect()
-banned.send(uvarint(0xc1) + struct.pack(">I", 2225))
+banned.send(uvarint(0xc1) + struct.pack(">I", PROTOCOL))
 banned.pump(3.0, lambda: any(p == 0x05 for p, _ in banned.received))
 check(any(p == 0x05 for p, _ in banned.received), "banned player is refused on reconnect")
 banned.close()

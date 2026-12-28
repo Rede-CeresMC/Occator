@@ -42,7 +42,7 @@ def eid_of(c):
 
 def attack(att, target_eid):
     pk = uvarint(0x1e) + svarint(0) + bytes(1) + uvarint(3) + uvarint(0)
-    pk += uvarint(target_eid) + uvarint(1) + svarint(0) + bytes(1) + bytes(8) + struct.pack("<fff", *att.pos) + struct.pack("<fff", 0, 0, 0)
+    pk += uvarint(target_eid) + svarint(1) + svarint(0) + bytes(1) + bytes(8) + struct.pack("<fff", *att.pos) + struct.pack("<fff", 0, 0, 0)
     att.send(pk)
 
 X, Z = 338.5, 262.5

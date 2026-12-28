@@ -161,7 +161,7 @@ check(any(p == 0x0d and b"xp_orb" in d for p, d in target.received[n2:]), "the b
 # mace smash in creative: hitting while falling makes the ground dust (LevelEvent 9815)
 def attack(c, eid):
     pk = uvarint(0x1e) + svarint(0) + bytes(1) + uvarint(3) + uvarint(0)
-    pk += uvarint(eid) + uvarint(1) + svarint(0) + bytes(1) + bytes(8) + struct.pack("<fff", *c.pos) + struct.pack("<fff", 0, 0, 0)
+    pk += uvarint(eid) + svarint(1) + svarint(0) + bytes(1) + bytes(8) + struct.pack("<fff", *c.pos) + struct.pack("<fff", 0, 0, 0)
     c.send(pk)
 
 command(archer, "/effect BotTarget instant_health 1 4")

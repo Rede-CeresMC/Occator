@@ -8,7 +8,16 @@ STONE = block_id("minecraft:stone")
 DIRT = block_id("minecraft:dirt")
 LOG = block_id("minecraft:oak_log")
 FARMLAND = block_id("minecraft:farmland")
-FIRE = block_id("minecraft:fire")
+# 1.26.50 knows the fire without the states of its sides, so by another id
+def fire_of_1_26_50():
+    name = b"minecraft:fire"
+    tag = (b"\x0a\x00\x00" + b"\x08\x04\x00name" + struct.pack("<H", len(name)) + name
+           + b"\x0a\x06\x00states" + b"\x03\x03\x00age" + struct.pack("<i", 0) + b"\x00\x00")
+    h = 0x811c9dc5
+    for b in tag:
+        h = (h ^ b) * 0x01000193 & 0xffffffff
+    return struct.unpack("<i", struct.pack("<I", h))[0]
+FIRES = {block_id("minecraft:fire"), fire_of_1_26_50()}
 X, Y, Z = 308, 70, 266
 SOIL = (X, Y - 1, Z)
 LOG_POS = (X + 2, Y, Z)
@@ -91,7 +100,7 @@ hold(c, "flint_and_steel 1")
 n = len(c.received)
 c.place_block(STONE_POS, 1, 0)
 c.pump(1.0)
-check(blocks_since(c, n).get((X + 4, Y, Z)) == FIRE, "flint and steel lights a fire")
+check(blocks_since(c, n).get((X + 4, Y, Z)) in FIRES, "flint and steel lights a fire")
 
 c.close()
 print("PASS" if ok else "FAILED")

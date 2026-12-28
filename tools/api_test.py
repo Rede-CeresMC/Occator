@@ -227,7 +227,7 @@ check(not any(b"segredo" in d for d in got(c, n, 0x0d)), "an entity for someone 
 r = api(c, "entity.spawn", world="world", x=299, y=90, z=299, look="person", skin_of=ME, name="Sosia")
 check(r.get("entity") and any(b"Sosia" in d for d in got(c, n, 0x0c)), f"a person with a skin ({r})")
 n = len(c.received)
-c.send(uvarint(0x1e) + svarint(0) + bytes(1) + uvarint(3) + uvarint(0) + uvarint(shop) + uvarint(1) + svarint(0)
+c.send(uvarint(0x1e) + svarint(0) + bytes(1) + uvarint(3) + uvarint(0) + uvarint(shop) + svarint(1) + svarint(0)
        + bytes(1) + bytes(8) + struct.pack("<fff", *c.pos) + struct.pack("<fff", 0, 0, 0))
 c.pump(0.4)
 check(said(n, f"clique {shop} true"), "hitting it reaches the plugin")

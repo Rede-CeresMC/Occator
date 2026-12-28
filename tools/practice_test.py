@@ -51,7 +51,7 @@ def click_air(x):
     x.send(uvarint(0x1e) + svarint(0) + bytes(1) + uvarint(2) + uvarint(0) + data)
     pump(0.25)
 def hit(x, eid):
-    x.send(uvarint(0x1e) + svarint(0) + bytes(1) + uvarint(3) + uvarint(0) + uvarint(eid) + uvarint(1) + svarint(0)
+    x.send(uvarint(0x1e) + svarint(0) + bytes(1) + uvarint(3) + uvarint(0) + uvarint(eid) + svarint(1) + svarint(0)
            + bytes(0 if OLD else 1) + bytes(8) + struct.pack("<fff", *x.pos) + struct.pack("<fff", 0, 0, 0))
     pump(0.3)
 def settle(x):

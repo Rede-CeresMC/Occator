@@ -1,5 +1,5 @@
 """Mobs (python tools/mobs_test.py): /summon spawns a cow for everyone, it falls to the ground,
-wanders, takes hits (with the 2225 ITEM_INTERACT hit too), dies and drops its loot and experience."""
+wanders, takes hits, dies and drops its loot and experience."""
 import sys, os, struct, json
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from bedrock_client import Client, block_id, uvarint, svarint, string, read_uvarint
@@ -38,8 +38,9 @@ def moves(c, since, eid):
     return out
 
 def hit(c, eid, action=1):
+    """1 attacks, 0 uses what is in the hand on it"""
     pk = uvarint(0x1e) + svarint(0) + bytes(1) + uvarint(3) + uvarint(0)
-    pk += uvarint(eid) + uvarint(action) + svarint(0) + bytes(1) + bytes(8) + struct.pack("<fff", *c.pos) + struct.pack("<fff", 0, 0, 0)
+    pk += uvarint(eid) + svarint(action) + svarint(0) + bytes(1) + bytes(8) + struct.pack("<fff", *c.pos) + struct.pack("<fff", 0, 0, 0)
     c.send(pk)
 
 def events(c, since, eid):
@@ -650,7 +651,7 @@ for _ in range(14):
     if last:  # it runs away when hurt: follow it
         x, y, z = last[-1]
         c.move(x, y + 1.62, z + 1.0)
-    hit(c, eid, 2)  # the 2225 client sends hits as ITEM_INTERACT
+    hit(c, eid)
     c.pump(0.5)
     other.pump(0.1)
     if 3 in events(c, n, eid):
@@ -686,6 +687,10 @@ command(c, "/summon dragao")
 check(any(b"Uso: /summon" in d for p, d in c.received[n:] if p == 0x09), "an unknown mob shows the usage")
 
 # every kind of mob from the behaviour pack can be created
+# (next to them: who is more than entity-distance blocks away does not get them)
+command(c, f"/tp @s {X + 50} {G} {Z + 34}")
+c.move(X + 50, EYE, Z + 34)
+c.pump(1.0)
 n = len(c.received)
 kinds = ["skeleton", "creeper", "spider", "enderman", "wolf", "villager_v2", "bee", "ghast", "blaze", "slime",
          "iron_golem", "cod", "squid", "bat", "horse", "witch", "axolotl", "piglin", "fox", "goat", "warden", "parrot"]
@@ -695,6 +700,9 @@ c.pump(1.0)
 other.pump(0.5)
 made = [k for k in kinds if mob_adds(c, n, "minecraft:" + k)]
 check(len(made) == len(kinds), f"/summon works for the pack's mobs ({len(made)}/{len(kinds)}: missing {set(kinds) - set(made)})")
+command(c, f"/tp @s {X} {G} {Z}")
+c.move(X, EYE, Z)
+c.pump(1.0)
 
 # a skeleton shoots a survival player (at night: it runs from the sun)
 command(c, "/time set midnight")

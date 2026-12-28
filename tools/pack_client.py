@@ -37,9 +37,9 @@ class PackClient(Client):
                 self.offered.append((content_id, version.decode(), size, must))
             if self.offered:
                 ids = [f"{u}_{v}" for u, v, _, _ in self.offered]
-                self.send(uvarint(0x08) + uvarint(1) + string("") + uvarint(len(ids)) + b"".join(string(i) for i in ids))
+                self.send(uvarint(0x08) + uvarint(1) + string("Downloading") + uvarint(len(ids)) + b"".join(string(i) for i in ids))
             else:
-                self.send(uvarint(0x08) + uvarint(2) + uvarint(0))
+                self.send(uvarint(0x08) + uvarint(2) + string("DownloadingFinished"))
             return
         if pid == 0x52:
             uuid, p = read_string(d, 0)
@@ -63,7 +63,7 @@ class PackClient(Client):
             if index + 1 < count:
                 self.send(uvarint(0x54) + string(uuid) + struct.pack("<I", index + 1))
             elif all(len(self.data[u]) == self.info[u][0] for u in self.info):
-                self.send(uvarint(0x08) + uvarint(2) + uvarint(0))  # have all packs now
+                self.send(uvarint(0x08) + uvarint(2) + string("DownloadingFinished"))  # have all packs now
             return
         if pid == 0x07:
             p = 1

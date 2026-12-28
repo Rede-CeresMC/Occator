@@ -48,7 +48,7 @@ def cracks(c, n):
     return left
 
 def touch(c, eid):
-    c.send(uvarint(0x1e) + svarint(0) + bytes(1) + uvarint(3) + uvarint(0) + uvarint(eid) + uvarint(1) + svarint(0)
+    c.send(uvarint(0x1e) + svarint(0) + bytes(1) + uvarint(3) + uvarint(0) + uvarint(eid) + svarint(1) + svarint(0)
            + bytes(1) + bytes(8) + struct.pack("<fff", *c.pos) + bytes(12))
     pump(0.15)
 

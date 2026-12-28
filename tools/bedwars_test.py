@@ -40,7 +40,12 @@ def api(op, **f):
         pump(0.02)
     return {"error": "no answer"}
 
-def info(c): return api("player.get", player=c.name)
+def info(c):
+    """The player as the plugins see it. Each open world has its own place on the map (c.off)."""
+    i = api("player.get", player=c.name)
+    c.off = tuple(api("world.get", world=i.get("world")).get("origin", (0, 0)))
+    return i
+def real(c, p): return (p[0] + c.off[0], p[1], p[2] + c.off[1])
 def inv(c): return api("inv.get", player=c.name)
 def count(c, item): return api("inv.count", player=c.name, id=item).get("count", -1)
 def give(c, item, n=1):
@@ -58,20 +63,20 @@ def tp(c, x, y, z, yaw=0.0, pitch=0.0):
 def click_air(c):
     item = struct.pack("<hH", 0, 0) + uvarint(0) + bytes(1) + uvarint(0) + uvarint(0)
     data = (uvarint(1) if OLD else svarint(1)) + bytes([1]) + svarint(0) * 3 + bytes([255]) + svarint(0) + bytes(1) + item
-    data += struct.pack("<fff", *c.pos) + struct.pack("<fff", 0, 0, 0) + uvarint(0) + bytes([1, 0])
+    data += struct.pack("<fff", *real(c, c.pos)) + struct.pack("<fff", 0, 0, 0) + uvarint(0) + bytes([1, 0])
     c.send(uvarint(0x1e) + svarint(0) + bytes(1) + uvarint(2) + uvarint(0) + data)
     pump(0.25)
 
 def touch(c, eid, attack=True):
-    c.send(uvarint(0x1e) + svarint(0) + bytes(1) + uvarint(3) + uvarint(0) + uvarint(eid) + uvarint(1 if attack else 0) + svarint(0)
-           + bytes(0 if OLD else 1) + bytes(8) + struct.pack("<fff", *c.pos) + struct.pack("<fff", 0, 0, 0))
+    c.send(uvarint(0x1e) + svarint(0) + bytes(1) + uvarint(3) + uvarint(0) + uvarint(eid) + svarint(1 if attack else 0) + svarint(0)
+           + bytes(0 if OLD else 1) + bytes(8) + struct.pack("<fff", *real(c, c.pos)) + struct.pack("<fff", 0, 0, 0))
     pump(0.3)
 
 def place(c, clicked, face, name, slot=3):
     b = block_id("minecraft:" + name)
     item = struct.pack("<hH", 1, 1) + uvarint(0) + b"\x00" + uvarint(b & 0xffffffff) + uvarint(0)
-    data = svarint(0) + b"\x01" + b"".join(svarint(v) for v in clicked) + bytes([face]) + svarint(slot) + b"\x00" + item
-    data += struct.pack("<fff", *c.pos) + struct.pack("<fff", 0.5, 1.0, 0.5) + uvarint(0) + b"\x01\x00"
+    data = svarint(0) + b"\x01" + b"".join(svarint(v) for v in real(c, clicked)) + bytes([face]) + svarint(slot) + b"\x00" + item
+    data += struct.pack("<fff", *real(c, c.pos)) + struct.pack("<fff", 0.5, 1.0, 0.5) + uvarint(0) + b"\x01\x00"
     c.send(uvarint(0x1e) + svarint(0) + b"\x00" + uvarint(2) + uvarint(0) + data)
     pump(0.3)
 
@@ -115,7 +120,7 @@ def npc(c, text, near):
         if p != 0x0d or text.encode() not in d: continue
         eid, i = read_uvarint(d, 0); rid, i = read_uvarint(d, i)
         ln, i = read_uvarint(d, i); i += ln
-        x, y, z = struct.unpack("<fff", d[i:i + 12])
+        x, y, z = struct.unpack("<fff", d[i:i + 12]); x -= c.off[0]; z -= c.off[1]
         dd = (x - near[0]) ** 2 + (y - near[1]) ** 2 + (z - near[2]) ** 2
         if best is None or dd < best[0]: best = (dd, rid, (x, y, z))
     if best: spots[best[1]] = best[2]
