@@ -4,7 +4,7 @@
 
 A **Minecraft: Bedrock Edition** server written in **Rust**: a fast base where plugins decide how the game works. Made by the CeresMC Network.
 
-**Status:** in development. Whole game modes already run on plugins alone: BedWars, Practice and Rankup are in [`plugins-exemplo/`](plugins-exemplo). Vanilla survival (`survival=on`) is incomplete and off by default.
+**Status:** in development. The base is ready to be tried: whole game modes run on plugins alone (BedWars, Practice, Rankup and a lobby are in [`plugins-exemplo/`](plugins-exemplo)). Before the first official release it still needs a long run with real players and ready-made builds: see [status and roadmap](https://rede-ceresmc.github.io/Occator/en/roadmap.html). Vanilla survival (`survival=on`) is incomplete and off by default.
 
 | | |
 |---|---|
@@ -21,23 +21,24 @@ In Roman mythology, Occator was the god of harrowing, one of the helpers of Cere
 
 The network is **CeresMC**, and **Occator** is the software that runs it: the bright spot at the heart of Ceres.
 
-## What already works
+## What it does
 
-- Shows up in the server list (RakNet and NetherNet, with a persistent identity in `nethernet.key`).
-- Full login up to spawn on both transports, with flood protection, bans and whitelist.
-- Reads vanilla worlds (LevelDB) with block entities (`0x31`: signs etc.) and sends the chunks; each compressed chunk is cached and shared between players.
-- Several worlds loaded from `worlds/`, automatic or on-demand creation of flat and void worlds (`/world create`), day/night cycle, weather and `level.dat` saving.
-- Full multiplayer: player list with skins (and in-game skin changes), arm swing, sneaking/sprinting/swimming/gliding, emotes, `[OP]` nametag, held item (`MobEquipment`) and armour (`MobArmorEquipment`).
-- Blocks: breaking and placing with orientation (stairs, logs, slabs, double slabs, furnaces/chests, trapdoors, torches, editable signs), replaceable blocks, interaction (doors/trapdoors/gates/levers), collision with players, particles/sounds, middle click (`BlockPickRequest`) and saving to LevelDB.
-- Real inventory and item entities: IDs, meta, NBT, max stack size, survival rules, armour and offhand, persistence in `players/`, dropping items (`Q` or dragging) with physics, stack merging and automatic pickup.
-- Health, damage and PvP: melee combat with weapon damage, armour reduction, critical hits, knockback, fall/void damage, natural regeneration, death and respawn.
-- Commands with autocompletion and selectors (`@s`, `@p`, `@a`, `@r`): `/help`, `/list`, `/worlds`, `/tps`, `/say`, `/gamemode`, `/tp`, `/give`, `/clear`, `/kill`, `/world`, `/time`, `/weather`, `/difficulty`, `/setworldspawn`, `/spawnpoint`, `/gamerule`, `/title`, `/toast`, `/transfer`, `/kick`, `/ban`, `/pardon`, `/banlist`, `/whitelist`, `/save-all`, `/stop`, `/op`, `/deop`.
-- Mobs: every mob in the vanilla behavior pack (`data/behavior/`), with AI read from their own entity files: components, groups, events, filters and the `minecraft:behavior.*` goals by priority; A* pathfinding, melee and ranged combat, explosions, breeding, babies, taming, loot tables, natural spawning from the spawn rules (`spawn-animals`, `spawn-monsters`, `mob-griefing`) and `/summon <entity> [x y z] [event]`. Extra packs in `behavior_packs/` replace or add entities.
-- Plugins in Rust compiled to WebAssembly (`plugins/`, `/reload`): commands, events that can be cancelled or changed, menus with no chest in the world, forms, NPCs, worlds and rules per world, inventories, MySQL, HTTP and talking to other plugins. See the [plugin documentation](https://rede-ceresmc.github.io/Occator/en/getting-started.html).
-- Mods: new items, blocks and mobs from a JSON file and your textures in `mods/` (see `mods-exemplo/Rubi`); the resource pack is built and sent by the server.
-- Built-in anti-cheat (movement, reach, aura, timer...) that takes lag into account; plugins get an event and decide the punishment.
-- Resource packs: put `.zip`/`.mcpack` files or folders with a `manifest.json` in `resource_packs/`; players download them on join (required with `force-resource-packs=on`).
-- Ctrl+C, `/stop` or a plain `kill` (systemd, Docker) save worlds, `level.dat` and players before shutting down.
+- **Plugins decide the game.** Rust compiled to WebAssembly (`plugins/`, `/reload`), each one isolated: one that fails is switched off and the server goes on. Commands, events that can be cancelled or changed, menus with no chest in the world, forms, NPCs, skins, worlds and rules per world, files, MySQL, HTTP. See the [documentation](https://rede-ceresmc.github.io/Occator/en/getting-started.html).
+- **Mods.** New items, blocks and mobs from a JSON file and your textures in `mods/` (see `mods-exemplo/Rubi`); the server builds and sends the resource pack.
+- **Three Minecraft versions at once**, over RakNet or NetherNet, with verified Xbox accounts, encryption and flood protection. It can sit behind a proxy (`proxies=`).
+- **Built-in anti-cheat** for movement, combat, blocks and packets. It rebuilds what the attacker had on the screen, so lag is not taken for cheating; plugins decide the punishment. [What is checked](https://rede-ceresmc.github.io/Occator/en/anticheat.html).
+- **Worlds.** Vanilla LevelDB, several at once: open, create (flat, void, generated), copy, reset and unload while the server runs. Maps from older versions are converted.
+- **Administration.** Permissions with groups, bans, whitelist, automatic backups, `/tps` and `/metrics`. `stop`, Ctrl+C and a plain `kill` save everything.
+- **Multiplayer, blocks, inventories, combat, commands with autocompletion and mobs** whose AI is read from the vanilla entity files. The survival rules can be turned on for the whole server or one world.
+
+## Performance
+
+| Players (bots) | Ticks per second | Work of a tick (of 50 ms) | Processor | Memory |
+|---|---|---|---|---|
+| 1,000 | 20.0 | 17.4 ms | 1.7 cores | 707 MB |
+| 2,500 (the limit of this PC) | 20.0 | 42.3 ms | 3.5 cores | 1.2 GB |
+
+Bots that play as people do (they walk, fight, build, talk, come and go), with the ping and losses of real connections, on one Ryzen 5 5500 that also runs the bots, and without plugins. **They are not real players**: use the numbers to compare versions and measure your own server. How it works and how to run the test: [performance](https://rede-ceresmc.github.io/Occator/en/performance.html).
 
 ## Build and run
 
@@ -53,10 +54,12 @@ mkdir worlds            # put world folders with level.dat + db/ here
 The server looks for `data/`, `worlds/` and `server.properties` in the folder it runs from.
 `CERES_DEBUG=1` turns on detailed network logs.
 
-Bot tests, without opening the game. They start a separate server (port 19140, a copy of the world) and don't disturb anyone playing:
+Bot tests, without opening the game. They start separate servers (ports from 19140 up, with worlds of their own) and don't disturb anyone playing:
 
 ```sh
-bash tools/run_tests.sh
+bash tools/run_tests_parallel.sh    # everything the game does
+bash tools/run_anticheat.sh         # honest players with lag, and cheaters
+bash tools/run_crowd.sh 500 30      # 500 players for 30 seconds
 ```
 
 ## Layout
@@ -67,12 +70,14 @@ crates/
   ceres-protocol/   Bedrock packets and batch codec
   ceres-net/        transports: RakNet and NetherNet (WebRTC + HTTP signalling)
   ceres-world/      vanilla data (blocks, items, biomes) and LevelDB worlds
+  ceres-worldgen/   Java Edition world generation, driven by datapacks
   ceres-plugin/     plugin API (Rust compiled to WebAssembly)
-  ceres-server/     `occator` binary: sessions, login, chunk sending
+  ceres-server/     `occator` binary: the game, its rules, anti-cheat, metrics
 data/               vanilla data from bedrock-data (CC0)
 docs/               architecture, roadmap and references
 site/               documentation website (GitHub Pages)
 tools/              test tools
+vendor/             rusty-leveldb 4.0.2 with one fix
 ```
 
 The internal crates keep the `ceres-` prefix. Details in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
@@ -93,7 +98,7 @@ The packet format and many decisions come from other open-source servers. See [d
 
 Servidor de **Minecraft: Bedrock Edition** escrito em **Rust**: uma base rápida em que os plugins decidem como o jogo funciona. Feito pela Rede CeresMC.
 
-**Estado:** em desenvolvimento. Modos inteiros já funcionam só com plugins: BedWars, Practice e Rankup estão em [`plugins-exemplo/`](plugins-exemplo). O survival vanilla (`survival=on`) está incompleto e vem desligado.
+**Estado:** em desenvolvimento. A base está pronta para ser testada: modos inteiros funcionam só com plugins (BedWars, Practice, Rankup e um lobby estão em [`plugins-exemplo/`](plugins-exemplo)). Antes do primeiro lançamento oficial ainda faltam um teste longo com jogadores de verdade e executáveis prontos: veja [situação e roadmap](https://rede-ceresmc.github.io/Occator/pt/roadmap.html). O survival vanilla (`survival=on`) está incompleto e vem desligado.
 
 | | |
 |---|---|
@@ -110,23 +115,24 @@ Na mitologia romana, Occator era o deus da gradagem da terra, um dos ajudantes d
 
 A rede é a **CeresMC**, e o **Occator** é o software que faz ela funcionar: o ponto brilhante no coração de Ceres.
 
-### O que já funciona
+### O que ele faz
 
-- Aparece na lista de servidores (RakNet e NetherNet, com identidade persistente em `nethernet.key`).
-- Login completo até o spawn, pelos dois transportes, com proteção contra flood, bans e whitelist.
-- Lê mundos vanilla (LevelDB) com block entities (`0x31`: placas etc.) e envia os chunks; o chunk já comprimido fica em cache e é compartilhado entre jogadores.
-- Vários mundos carregados a partir de `worlds/`, criação automática/dinâmica de mundos planos e void (`/world create`), ciclo dia/noite, clima e salvamento de `level.dat`.
-- Multiplayer completo: lista de jogadores com skin (e troca de skin em jogo), animações de braço, agachar/correr/nadar/planar, emotes, nametag `[OP]`, item na mão (`MobEquipment`) e armadura (`MobArmorEquipment`).
-- Blocos: quebrar e colocar com orientação (escadas, troncos, lajes, lajes duplas, fornalhas/baús, alçapões, tochas, placas editáveis), blocos substituíveis, interação (portas/alçapões/portões/alavancas), colisão com jogadores, partículas/sons, botão do meio (`BlockPickRequest`) e salvamento no LevelDB.
-- Inventário real e entidades de item: IDs, meta, NBT, pilha máxima, regras de sobrevivência, armadura e mão secundária, persistência em `players/`, largar itens (`Q` ou arrastar) com física, fusão de pilhas e coleta automática.
-- Vida, dano e PvP: combate corpo a corpo com dano por arma, redução de armadura, crítico, knockback, dano de queda/vazio, regeneração natural, morte e respawn.
-- Comandos com autocompletar e seletores (`@s`, `@p`, `@a`, `@r`): `/help`, `/list`, `/worlds`, `/tps`, `/say`, `/gamemode`, `/tp`, `/give`, `/clear`, `/kill`, `/world`, `/time`, `/weather`, `/difficulty`, `/setworldspawn`, `/spawnpoint`, `/gamerule`, `/title`, `/toast`, `/transfer`, `/kick`, `/ban`, `/pardon`, `/banlist`, `/whitelist`, `/save-all`, `/stop`, `/op`, `/deop`.
-- Mobs: todos os do behavior pack vanilla (`data/behavior/`), com a IA lida dos próprios arquivos de entidade: componentes, grupos, eventos, filtros e os goals `minecraft:behavior.*` por prioridade; pathfinding A*, combate corpo a corpo e à distância, explosões, criação, filhotes, domar, loot tables, spawn natural pelas spawn rules (`spawn-animals`, `spawn-monsters`, `mob-griefing`) e `/summon <entidade> [x y z] [evento]`. Packs extras em `behavior_packs/` substituem ou adicionam entidades.
-- Plugins em Rust compilado para WebAssembly (`plugins/`, `/reload`): comandos, eventos que podem ser cancelados ou alterados, menus sem baú no mundo, formulários, NPCs, mundos e regras por mundo, inventários, MySQL, HTTP e conversa entre plugins. Veja a [documentação de plugins](https://rede-ceresmc.github.io/Occator/pt/getting-started.html).
-- Mods: itens, blocos e mobs novos com um arquivo JSON e as suas texturas em `mods/` (veja `mods-exemplo/Rubi`); o servidor monta e manda o pacote de texturas.
-- Anti-cheat próprio (movimento, alcance, aura, timer...) que leva o lag em conta; os plugins recebem um evento e decidem a punição.
-- Pacotes de textura (resource packs): coloque `.zip`/`.mcpack` ou pastas com `manifest.json` em `resource_packs/`; os jogadores baixam ao entrar (obrigatório com `force-resource-packs=on`).
-- Ctrl+C, `/stop` ou um `kill` comum (systemd, Docker) salvam mundos, `level.dat` e jogadores antes de desligar.
+- **Os plugins decidem o jogo.** Rust compilado para WebAssembly (`plugins/`, `/reload`), cada um isolado: um que falha é desligado e o servidor continua. Comandos, eventos que podem ser cancelados ou alterados, menus sem baú no mundo, formulários, NPCs, skins, mundos e regras por mundo, arquivos, MySQL, HTTP. Veja a [documentação](https://rede-ceresmc.github.io/Occator/pt/getting-started.html).
+- **Mods.** Itens, blocos e mobs novos com um arquivo JSON e as suas texturas em `mods/` (veja `mods-exemplo/Rubi`); o servidor monta e manda o pacote de texturas.
+- **Três versões do Minecraft ao mesmo tempo**, por RakNet ou NetherNet, com contas Xbox conferidas, criptografia e proteção contra flood. Pode ficar atrás de um proxy (`proxies=`).
+- **Anti-cheat próprio** de movimento, combate, blocos e pacotes. Ele refaz o que quem bateu tinha na tela, então lag não vira acusação; os plugins decidem a punição. [O que é verificado](https://rede-ceresmc.github.io/Occator/pt/anticheat.html).
+- **Mundos.** LevelDB vanilla, vários ao mesmo tempo: abrir, criar (plano, vazio, gerado), copiar, resetar e descarregar com o servidor rodando. Mapas de versões antigas são convertidos.
+- **Administração.** Permissões com grupos, bans, whitelist, backup automático, `/tps` e `/metrics`. `stop`, Ctrl+C e um `kill` comum salvam tudo.
+- **Multiplayer, blocos, inventários, combate, comandos com autocompletar e mobs** com a IA lida dos arquivos vanilla. As regras de sobrevivência podem ser ligadas no servidor inteiro ou em um mundo.
+
+### Desempenho
+
+| Jogadores (bots) | Ticks por segundo | Trabalho de um tick (de 50 ms) | Processador | Memória |
+|---|---|---|---|---|
+| 1.000 | 20,0 | 17,4 ms | 1,7 núcleo | 707 MB |
+| 2.500 (o limite deste PC) | 20,0 | 42,3 ms | 3,5 núcleos | 1,2 GB |
+
+Bots que jogam como gente (andam, lutam, constroem, conversam, entram e saem), com o ping e as perdas de conexões reais, num Ryzen 5 5500 que também roda os bots, e sem plugins. **Não são jogadores de verdade**: use os números para comparar versões e meça o seu servidor. Como funciona e como rodar o teste: [desempenho](https://rede-ceresmc.github.io/Occator/pt/performance.html).
 
 ### Compilar e rodar
 
@@ -142,10 +148,12 @@ mkdir worlds            # coloque aqui pastas de mundo com level.dat + db/
 O servidor procura `data/`, `worlds/` e `server.properties` na pasta onde é executado.
 `CERES_DEBUG=1` liga logs detalhados de rede.
 
-Testes com bots, sem abrir o jogo. Eles sobem um servidor separado (porta 19140, cópia do mundo) e não atrapalham quem está jogando:
+Testes com bots, sem abrir o jogo. Eles sobem servidores separados (portas a partir da 19140, com mundos próprios) e não atrapalham quem está jogando:
 
 ```sh
-bash tools/run_tests.sh
+bash tools/run_tests_parallel.sh    # tudo o que o jogo faz
+bash tools/run_anticheat.sh         # jogadores honestos com lag, e trapaceiros
+bash tools/run_crowd.sh 500 30      # 500 jogadores por 30 segundos
 ```
 
 ### Estrutura
@@ -156,12 +164,14 @@ crates/
   ceres-protocol/   pacotes do Bedrock e codec de batch
   ceres-net/        transportes: RakNet e NetherNet (WebRTC + sinalização HTTP)
   ceres-world/      dados vanilla (blocos, itens, biomas) e mundos LevelDB
+  ceres-worldgen/   geração de mundo da Java Edition, guiada por datapacks
   ceres-plugin/     API de plugins (Rust compilado para WebAssembly)
-  ceres-server/     binário `occator`: sessões, login, envio de chunks
+  ceres-server/     binário `occator`: o jogo, as regras, anti-cheat, métricas
 data/               dados vanilla do bedrock-data (CC0)
 docs/               arquitetura, roadmap e referências
 site/               site da documentação (GitHub Pages)
 tools/              ferramentas de teste
+vendor/             rusty-leveldb 4.0.2 com uma correção
 ```
 
 Os crates internos mantêm o prefixo `ceres-`. Detalhes em [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).

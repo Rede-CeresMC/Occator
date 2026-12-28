@@ -12,21 +12,56 @@
 <p>Comece com <code>alert</code>, veja o que aparece com os seus plugins e mapas e depois use <code>on</code>. Um mundo pode ficar de fora com a regra <code>"anticheat": false</code>. Os avisos vão para operadores e para quem tem a permissão <code>occator.anticheat.alerts</code>. <code>/ac</code> lista quem tem pontos, e <code>/ac &lt;jogador&gt;</code> mostra um jogador.</p>
 
 <h2 id="checks">O que é verificado</h2>
+<h3 id="movement">Movimento</h3>
 <table>
   <tr><th>Verificação</th><th>Significado</th></tr>
   <tr><td><code>fly</code></td><td>subir ou pairar sem nada embaixo</td></tr>
-  <tr><td><code>speed</code></td><td>mais rápido do que andar, correr e pular permitem, já contando os efeitos do jogador e o chão (gelo…)</td></tr>
+  <tr><td><code>speed</code></td><td>mais rápido do que andar, correr e pular permitem, já contando os efeitos do jogador e o chão (gelo…); também se mover sem apertar nenhuma tecla</td></tr>
+  <tr><td><code>sprint</code></td><td>correr de costas, ou com fome demais para correr</td></tr>
   <tr><td><code>no_slow</code></td><td>correr na velocidade total enquanto come</td></tr>
   <tr><td><code>velocity</code></td><td>não sair do lugar ao levar o empurrão de um golpe</td></tr>
   <tr><td><code>phase</code></td><td>andar por dentro de blocos sólidos</td></tr>
   <tr><td><code>timer</code></td><td>o jogo do cliente roda mais rápido que o tempo real</td></tr>
-  <tr><td><code>reach</code></td><td>bater a mais de 3 blocos</td></tr>
-  <tr><td><code>aura</code></td><td>bater em quem está atrás, ou em vários jogadores no mesmo instante</td></tr>
-  <tr><td><code>autoclicker</code></td><td>mais de 30 golpes em um segundo</td></tr>
-  <tr><td><code>bad_angle</code></td><td>um ângulo de visão que nenhum cliente manda</td></tr>
 </table>
-<p><strong>Lag não é trapaça.</strong> O servidor anexa uma pequena confirmação ao que manda e, com isso, sabe o que já estava na tela do jogador: um empurrão só conta depois que chegou, e a distância de um golpe é medida até onde o alvo estava <em>para quem bateu</em>. Uma conexão que para e depois manda tudo de uma vez também é esperada.</p>
-<p>Quem está no criativo, em espectador, com voo permitido, montado ou planando não é verificado no movimento, e um teleporte ou <code>launch</code> de plugin é sempre aceito.</p>
+<h3 id="combat">Combate</h3>
+<table>
+  <tr><th>Verificação</th><th>Significado</th></tr>
+  <tr><td><code>reach</code></td><td>bater a mais de 3 blocos</td></tr>
+  <tr><td><code>hitbox</code></td><td>a mira estava fora do corpo que levou o golpe</td></tr>
+  <tr><td><code>aura</code></td><td>bater sem mirar, em quem está atrás, através de blocos ou em vários jogadores no mesmo instante</td></tr>
+  <tr><td><code>aim</code></td><td>a visão acompanha o alvo com mais exatidão do que uma mão consegue</td></tr>
+  <tr><td><code>autoclicker</code></td><td>cliques num ritmo que nunca muda, ou que nunca cansa. Clicar rápido não é trapaça: não existe limite de cliques por segundo</td></tr>
+</table>
+<h3 id="blocks">Blocos</h3>
+<table>
+  <tr><th>Verificação</th><th>Significado</th></tr>
+  <tr><td><code>scaffold</code></td><td>colocar blocos sem olhar para onde vão, ou sem ter o bloco na mão</td></tr>
+  <tr><td><code>fast_break</code></td><td>quebrar mais rápido do que a ferramenta e os efeitos permitem</td></tr>
+  <tr><td><code>nuker</code></td><td>quebrar blocos demais de uma vez</td></tr>
+  <tr><td><code>block_reach</code></td><td>quebrar ou colocar longe demais</td></tr>
+</table>
+<h3 id="packets">Pacotes</h3>
+<table>
+  <tr><th>Verificação</th><th>Significado</th></tr>
+  <tr><td><code>bad_packet</code></td><td>números e combinações que nenhum cliente manda, como um ângulo de visão impossível</td></tr>
+  <tr><td><code>inventory_move</code></td><td>andar pelas teclas com uma janela aberta</td></tr>
+  <tr><td><code>lag_switch</code></td><td>a conexão para só durante as lutas, várias vezes</td></tr>
+  <tr><td><code>no_answers</code></td><td>numa luta, nunca confirmar o que o servidor manda (veja abaixo)</td></tr>
+</table>
+
+<h2 id="lag">Lag não é trapaça</h2>
+<p>O servidor anexa uma pequena confirmação ao que manda e, com isso, sabe o que já estava na tela do jogador. Assim:</p>
+<ul>
+  <li>um empurrão só conta depois que chegou;</li>
+  <li>em cada golpe, o servidor refaz <em>a tela de quem bateu</em>: onde o alvo estava desenhado naquele momento, com aquele ping, no meio do caminho entre duas posições. O alcance e a mira são medidos ali, e não onde o alvo está no servidor;</li>
+  <li>enquanto não tem certeza do que a tela mostrava (logo depois de um teleporte, por exemplo), ele não acusa;</li>
+  <li>o tempo é contado em ticks do jogo do próprio jogador, então uma conexão que para e depois manda tudo de uma vez é esperada.</li>
+</ul>
+<p>Quem joga no toque mira com o dedo, e não com a mira do centro da tela; as verificações que dependem dela não julgam esses jogadores. Quem está no criativo, em espectador, com voo permitido, montado ou planando não é verificado no movimento, e um teleporte ou <code>launch</code> de plugin é sempre aceito.</p>
+
+<h2 id="proof">Como conferir uma acusação</h2>
+<p><code>/ac &lt;jogador&gt;</code> mostra os pontos de cada verificação, como a pessoa joga (mouse e teclado, toque ou controle), o ping, os cliques por segundo, quantos golpes foram julgados e o mais longo. Todo aviso vai para o <code>server.log</code>; em <code>reach</code>, <code>hitbox</code> e <code>aura</code>, os últimos golpes vão junto: onde estavam os olhos, para onde olhavam e onde o alvo estava naquela tela.</p>
+<p>Nem tudo dá para provar pelo servidor: uma trapaça que só mostra coisas (ver através de paredes) ou que ajuda um pouco menos do que a mão de um bom jogador não deixa marca nos pacotes.</p>
 
 <h2 id="plugins">Em um plugin</h2>
 <div class="sig">fn on_cheat(&amp;mut self, player: &amp;Player, check: &amp;str, detail: &amp;str, score: f32) -&gt; bool</div>

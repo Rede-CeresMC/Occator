@@ -1,0 +1,56 @@
+<!-- title: Performance -->
+<p class="lead">What the server does to stay at 20 ticks per second with many players, how much it takes, and how to measure yours.</p>
+
+<h2 id="numbers">Measured</h2>
+<p>Bots that do what players do: walk, fight, build, talk, open windows, come and go. Each one sends every packet the game sends while doing it, at the same pace, encrypted and compressed, through a line with the ping, jitter and losses of a home or phone connection.</p>
+<table>
+  <tr><th>Players (bots)</th><th>Ticks per second</th><th>Work of a tick, middle / 95%</th><th>Processor</th><th>Memory</th><th>Sent to each player</th></tr>
+  <tr><td>1,000</td><td>20.0</td><td>17.4 / 22.6 ms</td><td>167%</td><td>707 MB</td><td>13.5 KB/s</td></tr>
+  <tr><td>2,500</td><td>20.0 (worst second: 19.9)</td><td>42.3 / 49.6 ms</td><td>353%</td><td>1.2 GB</td><td>15.5 KB/s</td></tr>
+</table>
+<p>A tick has 50 ms: while the work of a tick takes less, the game does not slow down. “100%” of processor is one core.</p>
+<p>Measured on December 27, 2026, with everyone in, for 30 seconds, survival rules, encryption and anti-cheat on. With 1,000 there is room to spare. <strong>2,500 is the limit on this computer</strong>: ticks have almost no room left, some took up to 0.4 s while 150 players a second were coming in, and the anti-cheat raised false alerts about 27 of the 2,500 (none with 1,000).</p>
+<div class="warn"><strong>What these numbers are not</strong><p>They were made on one desktop computer (Ryzen 5 5500, 6 cores), with the bots running on it too, and without plugins. They are not real players, and a real server also has its plugins and its maps. Take them as a way to compare versions, and measure yours.</p></div>
+
+<h2 id="how">How the work is split</h2>
+<table>
+  <tr><th>Thread</th><th>What it does</th></tr>
+  <tr><td>game</td><td>the only one that touches the game: reads what players did, runs the tick, and decides who gets what. Plugins run here</td></tr>
+  <tr><td><code>raknet-in</code></td><td>reads the socket and puts packets back in order</td></tr>
+  <tr><td><code>raknet-out-N</code></td><td>half of the processors, up to 8: write the packets for the version of each player, compress, encrypt, send and repeat what got lost</td></tr>
+  <tr><td><code>nethernet</code></td><td>WebRTC connections</td></tr>
+  <tr><td><code>logins</code></td><td>checks accounts, so that a crowd coming in is not felt by those who play</td></tr>
+  <tr><td><code>world-files</code></td><td>one per world: reads, creates and saves chunks</td></tr>
+  <tr><td><code>files</code></td><td>players, mobs and maps</td></tr>
+  <tr><td><code>worldgen-…</code></td><td>Java Edition world generation</td></tr>
+</table>
+<p>Three things keep the cost from growing with the square of the players:</p>
+<ul>
+  <li><strong>Only who needs it.</strong> A packet about a player goes to those who have that player on the screen, and what happens in a place goes to those who have that place. An arrow in one arena costs nothing in the others.</li>
+  <li><strong>Made once.</strong> What many players receive (chunks, skins, movements of a crowd) is written and compressed once and shared.</li>
+  <li><strong>The disk never stops the game.</strong> Worlds and players are handed to another thread, which writes them.</li>
+</ul>
+
+<h2 id="options">What to change on a full server</h2>
+<ul>
+  <li><code>view-distance</code>: what costs the most memory and network. A minigame map rarely needs more than 6 or 8. <code>view-distance.&lt;world&gt;</code> changes it in one world.</li>
+  <li><code>player-limit</code>: how many players each one has on the screen. In a crowd, it is what helps weak phones the most.</li>
+  <li><code>player-distance</code>, <code>entity-distance</code>, <code>entity-limit</code>: the same for distance and for mobs.</li>
+</ul>
+<p>All of them are in <a href="server.html#properties">server.properties</a>, and a plugin can change them for one player with <a href="player.html"><code>player.set</code></a>.</p>
+
+<h2 id="measure">Measuring yours</h2>
+<ul>
+  <li><code>/tps</code>: ticks per second, counted and not guessed.</li>
+  <li><code>/metrics 60</code>: the last 60 seconds in detail: time per tick (middle, 95%, 99%, worst), how long packets wait for the game, processor of each thread, memory, ping, losses, and the packets and parts of the game that cost the most.</li>
+  <li><code>metrics=on</code>: the same as one line of JSON a second in <code>metrics.jsonl</code>, for graphs.</li>
+  <li><code>server.log</code>: a summary a minute, and every tick over 100 ms with what made it slow.</li>
+</ul>
+
+<h2 id="crowd">The load test</h2>
+<pre><code class="language-sh">cargo build --release -p ceres-server --bin occator
+cargo build --release -p ceres-net --example crowd
+bash tools/run_crowd.sh 1000 30                                    # everyone doing something different
+bash tools/run_crowd.sh 300 30 mix=fight:1 fight-group=300         # all in one fight
+CERES_PLUGINS=plugins-exemplo bash tools/run_crowd.sh 500 30       # with plugins</code></pre>
+<p>It starts a server of its own, fills it and prints what the server says of itself next to what was seen from outside. The other options are at the top of <code>crates/ceres-net/examples/crowd/main.rs</code>. <strong>Only point it at a server that is yours.</strong></p>

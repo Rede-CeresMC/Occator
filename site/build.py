@@ -29,7 +29,7 @@ NAV = [
     ({"en": "Plugin API", "pt": "API de plugins"}, ["events", "player", "functions", "items-menus", "forms", "worlds", "entities", "tasks", "online"]),
     ({"en": "Mods", "pt": "Mods"}, ["mods"]),
     ({"en": "Under the hood", "pt": "Por dentro"}, ["internals", "limits"]),
-    ({"en": "Server", "pt": "Servidor"}, ["server", "commands", "anticheat"]),
+    ({"en": "Server", "pt": "Servidor"}, ["server", "commands", "anticheat", "performance", "roadmap"]),
 ]
 
 UI = {

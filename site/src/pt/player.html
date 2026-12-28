@@ -67,7 +67,7 @@ Player::new("Steve").send_message("§eOi do console!");</code></pre>
 <p><code>player.target(30.0, true)</code> diz para o que ele está olhando: um bloco, outro jogador ou uma entidade (veja <a href="worlds.html#ray">o que está na mira</a>).</p>
 <table>
   <tr><th>Método</th><th>O que faz</th></tr>
-  <tr><td><code>set(json!({"walk_speed": 0.14, "may_fly": true}))</code></td><td>qualquer um de: health, max_health, absorption, hunger, saturation, xp_level, xp_points, walk_speed, fly_speed, may_fly, flying, noclip, gamemode, fire_ticks, invisible, immobile, hide_nametag, scale, nametag, score_tag, held_slot, lock_inventory, ghost</td></tr>
+  <tr><td><code>set(json!({"walk_speed": 0.14, "may_fly": true}))</code></td><td>qualquer um de: health, max_health, absorption, hunger, saturation, xp_level, xp_points, walk_speed, fly_speed, may_fly, flying, noclip, gamemode, fire_ticks, invisible, immobile, hide_nametag, scale, nametag, score_tag, held_slot, lock_inventory, ghost, hide_items (os outros não veem o que está nas mãos nem a armadura), locks (controles desligados: <code>["move", "jump"]</code>, também camera, sneak e dismount; <code>[]</code> devolve)</td></tr>
   <tr><td><code>set_health(20.0), set_gamemode(GameMode::Adventure)</code></td><td>atalhos</td></tr>
   <tr><td><code>set_nametag(Some("§aVIP Steve"))</code></td><td>nome em cima da cabeça</td></tr>
   <tr><td><code>set_spawn(Some((&amp;world, pos)))</code></td><td>onde volta depois de morrer</td></tr>

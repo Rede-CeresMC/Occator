@@ -37,10 +37,14 @@ mkdir worlds            # put world folders with level.dat + db/ here
   <tr><td><code>difficulty</code></td><td><code>normal</code></td><td><code>peaceful</code>, <code>easy</code>, <code>normal</code>, <code>hard</code> (or 0–3)</td></tr>
   <tr><td><code>level-name</code></td><td><code>world</code></td><td>the default world folder in <code>worlds/</code></td></tr>
   <tr><td><code>load-worlds</code></td><td><code>all</code></td><td>worlds opened when the server starts, separated by commas (the default one always is). Leave out the maps that plugins load by themselves, such as minigame arenas</td></tr>
+  <tr><td><code>spread-worlds</code></td><td><code>on</code></td><td>every open void world gets a place of its own, at least 10,000 blocks from the others, so that no piece of the last world shows while the next one loads. Nothing changes on disk, and plugins keep using the coordinates of the map; <code>/worlds</code> shows where each one is</td></tr>
   <tr><td><code>view-distance</code></td><td><code>10</code></td><td>chunks around each player (2–32)</td></tr>
   <tr><td><code>view-distance.&lt;world&gt;</code></td><td></td><td>the distance in one world only: <code>view-distance.Lobby=16</code></td></tr>
-  <tr><td><code>entity-distance</code></td><td><code>64</code></td><td>how many blocks away players get mobs, floating text and the other entities (big ones, from further)</td></tr>
+  <tr><td><code>entity-distance</code></td><td><code>64</code></td><td>how many blocks away players get mobs, floating text, items on the ground, arrows and the other entities (big ones, from further)</td></tr>
   <tr><td><code>entity-limit</code></td><td><code>0</code></td><td>at most so many mobs and nameless entities for each player, the closest ones (<code>0</code>: all). Many mobs weigh more on a phone than the map does</td></tr>
+  <tr><td><code>player-distance</code></td><td><code>0</code></td><td>how many blocks away players see each other (<code>0</code>: as far as their chunks go)</td></tr>
+  <tr><td><code>player-limit</code></td><td><code>200</code></td><td>at most so many players on the screen of each one, the closest (<code>0</code>: all)</td></tr>
+  <tr><td><code>player-list-limit</code></td><td><code>500</code></td><td>with more than so many online, the player list of the pause screen only has those each one meets</td></tr>
   <tr><td><code>white-list</code></td><td><code>off</code></td><td>only names in the whitelist can join</td></tr>
   <tr><td><code>pvp</code></td><td><code>on</code></td><td>players can hurt each other</td></tr>
   <tr><td><code>anticheat</code></td><td><code>alert</code></td><td><code>off</code>, <code>alert</code> or <code>on</code>: see <a href="anticheat.html">anti-cheat</a></td></tr>
@@ -61,6 +65,8 @@ mkdir worlds            # put world folders with level.dat + db/ here
   <tr><td><code>nethernet-require-identity</code></td><td><code>auto</code></td><td>refuse NetherNet offers without a signed identity (<code>auto</code> = same as <code>xbox-auth</code>)</td></tr>
   <tr><td><code>max-packets-per-sec</code></td><td><code>600</code></td><td>flood protection, per player (minimum 50)</td></tr>
   <tr><td><code>max-batch-bytes</code></td><td><code>2097152</code></td><td>largest accepted packet batch (minimum 65536)</td></tr>
+  <tr><td><code>nethernet-tls-cert</code>, <code>nethernet-tls-key</code></td><td>(empty)</td><td>certificate and key (PEM files) to answer NetherNet signalling over HTTPS too, on the same port</td></tr>
+  <tr><td><code>metrics</code></td><td><code>off</code></td><td><code>on</code> writes one line of JSON a second to <code>metrics.jsonl</code> (or give a file name). See <a href="performance.html#measure">performance</a></td></tr>
 </table>
 
 <h2 id="network">Network</h2>
@@ -74,8 +80,15 @@ mkdir worlds            # put world folders with level.dat + db/ here
 <table>
   <tr><th>Variable</th><th>Meaning</th></tr>
   <tr><td><code>CERES_DEBUG=1</code></td><td>detailed network logs</td></tr>
+  <tr><td><code>CERES_METRICS=&lt;file&gt;</code></td><td>the same as <code>metrics=</code></td></tr>
+  <tr><td><code>CERES_PROFILE=1</code></td><td>prints which parts of the game took the most time, every 10 seconds</td></tr>
+  <tr><td><code>CERES_RECORD=&lt;folder&gt;</code></td><td>keeps what each player's game sends, to study a client. It records people: turn it on only for a test, and tell them</td></tr>
 </table>
 
 <h2 id="tests">Bot tests</h2>
-<pre><code class="language-sh">bash tools/run_tests.sh</code></pre>
-<p>Starts a separate server on port 19140 with a copy of the world and runs Python bots against it, so tests never disturb players on the main server.</p>
+<pre><code class="language-sh">bash tools/run_tests.sh             # everything, one test after the other
+bash tools/run_tests_parallel.sh    # the same in parts, side by side
+bash tools/run_anticheat.sh         # honest players with lag, and cheaters
+bash tools/run_fuzz.sh 60           # broken packets for 60 seconds
+bash tools/run_crowd.sh 500 30      # 500 players for 30 seconds</code></pre>
+<p>Each one starts separate servers, on ports from 19140 up and with a world of their own, so tests never disturb players on the main server. <code>CERES_PROTOCOL=2193</code>, <code>2225</code> or <code>2259</code> chooses the client version, and <code>CERES_BUILD=&lt;folder&gt;</code> the build to test. The last one is explained in <a href="performance.html">performance</a>.</p>

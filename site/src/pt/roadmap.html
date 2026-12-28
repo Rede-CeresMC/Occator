@@ -1,0 +1,41 @@
+<!-- title: Situação e roadmap -->
+<p class="lead">O Occator está em desenvolvimento: a base está pronta para ser testada, e o primeiro lançamento oficial espera pelo que está listado aqui.</p>
+
+<p>Atualizado em 27 de dezembro de 2026. “Pronto” quer dizer testado com bots nas três versões do Minecraft; o que ainda precisa ser visto com jogadores de verdade é a primeira lista.</p>
+
+<h2 id="release">Falta para o primeiro lançamento</h2>
+<ul>
+  <li><strong>Jogadores de verdade.</strong> Um dia inteiro no ar com gente: enganos do anti-cheat, menus, NPCs e mods vistos no Minecraft original, NetherNet de fora da rede local.</li>
+  <li><strong>Executáveis prontos</strong> para Linux e Windows, e uma imagem Docker. Hoje é preciso compilar.</li>
+  <li><strong>Testes automáticos</strong> a cada mudança, e um guia para quem quer contribuir.</li>
+  <li><strong>Descoberta na rede local</strong> pelo NetherNet.</li>
+  <li><strong>Idiomas.</strong> As mensagens do próprio servidor estão só em português.</li>
+</ul>
+
+<h2 id="ready">Pronto</h2>
+<ul>
+  <li><strong>Rede:</strong> RakNet e NetherNet, criptografia, contas Xbox conferidas, três versões do Minecraft ao mesmo tempo, proxies, proteção contra flood.</li>
+  <li><strong>Desempenho:</strong> <a href="performance.html">medido com bots</a>, com threads para rede, mundos, logins e arquivos.</li>
+  <li><strong>Plugins:</strong> isolados, recarregados com o servidor rodando, com menus, formulários, NPCs, skins, mundos, regras, arquivos, MySQL e HTTP.</li>
+  <li><strong>Mods:</strong> itens, blocos e mobs seus a partir de um arquivo JSON.</li>
+  <li><strong>Modos inteiros feitos só com plugins:</strong> BedWars, Practice, Rankup e um lobby, em <code>plugins-exemplo/</code>.</li>
+  <li><strong><a href="anticheat.html">Anti-cheat</a></strong> de movimento, combate, blocos e pacotes.</li>
+  <li><strong>Administração:</strong> permissões, bans, whitelist, backups, métricas.</li>
+  <li><strong>Mundos:</strong> LevelDB vanilla, vários ao mesmo tempo, planos, vazios e gerados.</li>
+</ul>
+
+<h2 id="later">Depois</h2>
+<ul>
+  <li>Prioridade entre plugins no mesmo evento; os formulários novos do Bedrock (DDUI).</li>
+  <li>Console com histórico, RCON ou painel web, o seletor <code>@e</code>.</li>
+  <li>Uma thread de jogo por mundo, se um dia um servidor precisar de mais do que um núcleo aguenta.</li>
+</ul>
+
+<h2 id="survival">Survival vanilla</h2>
+<p>Existe em boa parte (inventários, receitas, poções, encantamentos, redstone, agricultura, todos os mobs vanilla) e vem desligado (<code>survival=off</code>): o Occator é uma base para plugins, e é para lá que vai o tempo. Ainda falta:</p>
+<ul>
+  <li>fogo que se espalha, folhas que caem, gelo que derrete, neve que acumula;</li>
+  <li>o cálculo de luz, aldeias com reputação e invasões, e efeitos pequenos como Espinhos.</li>
+</ul>
+
+<p>A lista completa, item por item, está em <a href="https://github.com/Rede-CeresMC/Occator/blob/main/docs/ROADMAP.md">docs/ROADMAP.md</a>.</p>

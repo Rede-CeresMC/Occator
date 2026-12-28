@@ -12,21 +12,56 @@
 <p>Start with <code>alert</code>, look at what appears with your plugins and your maps, then use <code>on</code>. A world can be left out with the rule <code>"anticheat": false</code>. Alerts go to operators and to whoever has the permission <code>occator.anticheat.alerts</code>. <code>/ac</code> lists who has points, and <code>/ac &lt;player&gt;</code> shows one player.</p>
 
 <h2 id="checks">What is checked</h2>
+<h3 id="movement">Movement</h3>
 <table>
   <tr><th>Check</th><th>Meaning</th></tr>
   <tr><td><code>fly</code></td><td>rising or hovering with nothing below</td></tr>
-  <tr><td><code>speed</code></td><td>faster than walking, sprinting and jumping allow, with the player's effects and the ground (ice…) taken into account</td></tr>
+  <tr><td><code>speed</code></td><td>faster than walking, sprinting and jumping allow, with the player's effects and the ground (ice…) taken into account; also moving without pressing any key</td></tr>
+  <tr><td><code>sprint</code></td><td>sprinting backwards, or too hungry to run</td></tr>
   <tr><td><code>no_slow</code></td><td>running at full speed while eating</td></tr>
   <tr><td><code>velocity</code></td><td>not moving when pushed by a hit</td></tr>
   <tr><td><code>phase</code></td><td>walking inside solid blocks</td></tr>
   <tr><td><code>timer</code></td><td>the client's game runs faster than real time</td></tr>
-  <tr><td><code>reach</code></td><td>hitting from more than 3 blocks</td></tr>
-  <tr><td><code>aura</code></td><td>hitting what is behind the player, or several players at the same instant</td></tr>
-  <tr><td><code>autoclicker</code></td><td>more than 30 hits in a second</td></tr>
-  <tr><td><code>bad_angle</code></td><td>a view angle no client sends</td></tr>
 </table>
-<p><strong>Lag is not cheating.</strong> The server attaches a small confirmation to what it sends, so it knows what was already on the player's screen: a push only counts after it arrived, and the distance of a hit is measured to where the target was <em>for the attacker</em>. A connection that stops and then sends everything at once is also expected.</p>
-<p>Players in creative, spectating, allowed to fly, riding or gliding are not checked for movement, and a teleport or <code>launch</code> by a plugin is always accepted.</p>
+<h3 id="combat">Combat</h3>
+<table>
+  <tr><th>Check</th><th>Meaning</th></tr>
+  <tr><td><code>reach</code></td><td>hitting from more than 3 blocks</td></tr>
+  <tr><td><code>hitbox</code></td><td>the crosshair was outside the body that was hit</td></tr>
+  <tr><td><code>aura</code></td><td>hitting without aiming, behind the back, through blocks, or several players at the same instant</td></tr>
+  <tr><td><code>aim</code></td><td>the view follows the target more exactly than a hand can</td></tr>
+  <tr><td><code>autoclicker</code></td><td>clicks at a rhythm that never changes, or that never tires. Clicking fast is not cheating: there is no limit of clicks per second</td></tr>
+</table>
+<h3 id="blocks">Blocks</h3>
+<table>
+  <tr><th>Check</th><th>Meaning</th></tr>
+  <tr><td><code>scaffold</code></td><td>placing blocks without looking at where they go, or without holding them</td></tr>
+  <tr><td><code>fast_break</code></td><td>breaking faster than the tool and the effects allow</td></tr>
+  <tr><td><code>nuker</code></td><td>breaking too many blocks at once</td></tr>
+  <tr><td><code>block_reach</code></td><td>breaking or placing too far away</td></tr>
+</table>
+<h3 id="packets">Packets</h3>
+<table>
+  <tr><th>Check</th><th>Meaning</th></tr>
+  <tr><td><code>bad_packet</code></td><td>numbers and combinations no client sends, such as an impossible view angle</td></tr>
+  <tr><td><code>inventory_move</code></td><td>walking by the keys with a window open</td></tr>
+  <tr><td><code>lag_switch</code></td><td>the connection stops only during fights, again and again</td></tr>
+  <tr><td><code>no_answers</code></td><td>in a fight, never confirming what the server sends (see below)</td></tr>
+</table>
+
+<h2 id="lag">Lag is not cheating</h2>
+<p>The server attaches a small confirmation to what it sends, so it knows what was already on the player's screen. With that:</p>
+<ul>
+  <li>a push only counts after it arrived;</li>
+  <li>for each hit, the server rebuilds <em>the attacker's screen</em>: where the target was drawn at that moment, with that ping, halfway between two positions. Reach and aim are measured there, not where the target is on the server;</li>
+  <li>while it is not sure of what the screen showed (just after a teleport, for example), it does not accuse;</li>
+  <li>time is counted in ticks of the player's own game, so a connection that stops and then sends everything at once is expected.</li>
+</ul>
+<p>Touch players aim with the finger, not with the crosshair, so the checks that depend on the crosshair do not judge them. Players in creative, spectating, allowed to fly, riding or gliding are not checked for movement, and a teleport or <code>launch</code> by a plugin is always accepted.</p>
+
+<h2 id="proof">Looking into an accusation</h2>
+<p><code>/ac &lt;player&gt;</code> shows the points of each check, how they play (mouse and keyboard, touch or gamepad), the ping, clicks per second, hits judged and the longest one. Every alert goes to <code>server.log</code>; for <code>reach</code>, <code>hitbox</code> and <code>aura</code>, the last hits go with it: where the eyes were, where they looked and where the target was on that screen.</p>
+<p>Not everything can be proven from the server: a cheat that only shows things (seeing through walls) or that helps a little less than a good player's hand leaves no mark in the packets.</p>
 
 <h2 id="plugins">In a plugin</h2>
 <div class="sig">fn on_cheat(&amp;mut self, player: &amp;Player, check: &amp;str, detail: &amp;str, score: f32) -&gt; bool</div>

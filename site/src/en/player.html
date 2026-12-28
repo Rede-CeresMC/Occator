@@ -67,7 +67,7 @@ Player::new("Steve").send_message("§eHi from the console!");</code></pre>
 <p><code>player.target(30.0, true)</code> tells what they are looking at: a block, another player or an entity (see <a href="worlds.html#ray">what is in sight</a>).</p>
 <table>
   <tr><th>Method</th><th>What it does</th></tr>
-  <tr><td><code>set(json!({"walk_speed": 0.14, "may_fly": true}))</code></td><td>any of: health, max_health, absorption, hunger, saturation, xp_level, xp_points, walk_speed, fly_speed, may_fly, flying, noclip, gamemode, fire_ticks, invisible, immobile, hide_nametag, scale, nametag, score_tag, held_slot, lock_inventory, ghost</td></tr>
+  <tr><td><code>set(json!({"walk_speed": 0.14, "may_fly": true}))</code></td><td>any of: health, max_health, absorption, hunger, saturation, xp_level, xp_points, walk_speed, fly_speed, may_fly, flying, noclip, gamemode, fire_ticks, invisible, immobile, hide_nametag, scale, nametag, score_tag, held_slot, lock_inventory, ghost, hide_items (others do not see the hands nor the armor), locks (controls that stop working: <code>["move", "jump"]</code>, also camera, sneak and dismount; <code>[]</code> gives them back)</td></tr>
   <tr><td><code>set_health(20.0), set_gamemode(GameMode::Adventure)</code></td><td>shortcuts</td></tr>
   <tr><td><code>set_nametag(Some("§aVIP Steve"))</code></td><td>name over the head</td></tr>
   <tr><td><code>set_spawn(Some((&amp;world, pos)))</code></td><td>where they come back after dying</td></tr>

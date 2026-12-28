@@ -30,7 +30,7 @@ Meta: fazer um servidor inteiro (BedWars, FFA, duels, rankup...) só com plugins
 - [ ] conferir o visual num cliente de verdade
 
 ## D. Anti-cheat do servidor
-- [x] movimento (velocidade, voo, timer, atravessar) · [x] combate (alcance, cps, aura, empurrão ignorado) · [x] evento `on_cheat`
+- [x] movimento · [x] combate (alcance, mira, aura, ritmo dos cliques) · [x] blocos · [x] pacotes · [x] evento `on_cheat`
 - [x] bots honestos com lag e trapaceiros nas três versões: `tools/run_anticheat.sh`; padrão `anticheat=alert` (só avisa)
 - [ ] ver com jogadores de verdade antes de usar `on`
 
@@ -89,3 +89,16 @@ Meta: fazer um servidor inteiro (BedWars, FFA, duels, rankup...) só com plugins
 - 23/12: API de skin (ler, trocar, devolver e costurar modelos do Blockbench: `Skin::wearing`), permissões dadas por plugin
   (`set_permissions`), bússola (`set_compass`), nome na lista de jogadores, bloco mais alto (`top_block`) e evento da vara
   de pesca (`on_reel`): é a base para plugins de grupos, cosméticos e HG.
+
+## Situação em 27/12
+- **Rede refeita**: uma thread lê, várias escrevem, comprimem e criptografam; o tick não espera por disco, login nem rede.
+  Cada pacote só vai para quem precisa dele, e o que muitos recebem é feito uma vez.
+- **Teste de carga novo** (`tools/run_crowd.sh`): bots em Rust que jogam como gente e mandam todos os pacotes que o jogo manda,
+  com ping, variação e perdas de conexões reais. Números em `site/src/pt/performance.html`.
+- **Métricas**: `/metrics`, `metrics=on` (uma linha por segundo) e avisos de tick lento com o motivo no `server.log`.
+- **Anti-cheat refeito**: cada golpe é medido na tela de quem bateu; mira, ritmo dos cliques, blocos, pacotes. Conferido com
+  bots honestos com lag, com 17 tipos de trapaça e com golpes gravados de jogos de verdade. Continua em `alert` por padrão.
+- **Pacotes conferidos com a documentação da Mojang** nas três versões (`tools/protocol_schemas.sh`, `tools/protocol_check.py`).
+- NetherNet também por HTTPS (`nethernet-tls-cert`).
+- Falta: jogadores de verdade, medir se alguém é visto tremendo ou travando num servidor cheio, e o que está em "Para o lançamento
+  oficial" no [ROADMAP.md](ROADMAP.md).

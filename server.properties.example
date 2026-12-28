@@ -8,10 +8,27 @@ difficulty=peaceful
 level-name=world
 # worlds opened at start besides the default one: all, or names separated by commas
 load-worlds=all
+# keeps every open void world at least 10,000 blocks from the others on the players' map, so that no
+# piece of the last world shows while the next one loads (nothing changes on disk or for plugins)
+spread-worlds=on
 view-distance=10
+# how many blocks away players get mobs, floating text, items on the ground...
+entity-distance=64
+# at most so many mobs per player, the closest ones (0 = all)
+entity-limit=0
+# blocks from which players see each other (0 = as far as the chunks they get)
+player-distance=0
+# at most so many players on the screen of each one, the closest (0 = all)
+player-limit=200
+# with more than so many online, the player list only has those each one meets
+player-list-limit=500
 white-list=off
 pvp=on
 keep-inventory=off
+# vanilla survival: hunger, damage, drops, farming, mobs... off = plugins say what each world has
+survival=off
+# what no vanilla client can do: off, alert (tells the console, the staff and plugins) or on (also undoes it)
+anticheat=alert
 # players must accept the packs in resource_packs/ to join
 force-resource-packs=on
 # mobs appearing by themselves near players
@@ -29,6 +46,9 @@ nethernet=on
 nethernet-udp-ports=19300-19399
 # NetherNet: public IP to offer (empty = the address the player typed)
 nethernet-public-ip=
+# NetherNet: certificate and key (PEM files) to answer over HTTPS too, on the same port
+nethernet-tls-cert=
+nethernet-tls-key=
 # automatic backups of the worlds and players into backups/, every N minutes (0 = off; /backup makes one now)
 backup-interval=0
 # how many backups to keep (older ones are deleted)
@@ -37,3 +57,5 @@ backup-keep=10
 # (plugin-mysql=mysql://user:password@127.0.0.1:3306/base)
 plugin-http=off
 plugin-mysql=
+# one line of JSON a second about the server, for graphs: off, on (metrics.jsonl) or a file name
+metrics=off

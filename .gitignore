@@ -7,6 +7,8 @@
 /nethernet.key
 /server.properties
 /server.out
+/server.out.*
+/metrics.jsonl*
 /*.log
 /debug/
 /backups/
