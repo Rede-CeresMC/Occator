@@ -4,9 +4,8 @@
 <h2 id="build">Build and run</h2>
 <p>Requires Rust 1.85+ (edition 2024).</p>
 <pre><code class="language-sh">cargo build --release
-cp server.properties.example server.properties
-mkdir worlds            # put world folders with level.dat + db/ here
 ./target/release/occator</code></pre>
+<p>The result is a single file. The first time, it asks what it needs to know: see <a href="console.html">executable and panel</a>.</p>
 <p><code>iniciar.sh</code> (Linux/macOS) and <code>iniciar.cmd</code> (Windows) do the same: build if the code changed, then start. Stop with <code>stop</code> in the console, Ctrl+C or <code>kill</code> (what systemd and Docker use): all of them save worlds, <code>level.dat</code> and players first.</p>
 <p>The server looks for everything in the folder it runs from.</p>
 
@@ -23,13 +22,20 @@ mkdir worlds            # put world folders with level.dat + db/ here
   <tr><td><code>ops.txt</code></td><td>operator names, one per line</td></tr>
   <tr><td><code>white-list.txt</code>, <code>banned-*.txt</code></td><td>whitelist and bans</td></tr>
   <tr><td><code>nethernet.key</code></td><td>the server's persistent NetherNet identity — keep it private and do not delete it</td></tr>
-  <tr><td><code>server.log</code></td><td>log file</td></tr>
+  <tr><td><code>server.log</code></td><td>log file; with the panel open it keeps everything that goes through it. Over 32 MB it becomes <code>server.log.1</code> the next time the server starts</td></tr>
+  <tr><td><code>timings/</code></td><td>reports of <code>/timings save</code></td></tr>
 </table>
+
+<h2 id="new-worlds">A new world, without a restart</h2>
+<p>Copy the folder of the world to <code>worlds/</code>, or drop a <code>.mcworld</code> or <code>.zip</code> there, which the server unpacks by itself. In a few seconds it tells the console and whoever may use the command, and the name shows up in the suggestions. <code>/world name</code> opens the world and takes you there.</p>
+<p>To replace a world that is already there: <code>/world unload name</code>, change the folder and use <code>/world name</code> again.</p>
 
 <h2 id="properties"><code>server.properties</code></h2>
 <p><code>key=value</code> lines; <code>#</code> starts a comment. Switches accept <code>on</code>/<code>off</code>, <code>true</code>/<code>false</code>, <code>1</code>/<code>0</code>, <code>yes</code>/<code>no</code>.</p>
 <table>
   <tr><th>Key</th><th>Default</th><th>Meaning</th></tr>
+  <tr><td><code>language</code></td><td><code>pt</code></td><td>language of the panel and of the server's messages: <code>pt</code> or <code>en</code> (for now, the answers of many commands only exist in Portuguese)</td></tr>
+  <tr><td><code>console</code></td><td><code>auto</code></td><td>what opens on the terminal: <code>auto</code> (the <a href="console.html">panel</a>), <code>simple</code> or <code>lines</code></td></tr>
   <tr><td><code>motd</code></td><td><code>Occator</code></td><td>name in the server list</td></tr>
   <tr><td><code>server-port</code></td><td><code>19132</code></td><td>port for both RakNet (UDP) and NetherNet signalling (TCP)</td></tr>
   <tr><td><code>max-players</code></td><td><code>20</code></td><td>player limit</td></tr>

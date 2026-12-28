@@ -1,0 +1,52 @@
+<!-- title: Executável e painel -->
+<p class="lead">Um arquivo só, sem instalar nada: abre o servidor num painel colorido, no Windows, no Linux ou numa VPS por SSH.</p>
+
+<h2 id="first">A primeira vez</h2>
+<p>Abra o <code>occator</code> (no Windows, <code>occator.exe</code>) numa pasta vazia. Em vez de um arquivo para editar, ele faz algumas perguntas; Enter aceita o que já está escrito:</p>
+<ul>
+  <li>idioma, nome do servidor e porta (ele já confere se está livre);</li>
+  <li>o seu nome no Minecraft, para você ser operador;</li>
+  <li>com qual mundo começar: <strong>vazio</strong> (lobby e minigames), <strong>plano</strong>, <strong>ilha</strong> (a base de um Skyblock, com árvore e baú) ou um mundo seu, em pasta ou <code>.mcworld</code>.</li>
+</ul>
+<p>As respostas ficam no <a href="server.html#properties"><code>server.properties</code></a>. Os dados do jogo já vêm dentro do executável, que cria a pasta <code>data/</code> sozinho e a atualiza quando muda de versão.</p>
+
+<h2 id="panel">O painel</h2>
+<p><img src="../assets/console-pt.png" alt="O painel do Occator: mensagens coloridas à esquerda; tempo do tick, jogadores com ping e mundos à direita; linha de comando embaixo" width="1136" height="604" loading="lazy"></p>
+<table>
+  <tr><th>Aba</th><th>O que mostra</th><th>Enter abre opções para</th></tr>
+  <tr><td><strong>F1</strong> Console</td><td>mensagens, jogadores com ping, mundos e o tempo de cada tick no último minuto</td><td>(envia o comando)</td></tr>
+  <tr><td><strong>F2</strong> Jogadores</td><td>ping, mundo, aparelho, modo de jogo e há quanto tempo estão no servidor</td><td>mudar o modo, dar operador, mandar para outro mundo, expulsar, banir</td></tr>
+  <tr><td><strong>F3</strong> Plugins</td><td>quanto cada plugin gasta de cada tick e em quais eventos</td><td>ligar, desligar, recarregar, gravar relatório</td></tr>
+  <tr><td><strong>F4</strong> Mundos</td><td>jogadores, chunks e memória; também os que estão fechados</td><td>abrir, fechar, copiar, criar, salvar</td></tr>
+</table>
+<ul>
+  <li>O que você digita vai sempre para a linha de comando, em qualquer aba. <kbd>Tab</kbd> completa comandos, jogadores e valores; <kbd>↑</kbd> traz os comandos anteriores.</li>
+  <li><kbd>PgUp</kbd> sobe nas mensagens. <kbd>F5</kbd> mostra os detalhes técnicos da conexão, que ficam escondidos.</li>
+  <li><kbd>Ctrl+C</kbd> duas vezes, ou <code>stop</code>, desliga e salva tudo.</li>
+  <li>Expulsar e banir escrevem o comando na linha e esperam o seu Enter.</li>
+</ul>
+<p>As cores querem dizer sempre a mesma coisa: verde deu certo, amarelo pede atenção (TPS abaixo de 19), vermelho está errado (TPS abaixo de 15), azul são jogadores e roxo são plugins.</p>
+
+<h2 id="timings">Quanto cada plugin gasta</h2>
+<p><img src="../assets/plugins-pt.png" alt="A aba Plugins: uma barra para cada plugin, em milissegundos por tick, e os eventos do plugin escolhido" width="1136" height="604" loading="lazy"></p>
+<p>Um tick tem 50 ms para o servidor inteiro. A medida fica sempre ligada e conta tudo o que o servidor fez por causa do evento, sem o tempo de outros plugins chamados no meio.</p>
+<ul>
+  <li><code>/timings</code>: o último minuto; <code>/timings 300</code>: os últimos 300 segundos (até 600).</li>
+  <li><code>/timings save</code>: grava um relatório na pasta <code>timings/</code>, para mandar a quem fez o plugin.</li>
+  <li>Um evento que segura o servidor por 50 ms ou mais aparece no console, com o nome do plugin e do evento.</li>
+</ul>
+
+<h2 id="simple">O console simples</h2>
+<p><code>occator --simples</code> (ou <code>console=simple</code> no <code>server.properties</code>) mostra só as mensagens coloridas, com uma linha de números embaixo. As mensagens ficam no histórico do próprio terminal.</p>
+<p>Quando a saída vai para um arquivo, ou num painel de hospedagem como o Pterodactyl, saem só as linhas, sem painel. Nada precisa ser configurado.</p>
+
+<h2 id="options">Opções</h2>
+<table>
+  <tr><th>Comando</th><th>O que faz</th></tr>
+  <tr><td><code>occator</code></td><td>abre o servidor desta pasta</td></tr>
+  <tr><td><code>occator --simples</code></td><td>abre com o console simples</td></tr>
+  <tr><td><code>occator --linhas</code></td><td>só as linhas</td></tr>
+  <tr><td><code>occator --pasta &lt;pasta&gt;</code></td><td>usa outra pasta para o servidor</td></tr>
+  <tr><td><code>occator check-maps [pasta]</code></td><td>confere os blocos dos mapas, com o servidor desligado</td></tr>
+  <tr><td><code>occator --version</code></td><td>mostra a versão</td></tr>
+</table>

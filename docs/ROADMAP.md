@@ -17,15 +17,23 @@ Atualizado em 27/12/2026. "Feito" quer dizer testado com bots nas três versões
 - [ ] Um dia inteiro no ar com jogadores: memória, desconexões, avisos do `server.log`
 
 ### Distribuir
-- [ ] Executáveis prontos para Linux e Windows no GitHub (hoje é preciso compilar)
-- [ ] Testes automáticos a cada mudança (GitHub Actions)
+- [x] Executável de um arquivo só para Linux e Windows: dados do jogo dentro dele, perguntas na primeira vez, painel no terminal
+- [~] Executáveis prontos no GitHub · o GitHub compila os dois a cada mudança; falta publicar a primeira versão
+- [~] Testes automáticos a cada mudança (GitHub Actions) · os testes do código; os com bots ainda rodam à mão
+- [ ] Painel visto num Windows de verdade (o `.exe` só foi aberto no Wine)
 - [ ] Imagem Docker
 - [ ] Guia de contribuição
 
 ### Completar
 - [ ] Descoberta do servidor na rede local por NetherNet (UDP 7551)
-- [ ] Mensagens do servidor em mais de um idioma (hoje, em português)
-- [ ] Rotação do `server.log`
+- [~] Mensagens do servidor em português e inglês (`language=`) · prontos: painel, primeira vez e `/timings`; faltam as respostas dos comandos
+- [x] `server.log` recomeça quando passa de 32 MB
+- [ ] `occator novo-plugin`: cria um plugin que já funciona
+- [ ] WorldEdit completo e lista de todos os blocos
+- [ ] Receitas e encantamentos criados por plugins
+- [ ] Arquivos YML nos plugins (JSON e MySQL já existem)
+- [ ] Ver e mudar o inventário de quem está offline
+- [ ] Idioma do jogador, para os plugins
 - [ ] Próxima versão do Minecraft, assim que sair
 
 ---
@@ -45,6 +53,7 @@ Atualizado em 27/12/2026. "Feito" quer dizer testado com bots nas três versões
 - [x] O que muitos recebem é escrito e comprimido uma vez
 - [x] Mundos, jogadores, logins e geração em threads próprias: o disco não para o jogo
 - [x] Limites por servidor, mundo e jogador para celulares fracos (distâncias, mobs, jogadores na tela, gramas)
+- [x] `/timings`: quanto cada plugin gasta por tick, evento por evento, e aviso quando um deles segura o servidor
 - [x] Métricas: `/tps`, `/metrics`, arquivo com uma linha por segundo, avisos de tick lento com o motivo
 - [x] Teste de carga com bots que jogam como gente, com ping e perdas (`tools/run_crowd.sh`)
 - [ ] Ticks lentos (até 0,4 s) enquanto uma multidão entra num servidor já cheio (visto com 2.500 bots, 150 por segundo)
@@ -78,10 +87,11 @@ Atualizado em 27/12/2026. "Feito" quer dizer testado com bots nas três versões
 - [x] Desligar com `stop`, Ctrl+C ou `kill` salva tudo
 - [x] `occator check-maps`: confere os mapas antes de abrir
 - [~] Seletores `@s`, `@p`, `@a`, `@r` · falta `@e`
-- [ ] Console com histórico e autocompletar
+- [x] Painel no terminal: jogadores, plugins e mundos em abas, histórico e autocompletar; console simples com `--simples`
 - [ ] RCON ou painel web
 
 ## Mundos
+- [x] Mundo novo com o servidor ligado: pasta, `.mcworld` ou `.zip` solto em `worlds/` aparece no `/world` sem reiniciar
 - [x] LevelDB do Minecraft: abrir, criar, copiar, resetar, descarregar; mapas de versões antigas convertidos
 - [x] Geração: plano, vazio, relevo próprio e geração da Java Edition em Rust (com datapacks, estruturas, Nether e End; os dados da Mojang não vêm no repositório)
 - [x] Trocar de mundo e de dimensão, dia e noite, clima, raios

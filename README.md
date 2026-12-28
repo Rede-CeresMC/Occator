@@ -4,7 +4,7 @@
 
 A **Minecraft: Bedrock Edition** server written in **Rust**: a fast base where plugins decide how the game works. Made by the CeresMC Network.
 
-**Status:** in development. The base is ready to be tried: whole game modes run on plugins alone (BedWars, Practice, Rankup and a lobby are in [`plugins-exemplo/`](plugins-exemplo)). Before the first official release it still needs a long run with real players and ready-made builds: see [status and roadmap](https://rede-ceresmc.github.io/Occator/en/roadmap.html). Vanilla survival (`survival=on`) is incomplete and off by default.
+**Status:** in development. The base is ready to be tried: whole game modes run on plugins alone (BedWars, Practice, Rankup and a lobby are in [`plugins-exemplo/`](plugins-exemplo)). Before the first official release it still needs a long run with real players and its first published builds: see [status and roadmap](https://rede-ceresmc.github.io/Occator/en/roadmap.html). Vanilla survival (`survival=on`) is incomplete and off by default.
 
 | | |
 |---|---|
@@ -42,16 +42,17 @@ Bots that play as people do (they walk, fight, build, talk, come and go), with t
 
 ## Build and run
 
-Requires Rust 1.85+ (edition 2024).
+Requires Rust 1.85+ (edition 2024). The result is a single file, for Linux or Windows:
 
 ```sh
 cargo build --release
-cp server.properties.example server.properties
-mkdir worlds            # put world folders with level.dat + db/ here
 ./target/release/occator
 ```
 
-The server looks for `data/`, `worlds/` and `server.properties` in the folder it runs from.
+The first time it asks for a name, a port and a world, and opens the server in a [panel on the terminal](https://rede-ceresmc.github.io/Occator/en/console.html): players, what each plugin takes of a tick, worlds, commands with completion. `--simple` opens a plain coloured console instead. Everything is kept in the folder it runs from; new worlds dropped in `worlds/` need no restart.
+
+![The panel](site/assets/console-en.png)
+
 `CERES_DEBUG=1` turns on detailed network logs.
 
 Bot tests, without opening the game. They start separate servers (ports from 19140 up, with worlds of their own) and don't disturb anyone playing:
@@ -136,16 +137,17 @@ Bots que jogam como gente (andam, lutam, constroem, conversam, entram e saem), c
 
 ### Compilar e rodar
 
-Requer Rust 1.85+ (edition 2024).
+Requer Rust 1.85+ (edition 2024). O resultado é um arquivo só, para Linux ou Windows:
 
 ```sh
 cargo build --release
-cp server.properties.example server.properties
-mkdir worlds            # coloque aqui pastas de mundo com level.dat + db/
 ./target/release/occator
 ```
 
-O servidor procura `data/`, `worlds/` e `server.properties` na pasta onde é executado.
+Na primeira vez ele pergunta nome, porta e mundo, e abre o servidor num [painel no terminal](https://rede-ceresmc.github.io/Occator/pt/console.html): jogadores, quanto cada plugin gasta de um tick, mundos, comandos que se completam. `--simples` abre um console colorido, sem o painel. Tudo fica na pasta onde ele é executado; mundos novos soltos em `worlds/` não pedem reinício.
+
+![O painel](site/assets/console-pt.png)
+
 `CERES_DEBUG=1` liga logs detalhados de rede.
 
 Testes com bots, sem abrir o jogo. Eles sobem servidores separados (portas a partir da 19140, com mundos próprios) e não atrapalham quem está jogando:

@@ -1,0 +1,53 @@
+<!-- title: Executable and panel -->
+<p class="lead">One file and nothing to install: it opens the server in a colourful panel, on Windows, on Linux or on a VPS through SSH.</p>
+
+<h2 id="first">The first time</h2>
+<p>Open <code>occator</code> (<code>occator.exe</code> on Windows) in an empty folder. Instead of a file to edit, it asks a few questions; Enter takes what is already there:</p>
+<ul>
+  <li>language, name of the server and port (it checks that it is free);</li>
+  <li>your name in Minecraft, so that you are an operator;</li>
+  <li>which world to start with: <strong>empty</strong> (lobby and minigames), <strong>flat</strong>, <strong>island</strong> (the start of a Skyblock, with a tree and a chest) or a world of yours, a folder or a <code>.mcworld</code>.</li>
+</ul>
+<p>The answers go to <a href="server.html#properties"><code>server.properties</code></a>. The game data comes inside the executable, which makes the <code>data/</code> folder by itself and updates it with each version.</p>
+
+<h2 id="panel">The panel</h2>
+<p><img src="../assets/console-en.png" alt="The Occator panel: coloured messages on the left; tick time, players with their ping and worlds on the right; the command line below" width="1136" height="604" loading="lazy"></p>
+<table>
+  <tr><th>Tab</th><th>What it shows</th><th>Enter opens options to</th></tr>
+  <tr><td><strong>F1</strong> Console</td><td>messages, players with their ping, worlds and the time of each tick in the last minute</td><td>(sends the command)</td></tr>
+  <tr><td><strong>F2</strong> Players</td><td>ping, world, device, game mode and how long they have been there</td><td>change the mode, make operator, send to another world, kick, ban</td></tr>
+  <tr><td><strong>F3</strong> Plugins</td><td>what each plugin takes of each tick, and in which events</td><td>enable, disable, reload, write a report</td></tr>
+  <tr><td><strong>F4</strong> Worlds</td><td>players, chunks and memory; also the ones that are closed</td><td>open, close, copy, create, save</td></tr>
+</table>
+<ul>
+  <li>What you type always goes to the command line, in every tab. <kbd>Tab</kbd> completes commands, players and values; <kbd>↑</kbd> brings the last commands back.</li>
+  <li><kbd>PgUp</kbd> goes up in the messages. <kbd>F5</kbd> shows the technical details of the connections, hidden by default.</li>
+  <li><kbd>Ctrl+C</kbd> twice, or <code>stop</code>, turns it off and saves everything.</li>
+  <li>Kick and ban write the command on the line and wait for your Enter.</li>
+</ul>
+<p>Colours always mean the same: green went well, yellow asks for attention (TPS under 19), red is wrong (TPS under 15), blue is players and purple is plugins.</p>
+<p>The panel is in English with <code>language=en</code>. The answers of many commands are still only in Portuguese.</p>
+
+<h2 id="timings">What each plugin takes</h2>
+<p><img src="../assets/plugins-en.png" alt="The Plugins tab: a bar for each plugin, in milliseconds a tick, and the events of the chosen one" width="1136" height="604" loading="lazy"></p>
+<p>A tick has 50 ms for the whole server. The measure is always on and counts everything the server did because of the event, without the time of other plugins called in between.</p>
+<ul>
+  <li><code>/timings</code>: the last minute; <code>/timings 300</code>: the last 300 seconds (up to 600).</li>
+  <li><code>/timings save</code>: writes a report to the <code>timings/</code> folder, to send to whoever made the plugin.</li>
+  <li>An event that holds the server for 50 ms or more is told on the console, with the name of the plugin and of the event.</li>
+</ul>
+
+<h2 id="simple">The simple console</h2>
+<p><code>occator --simple</code> (or <code>console=simple</code> in <code>server.properties</code>) only shows the coloured messages, with one line of numbers under them. The messages stay in the terminal's own history.</p>
+<p>When the output goes to a file, or on a hosting page such as Pterodactyl, only the lines come out, without the panel. There is nothing to configure.</p>
+
+<h2 id="options">Options</h2>
+<table>
+  <tr><th>Command</th><th>What it does</th></tr>
+  <tr><td><code>occator</code></td><td>opens the server of this folder</td></tr>
+  <tr><td><code>occator --simple</code></td><td>opens with the simple console</td></tr>
+  <tr><td><code>occator --lines</code></td><td>only the lines</td></tr>
+  <tr><td><code>occator --folder &lt;folder&gt;</code></td><td>uses another folder for the server</td></tr>
+  <tr><td><code>occator check-maps [folder]</code></td><td>checks the blocks of the maps, with the server off</td></tr>
+  <tr><td><code>occator --version</code></td><td>shows the version</td></tr>
+</table>

@@ -4,9 +4,8 @@
 <h2 id="build">Compilar e rodar</h2>
 <p>Requer Rust 1.85+ (edition 2024).</p>
 <pre><code class="language-sh">cargo build --release
-cp server.properties.example server.properties
-mkdir worlds            # coloque aqui pastas de mundo com level.dat + db/
 ./target/release/occator</code></pre>
+<p>O resultado é um arquivo só. Na primeira vez ele pergunta o que precisa saber: veja <a href="console.html">executável e painel</a>.</p>
 <p><code>iniciar.sh</code> (Linux/macOS) e <code>iniciar.cmd</code> (Windows) fazem o mesmo: compilam se o código mudou e ligam o servidor. Para desligar, use <code>stop</code> no console, Ctrl+C ou <code>kill</code> (é o que o systemd e o Docker usam): todos salvam mundos, <code>level.dat</code> e jogadores antes.</p>
 <p>O servidor procura tudo na pasta de onde é executado.</p>
 
@@ -14,7 +13,7 @@ mkdir worlds            # coloque aqui pastas de mundo com level.dat + db/
 <table>
   <tr><th>Caminho</th><th>O que é</th></tr>
   <tr><td><code>server.properties</code></td><td>configuração (criada com os padrões se não existir)</td></tr>
-  <tr><td><code>worlds/</code></td><td>mundos LevelDB vanilla, uma pasta cada; vários carregam ao mesmo tempo</td></tr>
+  <tr><td><code>worlds/</code></td><td>mundos LevelDB vanilla, uma pasta cada; vários carregam ao mesmo tempo. Pode pôr um mundo novo com o servidor ligado: <a href="#new-worlds">veja abaixo</a></td></tr>
   <tr><td><code>players/</code></td><td>inventários e dados salvos dos jogadores</td></tr>
   <tr><td><code>plugins/</code></td><td>plugins (veja <a href="getting-started.html#layout">Começando</a>); <code>plugins/.build/</code> guarda a saída do compilador</td></tr>
   <tr><td><code>resource_packs/</code></td><td>arquivos <code>.zip</code>/<code>.mcpack</code> ou pastas com <code>manifest.json</code>, enviados aos jogadores ao entrar</td></tr>
@@ -23,13 +22,20 @@ mkdir worlds            # coloque aqui pastas de mundo com level.dat + db/
   <tr><td><code>ops.txt</code></td><td>nomes dos operadores, um por linha</td></tr>
   <tr><td><code>white-list.txt</code>, <code>banned-*.txt</code></td><td>whitelist e banimentos</td></tr>
   <tr><td><code>nethernet.key</code></td><td>a identidade NetherNet persistente do servidor — mantenha em segredo e não apague</td></tr>
-  <tr><td><code>server.log</code></td><td>arquivo de log</td></tr>
+  <tr><td><code>server.log</code></td><td>arquivo de log; com o painel aberto, guarda tudo o que passa por ele. Ao passar de 32 MB vira <code>server.log.1</code> na próxima vez que o servidor ligar</td></tr>
+  <tr><td><code>timings/</code></td><td>relatórios do <code>/timings save</code></td></tr>
 </table>
+
+<h2 id="new-worlds">Um mundo novo, sem reiniciar</h2>
+<p>Copie a pasta do mundo para <code>worlds/</code>, ou solte lá um <code>.mcworld</code> ou <code>.zip</code>, que o servidor abre sozinho. Em poucos segundos ele avisa no console e a quem pode usar o comando, e o nome entra nas sugestões. <code>/world nome</code> abre o mundo e leva você para lá.</p>
+<p>Para trocar um mundo que já existe: <code>/world unload nome</code>, troque a pasta e use <code>/world nome</code> de novo.</p>
 
 <h2 id="properties"><code>server.properties</code></h2>
 <p>Linhas <code>chave=valor</code>; <code>#</code> começa um comentário. Os interruptores aceitam <code>on</code>/<code>off</code>, <code>true</code>/<code>false</code>, <code>1</code>/<code>0</code>, <code>yes</code>/<code>no</code>.</p>
 <table>
   <tr><th>Chave</th><th>Padrão</th><th>Significado</th></tr>
+  <tr><td><code>language</code></td><td><code>pt</code></td><td>idioma do painel e das mensagens do servidor: <code>pt</code> ou <code>en</code> (por enquanto, as respostas de muitos comandos só existem em português)</td></tr>
+  <tr><td><code>console</code></td><td><code>auto</code></td><td>o que abre no terminal: <code>auto</code> (o <a href="console.html">painel</a>), <code>simple</code> ou <code>lines</code></td></tr>
   <tr><td><code>motd</code></td><td><code>Occator</code></td><td>nome na lista de servidores</td></tr>
   <tr><td><code>server-port</code></td><td><code>19132</code></td><td>porta do RakNet (UDP) e da sinalização NetherNet (TCP)</td></tr>
   <tr><td><code>max-players</code></td><td><code>20</code></td><td>limite de jogadores</td></tr>

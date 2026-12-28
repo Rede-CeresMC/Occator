@@ -13,9 +13,10 @@
   <tr><th>Command</th><th>What it does</th></tr>
   <tr><td><code>/help</code></td><td>lists the commands you can use</td></tr>
   <tr><td><code>/list</code></td><td>who is online</td></tr>
-  <tr><td><code>/worlds</code></td><td>loaded worlds</td></tr>
+  <tr><td><code>/worlds</code></td><td>open worlds, and those that are only in the folder</td></tr>
   <tr><td><code>/ac [off|alert|on|player]</code></td><td><a href="anticheat.html">anti-cheat</a>: changes the mode, lists who has points, or shows everything about one player</td></tr>
   <tr><td><code>/tps</code></td><td>ticks per second and server statistics</td></tr>
+  <tr><td><code>/timings [seconds|save]</code></td><td><a href="console.html#timings">what each plugin takes</a>, event by event; <code>save</code> writes it to a file</td></tr>
   <tr><td><code>/metrics [seconds]</code></td><td>the last seconds in detail: time per tick, processor, memory, ping, network, and the packets and parts of the game that cost the most</td></tr>
 </table>
 
@@ -40,7 +41,9 @@
 <h2 id="world">Worlds</h2>
 <table>
   <tr><th>Command</th><th>What it does</th></tr>
-  <tr><td><code>/world &lt;world&gt; [player]</code></td><td>goes to another loaded world</td></tr>
+  <tr><td><code>/world &lt;world&gt; [player]</code></td><td>goes to another world, opening it first when it is closed</td></tr>
+  <tr><td><code>/world load &lt;world&gt;</code>, <code>/world unload &lt;world&gt;</code></td><td>opens or closes a world</td></tr>
+  <tr><td><code>/world copy &lt;world&gt; &lt;name&gt;</code></td><td>copies a world with another name</td></tr>
   <tr><td><code>/world create &lt;name&gt; [flat|void]</code></td><td>creates a world</td></tr>
   <tr><td><code>/time &lt;day|noon|night|midnight&gt;</code>, <code>/time &lt;ticks&gt;</code></td><td>changes the time of day</td></tr>
   <tr><td><code>/weather &lt;clear|rain|thunder&gt; [seconds]</code></td><td>changes the weather</td></tr>

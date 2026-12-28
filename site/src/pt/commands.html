@@ -13,9 +13,10 @@
   <tr><th>Comando</th><th>O que faz</th></tr>
   <tr><td><code>/help</code></td><td>lista os comandos que você pode usar</td></tr>
   <tr><td><code>/list</code></td><td>quem está online</td></tr>
-  <tr><td><code>/worlds</code></td><td>mundos carregados</td></tr>
+  <tr><td><code>/worlds</code></td><td>mundos abertos, e os que estão só na pasta</td></tr>
   <tr><td><code>/ac [off|alert|on|jogador]</code></td><td><a href="anticheat.html">anti-cheat</a>: muda o modo, lista quem tem pontos ou mostra tudo sobre um jogador</td></tr>
   <tr><td><code>/tps</code></td><td>ticks por segundo e estatísticas do servidor</td></tr>
+  <tr><td><code>/timings [segundos|save]</code></td><td><a href="console.html#timings">quanto cada plugin gasta</a>, evento por evento; <code>save</code> grava num arquivo</td></tr>
   <tr><td><code>/metrics [segundos]</code></td><td>os últimos segundos em detalhe: tempo por tick, processador, memória, ping, rede, e os pacotes e partes do jogo que mais custam</td></tr>
 </table>
 
@@ -40,7 +41,9 @@
 <h2 id="world">Mundos</h2>
 <table>
   <tr><th>Comando</th><th>O que faz</th></tr>
-  <tr><td><code>/world &lt;mundo&gt; [jogador]</code></td><td>vai para outro mundo carregado</td></tr>
+  <tr><td><code>/world &lt;mundo&gt; [jogador]</code></td><td>vai para outro mundo; se ele estiver fechado, abre antes</td></tr>
+  <tr><td><code>/world load &lt;mundo&gt;</code>, <code>/world unload &lt;mundo&gt;</code></td><td>abre ou fecha um mundo</td></tr>
+  <tr><td><code>/world copy &lt;mundo&gt; &lt;nome&gt;</code></td><td>copia um mundo com outro nome</td></tr>
   <tr><td><code>/world create &lt;nome&gt; [flat|void]</code></td><td>cria um mundo</td></tr>
   <tr><td><code>/time &lt;day|noon|night|midnight&gt;</code>, <code>/time &lt;ticks&gt;</code></td><td>muda a hora do mundo</td></tr>
   <tr><td><code>/weather &lt;clear|rain|thunder&gt; [segundos]</code></td><td>muda o clima</td></tr>

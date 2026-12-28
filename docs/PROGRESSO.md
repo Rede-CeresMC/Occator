@@ -102,3 +102,10 @@ Meta: fazer um servidor inteiro (BedWars, FFA, duels, rankup...) só com plugins
 - NetherNet também por HTTPS (`nethernet-tls-cert`).
 - Falta: jogadores de verdade, medir se alguém é visto tremendo ou travando num servidor cheio, e o que está em "Para o lançamento
   oficial" no [ROADMAP.md](ROADMAP.md).
+- **Executável com painel** (27/12 à noite, escolha do dono: painel como padrão e console colorido no mesmo arquivo):
+  `src/console/` (painel em ratatui, console simples, linhas), `src/setup.rs` (perguntas da primeira vez), `src/embedded.rs` +
+  `build.rs` (dados do jogo dentro do executável), `src/args.rs`, `src/lang.rs` (`tr!("português", "english")`).
+  O jogo só entrega linhas e um resumo por segundo; nunca espera o terminal. Saída para arquivo continua como sempre foi.
+- **`/timings`** (`server/timings.rs`): custo de cada evento de cada plugin, sem o tempo dos outros plugins chamados no meio.
+- **Mundos que chegam** (`server/arrivals.rs`): pasta ou `.mcworld` em `worlds/` aparece sem reiniciar; `/world copy`.
+- O `.exe` foi compilado e aberto no Wine (cria mundo, comandos, desliga salvando). Falta ver o painel num Windows de verdade.
