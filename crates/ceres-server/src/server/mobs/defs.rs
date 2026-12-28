@@ -225,7 +225,13 @@ impl Registry {
             }
         }
         if r.entities.is_empty() {
-            eprintln!("[Mobs] no entity definitions found in {VANILLA_DIR}/entities: mobs are disabled");
+            println!(
+                "{}",
+                crate::lang::tr!(
+                    "[Mobs] sem {VANILLA_DIR}/entities (arquivos da Mojang, que não vêm junto): os mobs do jogo ficam desligados",
+                    "[Mobs] no {VANILLA_DIR}/entities (Mojang's own files, which do not come along): the mobs of the game are off"
+                )
+            );
         } else {
             println!(
                 "[Mobs] {} entity definitions, {} loot tables, {} spawn rules loaded{}",

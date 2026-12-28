@@ -256,7 +256,37 @@ impl Memory {
     }
 }
 
+/// Memory of this process.
+#[cfg(windows)]
+fn memory() -> Memory {
+    use windows_sys::Win32::System::{ProcessStatus::*, Threading::GetCurrentProcess};
+    // SAFETY: only writes to the memory given
+    let m = unsafe {
+        let mut m = std::mem::zeroed::<PROCESS_MEMORY_COUNTERS>();
+        GetProcessMemoryInfo(GetCurrentProcess(), &mut m, size_of::<PROCESS_MEMORY_COUNTERS>() as u32);
+        m
+    };
+    let mb = |bytes: usize| bytes as f32 / (1 << 20) as f32;
+    Memory { resident: mb(m.WorkingSetSize), swapped: mb(m.PagefileUsage.saturating_sub(m.WorkingSetSize)) }
+}
+
+/// Processor time of the whole process: Windows does not name the threads this cheaply.
+#[cfg(windows)]
+fn thread_times() -> HashMap<u32, (String, Duration)> {
+    use windows_sys::Win32::{Foundation::FILETIME, System::Threading::*};
+    let time = |t: FILETIME| Duration::from_nanos(((t.dwHighDateTime as u64) << 32 | t.dwLowDateTime as u64) * 100);
+    // SAFETY: only writes to the memory given
+    let (kernel, user) = unsafe {
+        let mut t = [std::mem::zeroed::<FILETIME>(); 4];
+        let [a, b, k, u] = &mut t;
+        GetProcessTimes(GetCurrentProcess(), a, b, k, u);
+        (t[2], t[3])
+    };
+    HashMap::from([(0, ("server".to_string(), time(kernel) + time(user)))])
+}
+
 /// Memory of this process (Linux; zeros elsewhere).
+#[cfg(not(windows))]
 fn memory() -> Memory {
     let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
     let mb = |key: &str| {
@@ -267,6 +297,7 @@ fn memory() -> Memory {
 }
 
 /// Processor time of each thread since it started, by number (Linux; nothing elsewhere).
+#[cfg(not(windows))]
 fn thread_times() -> HashMap<u32, (String, Duration)> {
     let mut all = HashMap::new();
     let main = std::process::id();
@@ -402,6 +433,26 @@ impl Metrics {
         (n as f32 / secs.min(up).max(1.0)).min(20.0)
     }
 
+    /// The last seconds, for `/timings`: how long they were, ticks, TPS, work of the middle tick and
+    /// of the worst, and the parts of the server, the most expensive first.
+    pub(crate) fn span(&self, seconds: usize) -> (Duration, u32, f32, f32, f32, Vec<(&'static str, Duration, u64)>) {
+        let mut s = self.last(seconds);
+        s.stages.sort_by_key(|(_, t, _)| std::cmp::Reverse(*t));
+        (s.took, s.ticks, s.tps(), s.work.at(0.5), s.work.max, s.stages)
+    }
+
+    /// The numbers of the console: TPS, tick, the worst, each of the last seconds, CPU, memory and
+    /// network (KB/s in and out).
+    pub(crate) fn brief(&self, up: f32) -> (f32, f32, f32, Vec<f32>, f32, f32, (f32, f32)) {
+        let s = self.last(5);
+        let secs = s.took.as_secs_f32().max(0.001);
+        let history: Vec<f32> = self.kept.iter().skip(self.kept.len().saturating_sub(60)).map(|s| s.work.at(0.5)).collect();
+        let worst = self.kept.iter().rev().take(60).map(|s| s.work.max).fold(0.0, f32::max);
+        let kb = |n: u64| n as f32 / 1000.0 / secs;
+        let net = (kb(s.net.datagram_bytes_in), kb(s.net.datagram_bytes_out));
+        (self.tps_over(5.0, up), s.work.at(0.5), worst, history, s.cpu_percent(), self.memory.total(), net)
+    }
+
     /// The last `n` seconds added up.
     fn last(&self, n: usize) -> Second {
         let mut all = Second::default();
@@ -529,6 +580,11 @@ impl Server {
         }
         m.kept.push_back(s);
         crate::prof::report(m.kept.iter().rev().take(10).map(|s| (s.took, &s.stages[..])));
+        self.timings_second();
+        self.world_arrivals();
+        if crate::console::active() {
+            self.show_status(&links);
+        }
     }
 
     /// The large things in memory, in MB. Looks at every chunk: not for each second.

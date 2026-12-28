@@ -44,7 +44,7 @@ fn coord(s: &str, base: f32) -> Option<f32> {
 
 impl Server {
     /// Built-in commands plus the ones of enabled plugins.
-    fn command_list(&self) -> (Vec<CommandSpec>, Vec<(String, Vec<String>)>) {
+    pub(crate) fn command_list(&self) -> (Vec<CommandSpec>, Vec<(String, Vec<String>)>) {
         let (mut commands, mut enums) = self.builtin_commands();
         self.add_plugin_commands(&mut commands, &mut enums);
         (commands, enums)
@@ -63,6 +63,7 @@ impl Server {
                 ["survival", "creative", "adventure", "spectator", "s", "c", "a", "sp"].map(String::from).to_vec(),
             ),
             ("World".to_string(), worlds),
+            ("TimingsAction".to_string(), vec!["save".to_string()]),
             ("TimeSpec".to_string(), ["day", "noon", "night", "midnight"].map(String::from).to_vec()),
             ("Weather".to_string(), ["clear", "rain", "thunder"].map(String::from).to_vec()),
             ("Difficulty".to_string(), ["peaceful", "easy", "normal", "hard"].map(String::from).to_vec()),
@@ -81,6 +82,7 @@ impl Server {
             cmd("help", "Lista os comandos", vec![vec![]]),
             cmd("list", "Mostra quem está online", vec![vec![]]),
             cmd("worlds", "Lista os mundos carregados", vec![vec![]]),
+            cmd("timings", "Mostra quanto cada plugin gasta (segundos, ou save para gravar um arquivo)", vec![vec![Param::opt("segundos", T::Int)], vec![Param::new("save", T::Enum("TimingsAction".into()))]]),
             cmd("tps", "Mostra o TPS e estatísticas do servidor", vec![vec![]]),
             cmd("metrics", "Desempenho em detalhe: tick, CPU, rede, ping e pacotes", vec![vec![Param::opt("segundos", T::Int)]]),
             cmd("ac", "Anti-cheat: modo (off, alert, on) e pontos dos jogadores", vec![vec![Param::opt("modo", T::String)]]),
@@ -152,7 +154,7 @@ impl Server {
             ),
             cmd(
                 "world",
-                "Vai para outro mundo (load/unload <nome> abre e fecha; create <nome> [flat|void] cria)",
+                "Vai para outro mundo (load/unload <nome> abre e fecha; copy <nome> <novo> copia; create <nome> [flat|void] cria)",
                 vec![
                     vec![Param::new("mundo", T::Enum("World".into())), Param::opt("jogador", T::Target)],
                     vec![
@@ -287,7 +289,8 @@ impl Server {
 
     pub(crate) fn reply(&mut self, to: Sender, msg: &str) {
         match to {
-            Sender::Console => println!("{}", strip_colors(msg)),
+            // the console turns the codes into colours, or leaves them out
+            Sender::Console => println!("{msg}"),
             Sender::Player(sid) => {
                 if let Some(p) = self.players.get_mut(&sid) {
                     p.out.push(protocol::system_message(msg));
@@ -582,6 +585,7 @@ impl Server {
             }
             "ac" => self.cmd_anticheat(sender, &args),
             "metrics" => self.cmd_metrics(sender, &args),
+            "timings" => self.cmd_timings(sender, &args),
             "tps" | "status" => {
                 let line = self.status_line();
                 self.reply(sender, &line);
@@ -817,8 +821,21 @@ impl Server {
                     }
                     return;
                 }
+                if let [word, from, to] = &args[..]
+                    && word.eq_ignore_ascii_case("copy")
+                {
+                    let to = arrivals::plain_name(to);
+                    let done = self.worlds.folders().into_iter().find(|f| f.eq_ignore_ascii_case(from)).ok_or_else(|| "não existe essa pasta em worlds/".to_string());
+                    return match done.and_then(|from| self.worlds.copy_world(&from, &to)) {
+                        Ok(()) => {
+                            self.broadcast_available_commands();
+                            self.reply(sender, &format!("§aMundo {from} copiado para {to}. Use /world {to}"))
+                        }
+                        Err(e) => self.reply(sender, &format!("§cNão deu para copiar: {e}")),
+                    };
+                }
                 let Some(wname) = args.first() else {
-                    return self.reply(sender, "§cUso: /world <mundo> [jogador] | /world load|unload <mundo> | /world create <nome> [normal|flat|void]");
+                    return self.reply(sender, "§cUso: /world <mundo> [jogador] | /world load|unload <mundo> | /world copy <mundo> <nome> | /world create <nome> [normal|flat|void]");
                 };
                 // `load` and `unload` are also fine names for a world: they count only with a name after
                 if let (true, Some(name)) = (wname.eq_ignore_ascii_case("unload"), args.get(1)) {

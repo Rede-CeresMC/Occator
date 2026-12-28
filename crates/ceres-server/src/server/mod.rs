@@ -1,6 +1,7 @@
 //! Game layer: player sessions, login flow, entities, combat, moderation and chunk streaming.
 
 mod anvil;
+mod arrivals;
 mod audience;
 mod menus;
 mod mobs;
@@ -78,6 +79,8 @@ mod sight;
 mod things;
 mod support;
 mod sleep;
+mod status;
+mod timings;
 mod xp;
 
 use crate::config::Config;
@@ -332,6 +335,12 @@ pub struct Server {
     /// groups and permissions (permissions.json)
     perms: permissions::Permissions,
     console: std::sync::mpsc::Receiver<String>,
+    /// for the panel: all that can be typed
+    commands: std::sync::Arc<crate::console::Commands>,
+    /// and the memory of each world
+    world_mb: Vec<f32>,
+    /// worlds put in the folder while it runs
+    arrivals: std::sync::mpsc::Receiver<arrivals::News>,
     software: String,
     /// resource packs sent to the players (resource_packs/)
     packs: Vec<crate::packs::Pack>,
@@ -356,6 +365,7 @@ impl Server {
         worlds: WorldManager,
         transports: Vec<Box<dyn Transport>>,
         auth_keys: crate::auth::SharedKeys,
+        console: std::sync::mpsc::Receiver<String>,
     ) -> Self {
         let metrics_file = cfg.metrics.clone();
         Server {
@@ -417,7 +427,10 @@ impl Server {
                 eprintln!("[Permissions] {e} (using only the default group until it is fixed and /perm reload)");
                 permissions::Permissions::default_file()
             }),
-            console: spawn_console(),
+            arrivals: arrivals::watch(std::path::PathBuf::from("worlds")),
+            console,
+            commands: Default::default(),
+            world_mb: Vec::new(),
             software: format!("Ceres-RS {}", env!("CARGO_PKG_VERSION")),
             packs: crate::packs::load_all(),
             plugins: plugins::Plugins::default(),
@@ -697,6 +710,8 @@ impl Server {
     }
 }
 
+pub(crate) use arrivals::unpack as unpack_world;
+
 /// Set by Ctrl+C; the main loop saves and exits.
 pub static SHUTDOWN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
@@ -709,25 +724,6 @@ fn load_ops() -> HashSet<String> {
         .map(|l| l.trim().to_ascii_lowercase())
         .filter(|l| !l.is_empty() && !l.starts_with('#'))
         .collect()
-}
-
-/// Lines typed on the server console, read on their own thread.
-fn spawn_console() -> std::sync::mpsc::Receiver<String> {
-    let (tx, rx) = std::sync::mpsc::channel();
-    std::thread::Builder::new()
-        .name("console".into())
-        .spawn(move || {
-            let stdin = std::io::stdin();
-            let mut line = String::new();
-            while stdin.read_line(&mut line).map(|n| n > 0).unwrap_or(false) {
-                if tx.send(line.trim().to_string()).is_err() {
-                    break;
-                }
-                line.clear();
-            }
-        })
-        .ok();
-    rx
 }
 
 impl Server {
@@ -757,6 +753,7 @@ impl Server {
         // the network threads send it
         std::thread::sleep(Duration::from_millis(300));
         println!("[Server] stopped");
+        crate::console::stop();
         std::process::exit(0);
     }
 }

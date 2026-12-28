@@ -72,7 +72,7 @@ impl Param {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct CommandSpec {
     pub name: String,
     pub description: String,

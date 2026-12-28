@@ -1,12 +1,19 @@
 //! `server.log`: a copy of what matters for diagnosing disconnects (kicks, unreadable packets,
-//! lost connections), with the time. The console still shows everything.
+//! lost connections), with the time. The console still shows everything; with the panel, which leaves
+//! nothing on the terminal, everything is here too.
 
 use std::io::Write;
 use std::sync::Mutex;
 
 static FILE: Mutex<Option<std::fs::File>> = Mutex::new(None);
 
+/// At start, a file this big becomes `server.log.1`.
+const TOO_BIG: u64 = 32 << 20;
+
 pub fn init() {
+    if std::fs::metadata("server.log").is_ok_and(|m| m.len() > TOO_BIG) {
+        let _ = std::fs::rename("server.log", "server.log.1");
+    }
     if let Ok(f) = std::fs::OpenOptions::new().create(true).append(true).open("server.log") {
         *FILE.lock().unwrap() = Some(f);
     }

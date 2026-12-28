@@ -97,13 +97,28 @@ impl Server {
         let mut rt = p.rt.take()?; // None: this plugin is the one running
         let bytes = serde_json::to_vec(event).unwrap_or_default();
         self.plugins.depth += 1;
+        let before = std::mem::take(&mut self.plugins.inside);
         let started = Instant::now();
         let server: *mut Server = self;
         let result = crate::prof::time("plugin wasm", || rt.deliver(server, idx, &bytes));
         let took = started.elapsed();
         self.plugins.depth -= 1;
+        let own = took.saturating_sub(std::mem::replace(&mut self.plugins.inside, before + took));
+        if self.plugins.depth == 0 {
+            self.plugins.inside = Duration::ZERO;
+        }
         let p = self.plugins.list.get_mut(idx)?;
         p.rt = Some(rt);
+        p.costs.add(kind, own);
+        // starting takes what it takes; after that, one tick has 50 ms for everybody
+        if own >= TICK && !matches!(kind, "enable" | "disable") && p.slow_told.is_none_or(|t| t.elapsed().as_secs() >= 30) {
+            p.slow_told = Some(Instant::now());
+            let (name, ms) = (&p.name, own.as_millis());
+            crate::logfile::log(&crate::lang::tr!(
+                "[Plugins] aviso: {name} segurou o servidor por {ms} ms em on_{kind} (veja /timings)",
+                "[Plugins] warning: {name} held the server for {ms} ms in on_{kind} (see /timings)"
+            ));
+        }
         p.events += 1;
         p.busy += took;
         p.slowest = p.slowest.max(took);

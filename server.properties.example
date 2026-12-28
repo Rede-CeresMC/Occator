@@ -1,3 +1,7 @@
+# language of the server: pt or en
+language=en
+# what opens on the terminal: auto (the panel), simple (the lines, and one with the numbers) or lines
+console=auto
 motd=Occator
 server-port=19132
 # address to listen on: 0.0.0.0 = everyone; 127.0.0.1 = only this machine (behind a proxy)

@@ -136,6 +136,17 @@ fn parse_manifest(bytes: &[u8]) -> Result<serde_json::Value, String> {
 
 /// The files of a zip archive: (path, contents).
 fn read_zip(data: &[u8]) -> Result<Vec<(String, Vec<u8>)>, String> {
+    let mut out = Vec::new();
+    each_in_zip(data, MAX_FILES, MAX_PACK_BYTES, |name, contents| {
+        out.push((name, contents));
+        Ok(())
+    })?;
+    Ok(out)
+}
+
+/// Every file of a zip, one at a time: its path (never out of the folder it is written to) and what
+/// is in it.
+pub fn each_in_zip(data: &[u8], max_files: usize, max_bytes: u64, mut f: impl FnMut(String, Vec<u8>) -> Result<(), String>) -> Result<(), String> {
     let u16_at = |o: usize| data.get(o..o + 2).map(|b| u16::from_le_bytes([b[0], b[1]]) as usize);
     let u32_at = |o: usize| data.get(o..o + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize);
     // end of central directory: the last "PK\x05\x06" (a comment may follow it)
@@ -146,10 +157,9 @@ fn read_zip(data: &[u8]) -> Result<Vec<(String, Vec<u8>)>, String> {
         .ok_or("not a zip file")?;
     let count = u16_at(eocd + 10).ok_or("broken zip")?;
     let mut pos = u32_at(eocd + 16).ok_or("broken zip")?;
-    if count > MAX_FILES {
+    if count > max_files {
         return Err("too many files".into());
     }
-    let mut out = Vec::with_capacity(count);
     let mut total = 0u64;
     for _ in 0..count {
         if !data.get(pos..).is_some_and(|d| d.starts_with(b"PK\x01\x02")) {
@@ -166,11 +176,12 @@ fn read_zip(data: &[u8]) -> Result<Vec<(String, Vec<u8>)>, String> {
         if name.ends_with('/') {
             continue;
         }
-        if name.starts_with('/') || name.split('/').any(|p| p == "..") {
+        // C:... is a place of its own on Windows
+        if name.starts_with('/') || name.contains(':') || name.split('/').any(|p| p == "..") {
             return Err(format!("unsafe path {name}"));
         }
         total += usize_ as u64;
-        if total > MAX_PACK_BYTES {
+        if total > max_bytes {
             return Err("too big when unpacked".into());
         }
         if !data.get(local..).is_some_and(|d| d.starts_with(b"PK\x03\x04")) {
@@ -190,9 +201,9 @@ fn read_zip(data: &[u8]) -> Result<Vec<(String, Vec<u8>)>, String> {
             }
             m => return Err(format!("{name}: unsupported compression {m}")),
         };
-        out.push((name, contents));
+        f(name, contents)?;
     }
-    Ok(out)
+    Ok(())
 }
 
 /// Packs zipped with their folder inside (`Pack/manifest.json`) are rebuilt with the files at the
@@ -240,7 +251,7 @@ fn zip_folder(root: &Path) -> Result<Vec<u8>, String> {
 }
 
 /// A zip archive with the files deflated.
-fn write_zip(files: &[(String, Vec<u8>)]) -> Vec<u8> {
+pub fn write_zip(files: &[(String, Vec<u8>)]) -> Vec<u8> {
     use std::io::Write;
     let mut out = Vec::new();
     let mut central = Vec::new();

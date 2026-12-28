@@ -116,8 +116,33 @@ fn base_or_reset(base: &'static str) -> &'static str {
     if base.is_empty() { RESET } else { base }
 }
 
-/// The console sink of every crate.
+/// The console sink of every crate. With the panel or the simple console on, nothing of it stays on
+/// the terminal: server.log keeps all of it.
+pub fn sink(line: &str, error: bool) {
+    print(line, error);
+    if crate::console::active() && !line.trim().is_empty() {
+        crate::logfile::quiet(&strip(line));
+    }
+}
+
+/// Without the Minecraft codes.
+fn strip(line: &str) -> String {
+    let mut out = String::with_capacity(line.len());
+    let mut chars = line.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '§' && chars.peek().copied().and_then(minecraft_code).is_some() {
+            chars.next();
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
 pub fn print(line: &str, error: bool) {
+    if crate::console::active() {
+        return crate::console::push(line, error);
+    }
     let text = render(line, error);
     if error {
         let _ = writeln!(std::io::stderr(), "{text}");

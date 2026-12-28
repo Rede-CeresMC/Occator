@@ -87,6 +87,10 @@ pub(crate) struct LoadedPlugin {
     pub events: u64,
     pub busy: Duration,
     pub slowest: Duration,
+    /// the same by event, over the last minutes (timings.rs)
+    pub costs: super::timings::Costs,
+    /// when it was last told that an event of it held the server
+    pub slow_told: Option<Instant>,
 }
 
 #[derive(Default)]
@@ -96,6 +100,8 @@ pub(crate) struct Plugins {
     pub queue: std::collections::VecDeque<(usize, Value)>,
     /// how many events are being delivered, one inside the other
     pub depth: usize,
+    /// time of the events inside the one being delivered: it belongs to other plugins
+    inside: Duration,
     /// a /reload compiling in the background
     pub building: Option<std::sync::mpsc::Receiver<(Vec<PluginSource>, Vec<String>)>>,
     /// web requests and database
@@ -127,6 +133,8 @@ impl LoadedPlugin {
             events: 0,
             busy: Duration::ZERO,
             slowest: Duration::ZERO,
+            costs: Default::default(),
+            slow_told: None,
         })
     }
 

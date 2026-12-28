@@ -12,25 +12,49 @@ macro_rules! eprintln {
     ($($t:tt)*) => { ceres_codec::console::line(&format!($($t)*), true) };
 }
 
+mod args;
 mod auth;
+mod clock;
 mod colors;
 mod config;
+mod console;
 mod crypto;
-mod prof;
+mod embedded;
+mod lang;
 mod logfile;
 mod packs;
+mod prof;
 mod server;
+mod setup;
 
 use ceres_net::{NetherNetServer, RakNetServer, Transport};
 use ceres_world::{GameData, WorldManager};
 use config::Config;
+use lang::tr;
 
 #[global_allocator]
 static MEMORY: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 fn fail(what: &str, e: impl std::fmt::Display) -> ! {
     eprintln!("{what}: {e}");
+    console::stop();
+    wait_to_be_read();
     std::process::exit(1);
+}
+
+/// On Windows, a double click opens a window that closes with the program: what went wrong would
+/// never be seen.
+fn wait_to_be_read() {
+    #[cfg(windows)]
+    {
+        let mut list = [0u32; 2];
+        // SAFETY: only writes to the memory given
+        let alone = unsafe { windows_sys::Win32::System::Console::GetConsoleProcessList(list.as_mut_ptr(), 2) } == 1;
+        if alone {
+            println!("{}", tr!("Aperte Enter para fechar.", "Press Enter to close."));
+            let _ = std::io::stdin().read_line(&mut String::new());
+        }
+    }
 }
 
 /// Each NetherNet player has a socket and most systems start a program with room for 1024 files:
@@ -47,6 +71,13 @@ fn raise_open_files() {
 }
 #[cfg(not(unix))]
 fn raise_open_files() {}
+
+/// Where players of the same network find this computer.
+fn local_address() -> String {
+    // nothing is sent: it only asks the system which way it would go
+    let way = std::net::UdpSocket::bind("0.0.0.0:0").and_then(|s| s.connect("192.0.2.1:9").and_then(|_| s.local_addr()));
+    way.map_or("127.0.0.1".into(), |a| a.ip().to_string())
+}
 
 /// Reads every block of every world in `dir` and tells what was renamed and what nobody knows.
 /// The worlds are not changed, but none may be open in a running server.
@@ -92,11 +123,25 @@ fn check_maps(gd: &GameData, dir: &std::path::Path) {
 fn main() {
     raise_open_files();
     colors::init();
-    ceres_codec::console::set_sink(colors::print);
+    lang::set(lang::of_the_system());
+    let args = args::read();
+    ceres_codec::console::set_sink(colors::sink);
+    if let Some(dir) = &args.folder {
+        let done = std::fs::create_dir_all(dir).and_then(|_| std::env::set_current_dir(dir));
+        done.unwrap_or_else(|e| fail(&dir.display().to_string(), e));
+    }
+    // the questions of the first time, when there is somebody to answer them
+    let first = (args.maps.is_none() && console::look(None) != console::Look::Lines && !std::path::Path::new("server.properties").exists())
+        .then(|| setup::ask().unwrap_or_else(|e| fail("Setup", e)));
     logfile::init();
     let started = std::time::Instant::now();
     let root = std::env::current_dir().expect("cwd");
     let cfg = Config::load(&root.join("server.properties"));
+    lang::set(&cfg.language);
+    let typed = match &args.maps {
+        None => Some(console::start(console::look(args.look.or(cfg.console)))),
+        Some(_) => None,
+    };
 
     println!(
         "Occator {} for Minecraft: Bedrock Edition {} (protocols {}, {} and {})",
@@ -127,7 +172,9 @@ fn main() {
         );
     }
 
-    let gd = GameData::load_with(&root.join("data"), mods).unwrap_or_else(|e| fail("Failed to load vanilla data", e));
+    let data = root.join("data");
+    embedded::unpack(&data).unwrap_or_else(|e| fail(&data.display().to_string(), e));
+    let gd = GameData::load_with(&data, mods).unwrap_or_else(|e| fail("Failed to load vanilla data", e));
     println!(
         "[Data] {} block states, {} block definitions, {} items, {} creative items",
         gd.block_ids.len(),
@@ -136,17 +183,30 @@ fn main() {
         gd.creative_item_count
     );
 
-    // occator check-maps [folder of worlds]: which saved blocks this version does not have
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    if args.first().is_some_and(|a| a == "check-maps") {
-        return check_maps(&gd, std::path::Path::new(args.get(1).map_or("worlds", |s| s.as_str())));
+    if let Some(dir) = &args.maps {
+        return check_maps(&gd, dir);
+    }
+    if let Some(first) = first {
+        first.make_world(&root.join("worlds").join(&cfg.level_name), &gd).unwrap_or_else(|e| fail("Failed to make the world", e));
     }
 
     let worlds = WorldManager::load_all(&root.join("worlds"), &cfg.level_name, &|name| cfg.loads_world(name), cfg.spread_worlds, &gd)
         .unwrap_or_else(|e| fail("Failed to load worlds", e));
 
     let addr: std::net::SocketAddr = format!("{}:{}", cfg.server_ip, cfg.port).parse().unwrap();
-    let rak = RakNetServer::bind(addr, 1).unwrap_or_else(|e| fail(&format!("Failed to bind {addr}/udp"), e));
+    let rak = RakNetServer::bind(addr, 1).unwrap_or_else(|e| {
+        if e.kind() == std::io::ErrorKind::AddrInUse {
+            eprintln!(
+                "{}",
+                tr!(
+                    "[Server] a porta {} já está em uso: feche o outro servidor ou mude server-port no server.properties",
+                    "[Server] port {} is in use: close the other server or change server-port in server.properties",
+                    cfg.port
+                )
+            );
+        }
+        fail(&format!("Failed to bind {addr}/udp"), e)
+    });
     println!("[Net] RakNet listening on {addr} (UDP)");
     let mut transports: Vec<Box<dyn Transport>> = vec![Box::new(rak)];
     // NetherNet session ids start high so they never collide with RakNet ones
@@ -170,6 +230,8 @@ fn main() {
     }
     ctrlc::set_handler(|| server::SHUTDOWN.store(true, std::sync::atomic::Ordering::SeqCst))
         .unwrap_or_else(|e| eprintln!("[Server] Ctrl+C handler not installed: {e}"));
+    let at = if cfg.server_ip == "0.0.0.0" { local_address() } else { cfg.server_ip.clone() };
+    println!("{}", tr!("[Server] para entrar: {at}, porta {}", "[Server] to join: {at}, port {}", cfg.port));
     println!("Done ({:.3}s)! Type \"help\" for commands.", started.elapsed().as_secs_f64());
 
     // Mojang's login keys are fetched in the background; logins verify once they are loaded
@@ -177,5 +239,5 @@ fn main() {
     if !cfg.xbox_auth {
         eprintln!("[Server] WARNING: xbox-auth is off: anyone can join with any name");
     }
-    server::Server::new(cfg, gd, worlds, transports, auth_keys).run();
+    server::Server::new(cfg, gd, worlds, transports, auth_keys, typed.unwrap_or_else(|| std::sync::mpsc::channel().1)).run();
 }

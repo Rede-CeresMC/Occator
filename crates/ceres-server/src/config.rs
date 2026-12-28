@@ -1,9 +1,14 @@
 //! server.properties (same keys as PocketMine-MP / BDS).
 
+use crate::console::Look;
 use std::collections::HashMap;
 use std::path::Path;
 
 const DEFAULT_PROPERTIES: &str = "\
+# language of the server: pt or en
+language=LANGUAGE
+# what opens on the terminal: auto (the panel), simple (the lines, and one with the numbers) or lines
+console=auto
 motd=Occator
 server-port=19132
 max-players=20
@@ -34,6 +39,9 @@ plugin-mysql=
 ";
 
 pub struct Config {
+    /// pt or en
+    pub language: String,
+    pub console: Option<Look>,
     pub motd: String,
     pub port: u16,
     /// address to listen on (0.0.0.0 = every interface; 127.0.0.1 = only this machine, e.g. behind a proxy)
@@ -124,9 +132,9 @@ impl Config {
     /// Reads `path`, creating it with defaults when missing.
     pub fn load(path: &Path) -> Config {
         if !path.exists() {
-            let _ = std::fs::write(path, DEFAULT_PROPERTIES);
+            let _ = std::fs::write(path, DEFAULT_PROPERTIES.replace("LANGUAGE", crate::lang::of_the_system()));
         }
-        let text = std::fs::read_to_string(path).unwrap_or_else(|_| DEFAULT_PROPERTIES.to_string());
+        let text = std::fs::read_to_string(path).unwrap_or_default();
         let props: HashMap<String, String> = text
             .lines()
             .map(str::trim)
@@ -137,6 +145,9 @@ impl Config {
         let get = |k: &str, d: &str| props.get(k).cloned().unwrap_or_else(|| d.to_string());
 
         Config {
+            // servers from before there was a choice speak Portuguese
+            language: get("language", "pt"),
+            console: Look::named(&get("console", "auto")),
             motd: get("motd", "Occator"),
             port: get("server-port", "19132").parse().unwrap_or(19132),
             server_ip: {

@@ -52,6 +52,8 @@ pub(crate) struct PlayerExt {
     pub last_puppet_click: u64,
     /// input of the player in which the mining started
     pub mining_since: u32,
+    /// when it connected
+    pub since: Instant,
     /// what the player's file has (a hash), not to write the same again
     pub saved: std::cell::Cell<Option<u64>>,
     /// tick of the last hit that did not count and was told in the log
@@ -171,6 +173,7 @@ impl Default for PlayerExt {
             last_attacker: None,
             last_puppet_click: 0,
             mining_since: 0,
+            since: Instant::now(),
             saved: Default::default(),
             refused_hit: None,
             no_fall_until: 0,

@@ -4,7 +4,7 @@
 use super::*;
 
 /// Left in the folders plugins make, the only ones a plugin may delete.
-const MADE_BY_PLUGIN: &str = ".occator-temp";
+pub(super) const MADE_BY_PLUGIN: &str = ".occator-temp";
 
 impl Server {
     /// Removes everything that lives in a world but its players.
