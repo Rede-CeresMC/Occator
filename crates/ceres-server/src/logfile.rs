@@ -21,8 +21,22 @@ fn timestamp() -> String {
 /// Prints the line and appends it to server.log. Control characters (a player name or kick
 /// message with line breaks) are escaped so nobody can forge log lines.
 pub fn log(line: &str) {
-    let line: String = line.chars().flat_map(|c| if c.is_control() { c.escape_default().collect::<Vec<_>>() } else { vec![c] }).collect();
+    let line = escaped(line);
     crate::colors::print(&line, true);
+    quiet(&line);
+}
+
+/// Only to server.log: details too long for the console.
+pub fn detail(line: &str) {
+    quiet(&escaped(line));
+}
+
+fn escaped(line: &str) -> String {
+    line.chars().flat_map(|c| if c.is_control() { c.escape_default().collect::<Vec<_>>() } else { vec![c] }).collect()
+}
+
+/// Only to server.log. For lines nothing of which came from a player.
+pub fn quiet(line: &str) {
     if let Some(f) = FILE.lock().unwrap().as_mut() {
         let _ = writeln!(f, "[{}] {line}", timestamp());
         let _ = f.flush();
