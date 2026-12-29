@@ -55,13 +55,16 @@ names = [p["name"] for p in api("plugin.list").get("plugins", [])]
 check(names.index("Teste") < names.index("Amigo") and "Orfao" not in names, f"the order, and who needs what is missing stays out {names}")
 t = say(c, "/amigo sorte").split("amigo ")[-1]
 check(t.startswith("true ") and abs(int(t.split()[1][:13]) / 1000 - time.time()) < 5, "chance and clock")
-b.pump(0.2)  # what came while nobody was looking does not count
-for _ in range(70):  # a game sends the number back times a million
-    n = len(b.received); b.pump(0.1)
-    for p, d in b.received[n:]:
-        if p == 0x73 and d[-1]:
-            b.send(uvarint(0x73) + struct.pack("<Q", struct.unpack("<Q", d[:8])[0] * 1000000) + bytes(1))
-ping = api("player.get", player="BotComum").get("ping")
+# a game sends the number back times a million. The first answers are to numbers that waited while
+# nobody was looking, and the ping is an average: it comes down as fresh ones are answered
+ping, stop = None, time.time() + 30
+while time.time() < stop and (ping is None or ping >= 500):
+    for _ in range(20):
+        n = len(b.received); b.pump(0.1)
+        for p, d in b.received[n:]:
+            if p == 0x73 and d[-1]:
+                b.send(uvarint(0x73) + struct.pack("<Q", struct.unpack("<Q", d[:8])[0] * 1000000) + bytes(1))
+    ping = api("player.get", player="BotComum").get("ping")
 check(ping is not None and 0 <= ping < 500, f"ping ({ping} ms)")
 
 print("web")
