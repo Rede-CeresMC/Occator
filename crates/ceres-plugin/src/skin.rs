@@ -72,12 +72,31 @@ impl Image {
         out
     }
 
-    /// Copies a box of another picture to `at`, over what is there.
+    /// Paints a box with one color.
+    pub fn fill(&mut self, corner: [u32; 2], size: [u32; 2], color: [u8; 4]) {
+        let (x0, x1) = (corner[0].min(self.width), corner[0].saturating_add(size[0]).min(self.width));
+        let row = color.repeat((x1 - x0) as usize);
+        for y in corner[1]..corner[1].saturating_add(size[1]).min(self.height) {
+            let i = ((y * self.width + x0) * 4) as usize;
+            self.pixels[i..i + row.len()].copy_from_slice(&row);
+        }
+    }
+
+    /// Copies a box of another picture to `at`, over what is there. What falls outside of the other
+    /// one comes transparent.
     pub fn copy(&mut self, from: &Image, corner: [u32; 2], size: [u32; 2], at: [u32; 2]) {
-        for y in 0..size[1] {
-            for x in 0..size[0] {
-                self.set_pixel(at[0] + x, at[1] + y, from.pixel(corner[0] + x, corner[1] + y));
+        // whole lines at a time: a plugin pays for each step it takes
+        let w = size[0].min(self.width.saturating_sub(at[0]));
+        let inside = w.min(from.width.saturating_sub(corner[0]));
+        for y in 0..size[1].min(self.height.saturating_sub(at[1])) {
+            let to = (((at[1] + y) * self.width + at[0].min(self.width)) * 4) as usize;
+            let (to, rest) = self.pixels[to..to + w as usize * 4].split_at_mut(inside as usize * 4);
+            let i = (((corner[1] + y) * from.width + corner[0]) * 4) as usize;
+            match from.pixels.get(i..i + to.len()).filter(|_| corner[1] + y < from.height) {
+                Some(line) => to.copy_from_slice(line),
+                None => to.fill(0),
             }
+            rest.fill(0);
         }
     }
 }
@@ -157,6 +176,29 @@ impl Skin {
             v["geometry_json"] = json!(self.geometry);
         }
         v
+    }
+
+    /// The same body with more bones, drawn from a 128x128 `picture` that leaves its first quarter to the skin.
+    /// The bones keep their names, so an animation of a pack moves the body and them together. `reach`: blocks
+    /// around it the animation goes to (the game stops animating what it thinks is off the screen).
+    /// None for a skin of the character creator: its picture only fits its own geometry.
+    pub fn with_bones(&self, name: &str, picture: Option<&Image>, bones: &[Value], reach: f64) -> Option<Skin> {
+        if self.persona {
+            return None;
+        }
+        let mut canvas = picture.cloned().unwrap_or_else(|| Image::new(CANVAS, CANVAS)).resized(CANVAS, CANVAS);
+        let old = self.image.height * 2 == self.image.width;
+        let body = self.image.resized(64, if old { 32 } else { 64 });
+        canvas.copy(&body, [0, 0], [64, body.height], [0, 0]);
+        let mut all = body_bones(self.slim, old);
+        all.extend_from_slice(bones);
+        let name = format!("geometry.{name}{}{}", if self.slim { ".slim" } else { "" }, if old { ".old" } else { "" });
+        let geometry = json!({"format_version": "1.12.0", "minecraft:geometry": [{
+            "description": {"identifier": name, "texture_width": CANVAS, "texture_height": CANVAS,
+                "visible_bounds_width": reach * 2.0, "visible_bounds_height": reach * 2.0, "visible_bounds_offset": [0.0, reach * 0.75, 0.0]},
+            "bones": all,
+        }]});
+        Some(Skin { image: canvas, cape: None, geometry_name: name, geometry: geometry.to_string(), slim: self.slim, persona: false })
     }
 
     /// The same skin wearing these models. The picture becomes 128x128: the skin in one quarter and
@@ -443,14 +485,19 @@ impl crate::Entity {
 const DIGITS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
 pub(crate) fn to_base64(data: &[u8]) -> String {
-    let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
-    for c in data.chunks(3) {
-        let n = (c[0] as u32) << 16 | (*c.get(1).unwrap_or(&0) as u32) << 8 | *c.get(2).unwrap_or(&0) as u32;
-        for i in 0..4 {
-            out.push(if i <= c.len() { DIGITS[(n >> (18 - 6 * i)) as usize & 63] as char } else { '=' });
-        }
+    let mut out = Vec::with_capacity(data.len().div_ceil(3) * 4);
+    let digit = |n: u32, shift: u32| DIGITS[(n >> shift) as usize & 63];
+    let whole = data.chunks_exact(3);
+    let rest = whole.remainder();
+    for c in whole {
+        let n = (c[0] as u32) << 16 | (c[1] as u32) << 8 | c[2] as u32;
+        out.extend_from_slice(&[digit(n, 18), digit(n, 12), digit(n, 6), digit(n, 0)]);
     }
-    out
+    if let Some(first) = rest.first() {
+        let n = (*first as u32) << 16 | (*rest.get(1).unwrap_or(&0) as u32) << 8;
+        out.extend_from_slice(&[digit(n, 18), digit(n, 12), if rest.len() == 2 { digit(n, 6) } else { b'=' }, b'=']);
+    }
+    String::from_utf8(out).unwrap_or_default()
 }
 
 fn from_base64(text: &str) -> Vec<u8> {
@@ -479,6 +526,28 @@ fn from_base64(text: &str) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn boxes_are_painted_and_copied_inside_the_picture() {
+        let (red, none) = ([255, 0, 0, 255], [0; 4]);
+        let mut a = Image::new(4, 4);
+        a.fill([2, 3], [9, 9], red);
+        assert_eq!((a.pixel(2, 3), a.pixel(3, 3), a.pixel(1, 3), a.pixel(2, 2)), (red, red, none, none));
+        a.fill([7, 0], [2, 2], red);
+        let mut b = Image::new(3, 3);
+        b.fill([0, 0], [3, 3], [1; 4]);
+        b.copy(&a, [3, 3], [2, 2], [0, 0]);
+        // outside of the other picture there is nothing to copy
+        assert_eq!((b.pixel(0, 0), b.pixel(1, 0), b.pixel(0, 1), b.pixel(2, 0)), (red, none, none, [1; 4]));
+        b.copy(&a, [2, 3], [2, 1], [2, 2]);
+        assert_eq!((b.pixel(2, 2), b.pixel(1, 2)), (red, [1; 4]));
+        for n in 0..5usize {
+            let data: Vec<u8> = (0..n as u8).map(|i| i * 77 + 3).collect();
+            assert_eq!(from_base64(&to_base64(&data)), data);
+            assert_eq!(to_base64(&data).len(), n.div_ceil(3) * 4);
+        }
+        assert_eq!(to_base64(b"Oi"), "T2k=");
+    }
 
     fn model(name: &str, size: u32, uv: [u32; 2], cube: [u32; 3], parent: &str) -> WearModel {
         let mut texture = Image::new(size, size);

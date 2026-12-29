@@ -71,7 +71,7 @@ Player::new("Steve").send_message("§eOi do console!");</code></pre>
   <tr><td><code>set_health(20.0), set_gamemode(GameMode::Adventure)</code></td><td>atalhos</td></tr>
   <tr><td><code>set_nametag(Some("§aVIP Steve"))</code></td><td>nome em cima da cabeça</td></tr>
   <tr><td><code>set_spawn(Some((&amp;world, pos)))</code></td><td>onde volta depois de morrer</td></tr>
-  <tr><td><code>damage(4.0, Some(&amp;other)), kill(None)</code></td><td>machuca (a armadura conta), mata</td></tr>
+  <tr><td><code>damage(4.0, Some(&amp;other)), kill(None)</code></td><td>machuca (a armadura conta), mata. <code>damage_later</code> machuca no próximo tick, passando também pelo <code>on_damage_event</code> do seu plugin</td></tr>
   <tr><td><code>respawn()</code></td><td>pula a tela de morte</td></tr>
   <tr><td><code>add_effect("speed", 2, Some(30), false)</code></td><td>Velocidade II por 30 segundos sem partículas; <code>None</code> não acaba</td></tr>
   <tr><td><code>remove_effect("speed"), clear_effects()</code></td><td></td></tr>
@@ -89,6 +89,9 @@ let crown = WearModel::read("crown", "hats/crown.geo.json", "hats/crown.png")?;
 let skin = player.skin().ok_or("sem skin")?;
 player.set_skin(&amp;skin.wearing(&amp;[crown])?)?;</code></pre>
 <p>O jogo só aceita skins de até 128x128, então as texturas da skin e dos modelos são arrumadas nesse espaço; o que não couber é um erro, não uma skin quebrada. <code>skin.cape = Some(image)</code> põe uma capa (64x32), <code>Image::read_png</code> abre um PNG da pasta do plugin e <code>Entity::person_skin(&amp;skin)</code> cria uma pessoa com ela.</p>
+
+<p>Para ossos seus no corpo (asas, mochila a jato), <code>skin.with_bones(name, picture, &amp;bones, reach)</code> devolve o mesmo corpo com eles: os nomes continuam, então uma animação de pacote move o corpo e eles juntos. <code>picture</code> tem 128x128 e deixa o primeiro quarto para a skin. <code>None</code> para skins do criador de personagens.</p>
+<p>Para desenhar no plugin, <code>Image::new(w, h)</code>, <code>image.fill(corner, size, color)</code> e <code>image.copy(&amp;other, corner, size, at)</code> trabalham por linhas inteiras, bem mais barato que pixel a pixel.</p>
 
 <h2 id="effects">Sons e mais textos</h2>
 <table>
