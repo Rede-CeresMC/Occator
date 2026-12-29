@@ -90,8 +90,10 @@ impl Server {
     pub(crate) fn queue_liquid(&mut self, world: usize, pos: [i32; 3]) {
         for p in std::iter::once(pos).chain(SIDES.iter().map(|s| add(pos, *s))).chain([[pos[0], pos[1] + 1, pos[2]], [pos[0], pos[1] - 1, pos[2]]]) {
             if let Some((kind, _)) = self.liquid_at(world, p) {
-                let due = self.ticks + kind.delay();
-                self.liquid_queue.entry((world, p)).or_insert(due);
+                // lava hardens as soon as water touches it
+                let wait = if kind == Liquid::Lava && self.touches_water(world, p) { 0 } else { kind.delay() };
+                let due = self.ticks + wait;
+                self.liquid_queue.entry((world, p)).and_modify(|d| *d = (*d).min(due)).or_insert(due);
             }
         }
     }
@@ -111,26 +113,23 @@ impl Server {
         self.gd.is_replaceable(id) && self.liquid_of(id).is_none_or(|(_, d)| d != 0)
     }
 
-    /// Lava meeting water hardens; returns true when the liquid at `pos` turned into a block.
-    fn harden(&mut self, world: usize, pos: [i32; 3], kind: Liquid, depth: i64) -> bool {
-        if kind != Liquid::Lava {
-            return false;
-        }
-        let touches_water = SIDES
-            .iter()
-            .map(|s| add(pos, *s))
-            .chain([[pos[0], pos[1] + 1, pos[2]]])
-            .any(|p| self.liquid_at(world, p).is_some_and(|(k, _)| k == Liquid::Water));
-        if !touches_water {
-            return false;
-        }
-        let name = if depth == 0 { "minecraft:obsidian" } else { "minecraft:cobblestone" };
+    /// Water beside it or over it (what is below does not count).
+    fn touches_water(&mut self, world: usize, pos: [i32; 3]) -> bool {
+        let around = SIDES.iter().map(|s| add(pos, *s)).chain([[pos[0], pos[1] + 1, pos[2]]]);
+        around.into_iter().any(|p| self.liquid_at(world, p).is_some_and(|(k, _)| k == Liquid::Water))
+    }
+
+    /// Lava that water reached: a source becomes obsidian, the rest cobblestone.
+    fn harden(&mut self, world: usize, pos: [i32; 3], depth: i64) {
+        self.set_rock(world, pos, if depth == 0 { "minecraft:obsidian" } else { "minecraft:cobblestone" });
+    }
+
+    fn set_rock(&mut self, world: usize, pos: [i32; 3], name: &str) {
         if let Some(id) = self.gd.default_block(name) {
             self.change_block(world, pos, id);
             let center = [pos[0] as f32 + 0.5, pos[1] as f32 + 0.5, pos[2] as f32 + 0.5];
             self.tell_world(world, &protocol::level_sound_event("fizz", center, -1));
         }
-        true
     }
 
     fn flow(&mut self, world: usize, pos: [i32; 3]) {
@@ -140,8 +139,8 @@ impl Server {
             self.liquid_queue.entry((world, pos)).or_insert(self.ticks + 20);
             return;
         }
-        if self.harden(world, pos, kind, depth) {
-            return;
+        if kind == Liquid::Lava && self.touches_water(world, pos) {
+            return self.harden(world, pos, depth);
         }
         let above = [pos[0], pos[1] + 1, pos[2]];
         let below = [pos[0], pos[1] - 1, pos[2]];
@@ -192,14 +191,9 @@ impl Server {
 
         // 2. fall down first
         if below[1] >= ceres_world::MIN_Y {
-            if let Some((k, _)) = self.liquid_at(world, below) {
-                if k != kind && kind == Liquid::Water {
-                    // water falling onto lava turns it to stone
-                    if let Some(id) = self.gd.default_block("minecraft:stone") {
-                        self.change_block(world, below, id);
-                    }
-                    return;
-                }
+            if let Some((_, d)) = self.liquid_at(world, below).filter(|(k, _)| *k != kind) {
+                // lava falling into water makes stone of the water; water over lava hardens the lava
+                return if kind == Liquid::Lava { self.set_rock(world, below, "minecraft:stone") } else { self.harden(world, below, d) };
             }
             if self.can_flow_into(world, below) {
                 if self.liquid_at(world, below).is_none_or(|(_, d)| d < 8) {
@@ -225,13 +219,8 @@ impl Server {
             }
             match self.liquid_at(world, side) {
                 Some((k, d)) if k == kind && (d >= 8 || d <= next) => continue,
-                Some((k, _)) if k != kind => {
-                    // flowing water reaching lava (or the other way round)
-                    let name = if kind == Liquid::Lava { "minecraft:cobblestone" } else { "minecraft:stone" };
-                    if let Some(id) = self.gd.default_block(name) {
-                        self.change_block(world, side, id);
-                    }
-                }
+                // (lava beside water is no longer lava when it gets here)
+                Some((k, d)) if k != kind => self.harden(world, side, d),
                 _ => self.set_liquid(world, side, kind, next),
             }
         }
