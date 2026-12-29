@@ -484,18 +484,32 @@ impl crate::Entity {
 
 const DIGITS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
+/// Two digits at a time: a plugin pays for each step it takes, and a picture has 65536 bytes.
+static PAIRS: [[u8; 2]; 4096] = {
+    let mut t = [[0; 2]; 4096];
+    let mut i = 0;
+    while i < 4096 {
+        t[i] = [DIGITS[i >> 6], DIGITS[i & 63]];
+        i += 1;
+    }
+    t
+};
+
 pub(crate) fn to_base64(data: &[u8]) -> String {
-    let mut out = Vec::with_capacity(data.len().div_ceil(3) * 4);
+    let mut out = vec![b'='; data.len().div_ceil(3) * 4];
     let digit = |n: u32, shift: u32| DIGITS[(n >> shift) as usize & 63];
     let whole = data.chunks_exact(3);
     let rest = whole.remainder();
-    for c in whole {
-        let n = (c[0] as u32) << 16 | (c[1] as u32) << 8 | c[2] as u32;
-        out.extend_from_slice(&[digit(n, 18), digit(n, 12), digit(n, 6), digit(n, 0)]);
+    for (c, to) in whole.zip(out.chunks_exact_mut(4)) {
+        let n = (c[0] as usize) << 16 | (c[1] as usize) << 8 | c[2] as usize;
+        let ([a, b], [c, d]) = (PAIRS[n >> 12 & 4095], PAIRS[n & 4095]);
+        to.copy_from_slice(&[a, b, c, d]);
     }
     if let Some(first) = rest.first() {
         let n = (*first as u32) << 16 | (*rest.get(1).unwrap_or(&0) as u32) << 8;
-        out.extend_from_slice(&[digit(n, 18), digit(n, 12), if rest.len() == 2 { digit(n, 6) } else { b'=' }, b'=']);
+        let at = data.len() / 3 * 4;
+        (out[at], out[at + 1]) = (digit(n, 18), digit(n, 12));
+        if rest.len() == 2 { out[at + 2] = digit(n, 6) }
     }
     String::from_utf8(out).unwrap_or_default()
 }
