@@ -93,15 +93,38 @@ pub(crate) fn json_vec3(v: &serde_json::Value) -> Option<[f32; 3]> {
 }
 
 const ENCHANT_PROTECTION: i16 = 0;
+const ENCHANT_FIRE_PROTECTION: i16 = 1;
+const ENCHANT_BLAST_PROTECTION: i16 = 3;
+const ENCHANT_PROJECTILE_PROTECTION: i16 = 4;
+const ENCHANT_FIRE_ASPECT: i16 = 13;
 const ENCHANT_FEATHER_FALLING: i16 = 2;
 const ENCHANT_SHARPNESS: i16 = 9;
 const ENCHANT_KNOCKBACK: i16 = 12;
 
-/// The share of the damage Protection takes away as Java 1.8 counted it: each piece by the square of
-/// its level, and a throw of dice on the total.
-fn classic_protection(p: &Player) -> f32 {
-    let pieces = p.inventory.armor.iter().filter(|a| !a.is_empty()).map(|a| blocks::enchant_level(a, ENCHANT_PROTECTION) as u32);
-    let points: u32 = pieces.filter(|l| *l > 0).map(|l| (6 + l * l) / 4).sum();
+/// The enchantment made against this kind of damage, if there is one: it counts twice what Protection does.
+fn special_protection(src: &Source) -> Option<i16> {
+    match src.cause {
+        "projectile" => Some(ENCHANT_PROJECTILE_PROTECTION),
+        "explosion" => Some(ENCHANT_BLAST_PROTECTION),
+        "fire" | "lava" => Some(ENCHANT_FIRE_PROTECTION),
+        _ => None,
+    }
+}
+
+/// The share of the damage the Protection enchantments take away as Java 1.8 counted it: each piece by
+/// the square of its level, and a throw of dice on the total.
+fn classic_protection(p: &Player, src: &Source) -> f32 {
+    // the weight of each one, in twelfths of (6 + level squared)
+    let special = special_protection(src).map(|e| (e, if e == ENCHANT_FIRE_PROTECTION { 5 } else { 6 }));
+    let mut points = 0;
+    for piece in p.inventory.armor.iter().filter(|a| !a.is_empty()) {
+        for (enchant, weight) in [Some((ENCHANT_PROTECTION, 3)), special].into_iter().flatten() {
+            let level = blocks::enchant_level(piece, enchant) as u32;
+            if level > 0 {
+                points += (6 + level * level) * weight / 12;
+            }
+        }
+    }
     let dice = (50 + rand::random::<u32>() % 51) as f32 / 100.0;
     (points.min(25) as f32 * dice).ceil().min(20.0) * 0.04
 }
@@ -199,7 +222,7 @@ impl Server {
         let mut harmless = false;
         if self.plugins.list.iter().any(|q| q.enabled) {
             let attacker = src.attacker.and_then(|a| self.players.get(&a)).map(|a| a.name.clone());
-            let final_damage = self.reduced_damage(p, raw_damage, bypass_armor);
+            let final_damage = self.reduced_damage(p, raw_damage, bypass_armor, &src);
             let ev = serde_json::json!({
                 "event": "damage", "player": p.name, "amount": raw_damage, "final": final_damage, "cause": src.cause,
                 "attacker": attacker, "projectile": src.projectile, "entity": src.entity,
@@ -215,7 +238,7 @@ impl Server {
             }
         }
         let Some(p) = self.players.get(&sid).filter(|p| !p.dead) else { return false };
-        let mut dmg = self.reduced_damage(p, raw_damage, bypass_armor);
+        let mut dmg = self.reduced_damage(p, raw_damage, bypass_armor, &src);
         let tick = self.ticks;
         let p = self.players.get_mut(&sid).unwrap();
         if let Some(a) = src.attacker.filter(|a| *a != sid) {
@@ -287,14 +310,25 @@ impl Server {
         true
     }
 
+    /// Sets a player on fire for at least this many ticks (Fire Aspect, Flame).
+    pub(crate) fn ignite_player(&mut self, sid: SessionId, ticks: u32) {
+        if let Some(p) = self.players.get_mut(&sid).filter(|p| !p.dead && p.gamemode != 1) {
+            p.fire_ticks = p.fire_ticks.max(ticks);
+        }
+    }
+
     /// `raw` damage after armor, Protection and Resistance.
-    fn reduced_damage(&self, p: &Player, raw: f32, bypass_armor: bool) -> f32 {
+    fn reduced_damage(&self, p: &Player, raw: f32, bypass_armor: bool, src: &Source) -> f32 {
         let reduction = if bypass_armor { 0.0 } else { self.armor_reduction(p) };
-        // Protection enchantments: 1 point per level, 4% each, at most 20 points
-        let enchants = match bypass_armor {
-            true => 0.0,
-            false if self.rules(p.world).classic_combat => classic_protection(p),
-            false => armor_enchant_points(p, &[(ENCHANT_PROTECTION, 1)]) as f32 * 0.04,
+        // Protection enchantments: 1 point per level (2 for the one made against this), 4% each, at
+        // most 20 points. Armor does nothing against burning, but its enchantments do
+        let enchants = if bypass_armor && src.cause != "fire" {
+            0.0
+        } else if self.rules(p.world).classic_combat {
+            classic_protection(p, src)
+        } else {
+            let special = special_protection(src).map_or((ENCHANT_PROTECTION, 0), |e| (e, 2));
+            armor_enchant_points(p, &[(ENCHANT_PROTECTION, 1), special]) as f32 * 0.04
         };
         let dmg = raw * (1.0 - reduction) * (1.0 - enchants) * (1.0 - p.resistance());
         // a snowball hurts nothing, anything else at least half a heart
@@ -586,6 +620,7 @@ impl Server {
         let sharpness = blocks::enchant_level(held, ENCHANT_SHARPNESS);
         dmg += rules.sharpness(sharpness);
         let knockback_level = blocks::enchant_level(held, ENCHANT_KNOCKBACK) as f32;
+        let fire = blocks::enchant_level(held, ENCHANT_FIRE_ASPECT) as u32;
         let smash = self.mace_fall(attacker_sid);
         if let Some((fall, density)) = smash {
             dmg += weapons::mace_bonus(fall, density);
@@ -613,6 +648,9 @@ impl Server {
             // only hits that count make the hit sound
             self.tell_world(world, &protocol::level_sound_event("attack.strong", victim_pos, -1));
             self.hit_particles(world, target_eid, critical, sharpness > 0);
+            if fire > 0 {
+                self.ignite_player(victim_sid, 80 * fire);
+            }
             if let Some((fall, _)) = smash {
                 let feet = [victim_pos[0], victim_pos[1] - EYE_HEIGHT, victim_pos[2]];
                 self.mace_smash_effects(attacker_sid, feet, None, fall);

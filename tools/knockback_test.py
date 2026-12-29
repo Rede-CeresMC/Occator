@@ -130,6 +130,30 @@ check(len(p) == 1 and f == 1 and lost >= 6, f"with it, the sword right after hur
 hp = info(b)["health"]; hit(a, bid); pump(0.1)
 check(info(b)["health"] >= hp, "the same sword again inside the delay does nothing")
 
+print("a pearl, fire and the special protections")
+rules(classic_combat=False, hit_delay=10, knockback={"ender_pearl": [0.44, 0.22]}, fall_damage=False)
+api("player.set", player=b.name, fields={"health": 20}); stand(a, X + 0.5, Y + 1, Z + 0.5); stand(b, X + 0.5, Y + 1, Z + 4.5); pump(0.6)
+p = pushes(shot({"id": "ender_pearl", "count": 16}))
+check(p[:1] == [(0.44, 0.22)], f"a pearl pushes who it hits when the world says so ({p})")
+stand(a, X + 0.5, Y + 1, Z + 0.5); stand(b, X + 0.5, Y + 1, Z + 2.5); pump(0.6)
+hand(a, {"id": "wooden_sword", "enchants": {"fire_aspect": 2}}); hit(a, bid); pump(0.2)
+burning = info(b)["fire_ticks"]
+check(120 < burning <= 160, f"Fire Aspect 2 burns for 8 seconds ({burning} ticks left)")
+api("player.set", player=b.name, fields={"health": 20, "fire_ticks": 0}); stand(b, X + 0.5, Y + 1, Z + 4.5); pump(0.6)
+slot(a, 5, {"id": "arrow", "count": 16}); shot({"id": "bow", "enchants": {"flame": 1}}, 1.2)
+check(info(b)["fire_ticks"] > 50, "an arrow of Flame sets on fire")
+def lost(enchant):
+    api("player.set", player=b.name, fields={"health": 20, "fire_ticks": 0})
+    api("inv.set", player=b.name, slots=[{"part": "armor", "slot": i, "item": {"id": f"leather_{n}", "enchants": enchant} if enchant else None}
+                                         for i, n in enumerate(("helmet", "chestplate", "leggings", "boots"))])
+    pump(0.6); hp = info(b)["health"]
+    api("world.explode", world=W, x=X + 0.5, y=Y + 1.9, z=Z + 2.5, power=2.0, breaks=False); pump(0.2)
+    left = info(b)["health"]
+    stand(b, X + 0.5, Y + 1, Z + 4.5)
+    return hp - left
+common, special = lost({"protection": 2}), lost({"blast_protection": 2})
+check(0 < special < common, f"Blast Protection takes more of an explosion away than Protection ({special} < {common})")
+
 a.close(); b.close()
 print("PASS" if ok else "FAILED")
 sys.exit(0 if ok else 1)

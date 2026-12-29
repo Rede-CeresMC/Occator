@@ -10,6 +10,8 @@ pub(crate) enum Pusher {
     Arrow,
     Snowball,
     Egg,
+    /// a pearl that hits someone (nothing without the rule)
+    EnderPearl,
     Trident,
     FishingRod,
     Spear,
@@ -24,10 +26,11 @@ pub(crate) enum Pusher {
 }
 
 impl Pusher {
-    const ALL: [(Pusher, &str); 11] = [
+    const ALL: [(Pusher, &str); 12] = [
         (Pusher::Arrow, "arrow"),
         (Pusher::Snowball, "snowball"),
         (Pusher::Egg, "egg"),
+        (Pusher::EnderPearl, "ender_pearl"),
         (Pusher::Trident, "trident"),
         (Pusher::FishingRod, "fishing_rod"),
         (Pusher::Spear, "spear"),

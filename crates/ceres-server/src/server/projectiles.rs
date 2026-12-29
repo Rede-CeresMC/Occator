@@ -8,6 +8,7 @@ const EYE_HEIGHT: f32 = 1.62;
 const MAX_AGE: u32 = 1200;
 const ENCHANT_POWER: i16 = 19;
 const ENCHANT_PUNCH: i16 = 20;
+const ENCHANT_FLAME: i16 = 21;
 const ENCHANT_INFINITY: i16 = 22;
 /// ticks between two throws (vanilla 4)
 const THROW_COOLDOWN: u64 = 4;
@@ -86,6 +87,8 @@ pub(crate) struct Projectile {
     potion: u32,
     /// arrows of a bow fully drawn, in worlds of `classic_combat`: up to half more damage
     critical: bool,
+    /// arrows of a bow with Flame: who is hit burns
+    flame: bool,
     /// arrows: ticks since it stuck in a block (0 = flying)
     stuck: u32,
     /// tridents: the item itself (enchantments, durability), given back on pickup
@@ -188,7 +191,7 @@ impl Server {
         };
         let item = if kind == Kind::Trident { item } else { None };
         self.tell_world(world, &protocol::level_sound_event(sound, center, -1));
-        self.projectiles.push(Projectile { entity_id: eid, world, kind, owner: sid, pos: start, motion, age: 0, gravity: kind.gravity(), power, punch, pickup, potion, critical: false, stuck: 0, item, dealt: false, pierce: 0, pierced: Vec::new(), speed, spares_owner: 5, waiting: None });
+        self.projectiles.push(Projectile { entity_id: eid, world, kind, owner: sid, pos: start, motion, age: 0, gravity: kind.gravity(), power, punch, pickup, potion, critical: false, flame: false, stuck: 0, item, dealt: false, pierce: 0, pierced: Vec::new(), speed, spares_owner: 5, waiting: None });
     }
 
     /// Click in the air with a throwable: throw it. Returns true when the held item was one.
@@ -288,9 +291,11 @@ impl Server {
         }
         let power = blocks::enchant_level(&bow, ENCHANT_POWER);
         let punch = blocks::enchant_level(&bow, ENCHANT_PUNCH);
+        let flame = blocks::enchant_level(&bow, ENCHANT_FLAME) > 0;
         self.launch(sid, Kind::Arrow, force * 3.0, power, punch, pickup, 0);
         let rules = self.rules_of(sid);
         if let Some(arrow) = self.projectiles.last_mut() {
+            arrow.flame = flame;
             arrow.critical = force >= 1.0 && rules.classic_combat && rules.criticals;
         }
         self.wear_held(sid, 1);
@@ -548,6 +553,12 @@ impl Server {
         }
         match pr.kind {
             Kind::EnderPearl => {
+                // who it hits is pushed where the world says so
+                if let Some(victim) = target.filter(|v| *v != pr.owner && self.rules(pr.world).push_of(Pusher::EnderPearl).is_some()) {
+                    let kb = self.rules(pr.world).push(Pusher::EnderPearl, [pr.motion[0], pr.motion[2]], [0.0; 2]);
+                    let victim_name = self.players.get(&victim).map(|p| p.name.clone()).unwrap_or_default();
+                    self.damage_player(victim, 0.0, &victim_name, false, Some(kb), combat::Source::shot("ender_pearl", pr.owner));
+                }
                 // the thrower lands where the pearl did, and the landing hurts
                 if self.players.get(&pr.owner).is_some_and(|p| p.world == pr.world && !p.dead) {
                     let to = [at[0], at[1].floor() + 0.1, at[2]];
@@ -576,7 +587,10 @@ impl Server {
                     let own = [0.4 + 0.6 * pr.punch as f32, if pr.punch > 0 { 0.5 } else { 0.4 }];
                     let kb = self.rules(pr.world).push(Pusher::Arrow, [pr.motion[0], pr.motion[2]], own);
                     let victim_name = self.players.get(&victim).map(|p| p.name.clone()).unwrap_or_default();
-                    self.damage_player(victim, dmg, &format!("§c{victim_name} foi flechado por {owner_name}"), false, Some(kb), combat::Source::shot("arrow", pr.owner));
+                    let hit = self.damage_player(victim, dmg, &format!("§c{victim_name} foi flechado por {owner_name}"), false, Some(kb), combat::Source::shot("arrow", pr.owner));
+                    if hit && pr.flame {
+                        self.ignite_player(victim, 100);
+                    }
                 } else if pr.pickup {
                     // the arrow lands as an item that can be picked up again
                     if let Some(info) = self.gd.items_by_name.get("minecraft:arrow") {
@@ -836,6 +850,7 @@ impl Server {
             pickup,
             potion: meta,
             critical: false,
+            flame: false,
             stuck: 0,
             item: None,
             dealt: false,
