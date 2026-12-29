@@ -1210,9 +1210,12 @@ impl Game {
             return;
         }
         self.teams[team].bed = false;
+        // the bed is gone when others hear about it: they are told how it lay
+        let (mid, yaw) = self.bed_lay(team);
         self.remove_bed(team);
         self.news.push(("bed_broken", json!({
             "game": "bedwars", "player": self.members[i].player.name, "world": self.world.name, "pos": self.arena.teams[team].bed,
+            "mid": mid, "yaw": yaw, "color": self.arena.teams[team].color.dye_number(),
         })));
         self.members[i].beds += 1;
         self.results.push((self.members[i].player.name.clone(), "beds"));
@@ -1229,6 +1232,20 @@ impl Game {
         }
         self.drop_away();
         self.draw_board();
+    }
+
+    /// The middle of a bed, on the ground, and the way its head points.
+    fn bed_lay(&self, team: usize) -> ([f64; 3], f32) {
+        let [x, y, z] = self.arena.teams[team].bed;
+        let found = [(0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)].into_iter().find_map(|(dx, dz)| {
+            let block = self.world.block_state(x + dx, y, z + dz).filter(|b| b.starts_with("minecraft:bed["))?;
+            let turn = block.split("direction=").nth(1)?.chars().next()?.to_digit(10)? as usize % 4;
+            // south, west, north, east
+            let (hx, hz) = [(0.0, 0.5), (-0.5, 0.0), (0.0, -0.5), (0.5, 0.0)][turn];
+            let side = if block.contains("head_piece_bit=true") || block.contains("head_piece_bit=1") { -1.0 } else { 1.0 };
+            Some(([f64::from(x + dx) + 0.5 + hx * side, f64::from(y), f64::from(z + dz) + 0.5 + hz * side], turn as f32 * 90.0))
+        });
+        found.unwrap_or(([f64::from(x) + 0.5, f64::from(y), f64::from(z) + 0.5], 0.0))
     }
 
     fn remove_bed(&self, team: usize) {

@@ -68,6 +68,12 @@ impl Color {
     pub fn parse(key: &str) -> Color {
         COLORS.into_iter().find(|c| c.key == key).unwrap_or(COLORS[5])
     }
+    /// The number of the dye, as the game counts them (white is 0, black is 15).
+    pub fn dye_number(&self) -> usize {
+        const DYES: [&str; 16] =
+            ["white", "orange", "magenta", "light_blue", "yellow", "lime", "pink", "gray", "light_gray", "cyan", "purple", "blue", "brown", "green", "red", "black"];
+        DYES.iter().position(|d| *d == self.key).unwrap_or(14)
+    }
     /// e.g. "minecraft:red_wool"
     pub fn block(&self, kind: &str) -> String {
         format!("minecraft:{}_{kind}", self.key)
