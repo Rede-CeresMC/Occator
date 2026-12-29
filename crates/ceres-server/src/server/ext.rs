@@ -51,6 +51,10 @@ pub(crate) struct PlayerExt {
     pub clicks: VecDeque<u64>,
     /// who hurt this player last, and when (tick)
     pub last_attacker: Option<(SessionId, u64)>,
+    /// what the last hit took before armor and enchantments (`classic_combat`)
+    pub last_hit: f32,
+    /// tick from which the rod of this player can hit again
+    pub rod_ready: u64,
     pub last_puppet_click: u64,
     /// input of the player in which the mining started
     pub mining_since: u32,
@@ -174,6 +178,8 @@ impl Default for PlayerExt {
             velocity: [0.0; 3],
             clicks: VecDeque::new(),
             last_attacker: None,
+            last_hit: 0.0,
+            rod_ready: 0,
             last_puppet_click: 0,
             mining_since: 0,
             since: Instant::now(),

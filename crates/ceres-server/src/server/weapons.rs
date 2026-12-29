@@ -317,7 +317,8 @@ impl Server {
                     let Some(q) = self.players.get(&o) else { continue };
                     let (dx, dz) = (q.pos[0] - victim_pos[0], q.pos[2] - victim_pos[2]);
                     let d = (dx * dx + dz * dz).sqrt().max(0.3);
-                    let pk = protocol::set_actor_motion(q.entity_id, [dx / d * 0.7, 0.5, dz / d * 0.7]);
+                    let [side, up] = self.rules(world).push_of(Pusher::Mace).unwrap_or([0.7, 0.5]);
+                    let pk = protocol::set_actor_motion(q.entity_id, [dx / d * side, up, dz / d * side]);
                     if let Some(q) = self.players.get_mut(&o) {
                         q.out.push(pk.clone());
                     }
@@ -334,7 +335,9 @@ impl Server {
             }
         }
         if wind > 0 {
-            let pk = protocol::set_actor_motion(eid, [0.0, 0.6 + 0.35 * wind as f32, 0.0]);
+            // it only goes up: the sideways part of the rule is not used
+            let up = self.rules(world).push_of(Pusher::WindBurst).map_or(0.6 + 0.35 * wind as f32, |p| p[1]);
+            let pk = protocol::set_actor_motion(eid, [0.0, up, 0.0]);
             if let Some(p) = self.players.get_mut(&sid) {
                 p.out.push(pk.clone());
             }
@@ -496,7 +499,10 @@ impl Server {
             return;
         };
         let dmg = combat::item_damage_of(&name) + level * 1.5;
-        let kb = [dir[0] * 0.4, 0.3, dir[2] * 0.4];
+        let kb = match self.rules(world).push_of(Pusher::Spear) {
+            Some(_) => self.rules(world).push(Pusher::Spear, [dir[0], dir[2]], [0.0; 2]),
+            None => [dir[0] * 0.4, 0.3, dir[2] * 0.4],
+        };
         if !self.spear_hit(sid, target, dmg, kb) {
             return;
         }

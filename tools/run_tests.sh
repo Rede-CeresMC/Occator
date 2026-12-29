@@ -151,6 +151,7 @@ TESTS=(
     "environment_test.py"
     "farming_test.py"
     "projectiles_test.py"
+    "knockback_test.py"
     "weapons_test.py"
     "sleep_test.py"
     "hopper_test.py"

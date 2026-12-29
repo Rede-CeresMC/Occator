@@ -63,11 +63,13 @@ pub(crate) struct Source {
     pub projectile: Option<&'static str>,
     /// entity id of the mob (or plugin entity) behind it
     pub entity: Option<i64>,
+    /// what the weapon alone does, when enchantments and a critical hit are in the damage too
+    pub base: Option<f32>,
 }
 
 impl Source {
     pub(crate) fn of(cause: &'static str) -> Source {
-        Source { cause, attacker: None, projectile: None, entity: None }
+        Source { cause, attacker: None, projectile: None, entity: None, base: None }
     }
     pub(crate) fn by(cause: &'static str, attacker: SessionId) -> Source {
         Source { attacker: Some(attacker), ..Source::of(cause) }
@@ -94,6 +96,15 @@ const ENCHANT_PROTECTION: i16 = 0;
 const ENCHANT_FEATHER_FALLING: i16 = 2;
 const ENCHANT_SHARPNESS: i16 = 9;
 const ENCHANT_KNOCKBACK: i16 = 12;
+
+/// The share of the damage Protection takes away as Java 1.8 counted it: each piece by the square of
+/// its level, and a throw of dice on the total.
+fn classic_protection(p: &Player) -> f32 {
+    let pieces = p.inventory.armor.iter().filter(|a| !a.is_empty()).map(|a| blocks::enchant_level(a, ENCHANT_PROTECTION) as u32);
+    let points: u32 = pieces.filter(|l| *l > 0).map(|l| (6 + l * l) / 4).sum();
+    let dice = (50 + rand::random::<u32>() % 51) as f32 / 100.0;
+    (points.min(25) as f32 * dice).ceil().min(20.0) * 0.04
+}
 
 /// Enchantment protection points of the armor worn: sum of level x weight, at most 20.
 fn armor_enchant_points(p: &Player, weights: &[(i16, u32)]) -> u32 {
@@ -158,8 +169,18 @@ impl Server {
         src: Source,
     ) -> bool {
         let Some(p) = self.players.get(&sid) else { return false };
-        if p.state != State::Spawned || p.dead || p.hurt_cooldown > 0 {
+        if p.state != State::Spawned || p.dead {
             return false;
+        }
+        let base = src.base.unwrap_or(raw_damage);
+        // still hurt by the last hit: only a stronger one gets through, for the difference
+        let inside = p.hurt_cooldown > 0;
+        if inside {
+            if !self.rules(p.world).classic_combat || base <= p.ext.last_hit {
+                return false;
+            }
+            raw_damage -= p.ext.last_hit;
+            knockback = None;
         }
         // peaceful only removes monsters and hunger: players still hurt each other (vanilla)
         if !bypass_armor && (p.gamemode == 1 || p.bodiless()) || p.ext.ghost && src.cause != "void" {
@@ -189,7 +210,7 @@ impl Server {
                 raw_damage = v.max(0.0) as f32;
             }
             harmless = set.get("harmless").is_some_and(|v| v == true);
-            if let Some(v) = set.get("knockback") {
+            if let Some(v) = set.get("knockback").filter(|_| !inside) {
                 knockback = json_vec3(v);
             }
         }
@@ -200,9 +221,17 @@ impl Server {
         if let Some(a) = src.attacker.filter(|a| *a != sid) {
             p.ext.last_attacker = Some((a, tick));
         }
+        if rules.classic_combat {
+            p.ext.last_hit = base;
+        }
         // a hit that does no damage (snowball) only pushes: no invulnerability frames, no hunger
         if raw_damage <= 0.0 {
             let eid = p.entity_id;
+            if rules.classic_combat && !inside {
+                p.hurt_cooldown = rules.hit_delay;
+                self.tell_both(sid, &protocol::actor_event(eid, actor_event::HURT_ANIMATION, 0));
+            }
+            let Some(p) = self.players.get_mut(&sid) else { return true };
             if let Some(kb) = knockback {
                 let mot_pk = protocol::set_actor_motion(eid, kb);
                 p.out.push(mot_pk.clone());
@@ -219,7 +248,9 @@ impl Server {
             p.absorption -= taken;
             dmg -= taken;
         }
-        p.hurt_cooldown = rules.hit_delay;
+        if !inside {
+            p.hurt_cooldown = rules.hit_delay;
+        }
         let lethal = p.health - dmg <= 0.0;
         // a totem acts before the health ever reaches 0 (the client shows death at 0)
         if lethal && self.try_totem(sid) {
@@ -236,7 +267,9 @@ impl Server {
             p.out.push(pk);
         }
 
-        self.tell_both(sid, &protocol::actor_event(eid, actor_event::HURT_ANIMATION, 0));
+        if !inside {
+            self.tell_both(sid, &protocol::actor_event(eid, actor_event::HURT_ANIMATION, 0));
+        }
         if let Some(kb) = knockback {
             let mot_pk = protocol::set_actor_motion(eid, kb);
             if let Some(p) = self.players.get_mut(&sid) {
@@ -258,8 +291,12 @@ impl Server {
     fn reduced_damage(&self, p: &Player, raw: f32, bypass_armor: bool) -> f32 {
         let reduction = if bypass_armor { 0.0 } else { self.armor_reduction(p) };
         // Protection enchantments: 1 point per level, 4% each, at most 20 points
-        let epf = if bypass_armor { 0 } else { armor_enchant_points(p, &[(ENCHANT_PROTECTION, 1)]) };
-        let dmg = raw * (1.0 - reduction) * (1.0 - epf as f32 * 0.04) * (1.0 - p.resistance());
+        let enchants = match bypass_armor {
+            true => 0.0,
+            false if self.rules(p.world).classic_combat => classic_protection(p),
+            false => armor_enchant_points(p, &[(ENCHANT_PROTECTION, 1)]) as f32 * 0.04,
+        };
+        let dmg = raw * (1.0 - reduction) * (1.0 - enchants) * (1.0 - p.resistance());
         // a snowball hurts nothing, anything else at least half a heart
         if raw > 0.0 { dmg.max(0.5) } else { 0.0 }
     }
@@ -544,15 +581,16 @@ impl Server {
         } else {
             self.gd.items_by_id.get(&held.id).map(|i| item_attack_damage(&i.name)).unwrap_or(1.0)
         };
+        let base = dmg;
         dmg = (dmg + att.attack_bonus()).max(0.0);
         let sharpness = blocks::enchant_level(held, ENCHANT_SHARPNESS);
-        dmg += 1.25 * sharpness as f32;
+        dmg += rules.sharpness(sharpness);
         let knockback_level = blocks::enchant_level(held, ENCHANT_KNOCKBACK) as f32;
         let smash = self.mace_fall(attacker_sid);
         if let Some((fall, density)) = smash {
             dmg += weapons::mace_bonus(fall, density);
         }
-        let critical = rules.criticals && att.falling_hit();
+        let critical = rules.criticals && att.falling_hit() && !(rules.classic_combat && att.actor_state.sprinting);
         if critical {
             dmg *= 1.5;
         }
@@ -570,7 +608,8 @@ impl Server {
         if self.shield_blocks(victim_sid, attacker_pos, dmg, axe) {
             return;
         }
-        if self.damage_player(victim_sid, dmg, &msg, false, Some(kb), Source::by("attack", attacker_sid)) {
+        let src = Source { base: Some(base), ..Source::by("attack", attacker_sid) };
+        if self.damage_player(victim_sid, dmg, &msg, false, Some(kb), src) {
             // only hits that count make the hit sound
             self.tell_world(world, &protocol::level_sound_event("attack.strong", victim_pos, -1));
             self.hit_particles(world, target_eid, critical, sharpness > 0);

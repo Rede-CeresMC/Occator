@@ -151,6 +151,39 @@ impl Server {
         }
     }
 
+    /// In worlds where the rod has a push of its own (rule `knockback`), the bobber hits as in old
+    /// PvP: the red flash and the push, no health taken, as often as a hit of the hand.
+    fn rod_hit(&mut self, owner: SessionId, victim: SessionId) {
+        let tick = self.ticks;
+        let (Some(att), Some(vic)) = (self.players.get(&owner), self.players.get(&victim)) else { return };
+        let rules = *self.rules(att.world);
+        let unseen = vic.ext.hidden.contains(&att.entity_id) || att.ext.hidden.contains(&vic.entity_id);
+        if !rules.pvp || tick < att.ext.rod_ready || unseen || vic.dead || vic.gamemode == 1 || vic.bodiless() || vic.ext.ghost {
+            return;
+        }
+        let mut kb = Some(rules.push(Pusher::FishingRod, [vic.pos[0] - att.pos[0], vic.pos[2] - att.pos[2]], [0.0; 2]));
+        let ev = serde_json::json!({
+            "event": "damage", "player": vic.name, "amount": 0.0, "final": 0.0, "cause": "projectile", "attacker": att.name,
+            "projectile": "fishing_rod", "entity": null, "health": vic.health + vic.absorption, "knockback": kb,
+        });
+        if self.plugins.list.iter().any(|q| q.enabled) {
+            let Some(set) = self.plugins_ask(ev) else { return };
+            if let Some(v) = set.get("knockback") {
+                kb = combat::json_vec3(v);
+            }
+        }
+        if let Some(att) = self.players.get_mut(&owner) {
+            att.ext.rod_ready = tick + rules.hit_delay as u64;
+        }
+        let Some(vic) = self.players.get_mut(&victim).filter(|p| !p.dead) else { return };
+        vic.ext.last_attacker = Some((owner, tick));
+        let eid = vic.entity_id;
+        self.tell_both(victim, &protocol::actor_event(eid, ceres_protocol::actor_event::HURT_ANIMATION, 0));
+        if let Some(kb) = kb {
+            self.tell_both(victim, &protocol::set_actor_motion(eid, kb));
+        }
+    }
+
     pub(crate) fn tick_fishing(&mut self) {
         let mut gone = Vec::new();
         for i in 0..self.bobbers.len() {
@@ -189,6 +222,10 @@ impl Server {
                         let next = [new_pos[0] + motion[0] / steps, new_pos[1] + motion[1] / steps, new_pos[2] + motion[2] / steps];
                         // anything with a body on the way gets hooked
                         if let Some(e) = self.entity_at(world, next, None).filter(|e| *e != mobs::Ent::Player(owner)) {
+                            if let (mobs::Ent::Player(victim), Some(_)) = (e, self.rules(world).push_of(Pusher::FishingRod)) {
+                                self.rod_hit(owner, victim);
+                                gone.push(i);
+                            }
                             (new_state, new_pos) = (State::Hooked(e), next);
                             break;
                         }

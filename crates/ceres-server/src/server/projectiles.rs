@@ -84,6 +84,8 @@ pub(crate) struct Projectile {
     pickup: bool,
     /// potion type of a thrown potion
     potion: u32,
+    /// arrows of a bow fully drawn, in worlds of `classic_combat`: up to half more damage
+    critical: bool,
     /// arrows: ticks since it stuck in a block (0 = flying)
     stuck: u32,
     /// tridents: the item itself (enchantments, durability), given back on pickup
@@ -186,7 +188,7 @@ impl Server {
         };
         let item = if kind == Kind::Trident { item } else { None };
         self.tell_world(world, &protocol::level_sound_event(sound, center, -1));
-        self.projectiles.push(Projectile { entity_id: eid, world, kind, owner: sid, pos: start, motion, age: 0, gravity: kind.gravity(), power, punch, pickup, potion, stuck: 0, item, dealt: false, pierce: 0, pierced: Vec::new(), speed, spares_owner: 5, waiting: None });
+        self.projectiles.push(Projectile { entity_id: eid, world, kind, owner: sid, pos: start, motion, age: 0, gravity: kind.gravity(), power, punch, pickup, potion, critical: false, stuck: 0, item, dealt: false, pierce: 0, pierced: Vec::new(), speed, spares_owner: 5, waiting: None });
     }
 
     /// Click in the air with a throwable: throw it. Returns true when the held item was one.
@@ -287,6 +289,10 @@ impl Server {
         let power = blocks::enchant_level(&bow, ENCHANT_POWER);
         let punch = blocks::enchant_level(&bow, ENCHANT_PUNCH);
         self.launch(sid, Kind::Arrow, force * 3.0, power, punch, pickup, 0);
+        let rules = self.rules_of(sid);
+        if let Some(arrow) = self.projectiles.last_mut() {
+            arrow.critical = force >= 1.0 && rules.classic_combat && rules.criticals;
+        }
         self.wear_held(sid, 1);
     }
 
@@ -536,7 +542,6 @@ impl Server {
 
     fn projectile_hit(&mut self, pr: Projectile, at: [f32; 3], target: Option<SessionId>) {
         let speed = (pr.motion[0].powi(2) + pr.motion[1].powi(2) + pr.motion[2].powi(2)).sqrt();
-        let horizontal = (pr.motion[0].powi(2) + pr.motion[2].powi(2)).sqrt().max(0.01);
         let owner_name = self.players.get(&pr.owner).map(|p| p.name.clone()).unwrap_or_default();
         if !self.plugins_allow(self.hit_event(&pr, at, target)) {
             return;
@@ -564,8 +569,12 @@ impl Server {
                     if pr.power > 0 {
                         dmg *= 1.0 + 0.25 * (pr.power as f32 + 1.0);
                     }
-                    let push = 0.4 + 0.6 * pr.punch as f32;
-                    let kb = [pr.motion[0] / horizontal * push, if pr.punch > 0 { 0.5 } else { 0.4 }, pr.motion[2] / horizontal * push];
+                    if pr.critical {
+                        dmg += (rand::random::<u32>() % (dmg as u32 / 2 + 2)) as f32;
+                    }
+                    // (a push set by the world is exact: Punch adds nothing to it)
+                    let own = [0.4 + 0.6 * pr.punch as f32, if pr.punch > 0 { 0.5 } else { 0.4 }];
+                    let kb = self.rules(pr.world).push(Pusher::Arrow, [pr.motion[0], pr.motion[2]], own);
                     let victim_name = self.players.get(&victim).map(|p| p.name.clone()).unwrap_or_default();
                     self.damage_player(victim, dmg, &format!("§c{victim_name} foi flechado por {owner_name}"), false, Some(kb), combat::Source::shot("arrow", pr.owner));
                 } else if pr.pickup {
@@ -598,7 +607,8 @@ impl Server {
             Kind::Snowball | Kind::Egg => {
                 if let Some(victim) = target {
                     // no damage to players, only a push (and the hurt flash)
-                    let kb = [pr.motion[0] / horizontal * 0.4, 0.4, pr.motion[2] / horizontal * 0.4];
+                    let by = if pr.kind == Kind::Egg { Pusher::Egg } else { Pusher::Snowball };
+                    let kb = self.rules(pr.world).push(by, [pr.motion[0], pr.motion[2]], [0.4, 0.4]);
                     let victim_name = self.players.get(&victim).map(|p| p.name.clone()).unwrap_or_default();
                     self.damage_player(victim, 0.0, &victim_name, false, Some(kb), combat::Source::shot(pr.kind.name(), pr.owner));
                 }
@@ -672,8 +682,7 @@ impl Server {
         };
         let item = self.projectiles[i].item.clone().unwrap_or_default();
         let impaling = blocks::enchant_level(&item, ENCHANT_IMPALING) as f32;
-        let h = (motion[0].powi(2) + motion[2].powi(2)).sqrt().max(0.01);
-        let kb = [motion[0] / h * 0.4, 0.4, motion[2] / h * 0.4];
+        let kb = self.rules(world).push(Pusher::Trident, [motion[0], motion[2]], [0.4, 0.4]);
         let owner_name = self.players.get(&owner).map(|p| p.name.clone()).unwrap_or_default();
         match target {
             mobs::Ent::Player(victim) => {
@@ -759,9 +768,8 @@ impl Server {
 
     /// A piercing arrow hurts what it passes through, as an arrow does.
     fn arrow_pierce_damage(&mut self, i: usize, target: mobs::Ent) {
-        let (motion, pos, owner) = (self.projectiles[i].motion, self.projectiles[i].pos, self.projectiles[i].owner);
+        let (motion, pos, owner, world) = (self.projectiles[i].motion, self.projectiles[i].pos, self.projectiles[i].owner, self.projectiles[i].world);
         let speed = (motion[0].powi(2) + motion[1].powi(2) + motion[2].powi(2)).sqrt();
-        let h = (motion[0].powi(2) + motion[2].powi(2)).sqrt().max(0.01);
         let dmg = (speed * 2.0).ceil();
         match target {
             mobs::Ent::Player(victim) => {
@@ -770,7 +778,7 @@ impl Server {
                 }
                 let name = self.players.get(&victim).map(|p| p.name.clone()).unwrap_or_default();
                 let owner_name = self.players.get(&owner).map(|p| p.name.clone()).unwrap_or_default();
-                let kb = [motion[0] / h * 0.4, 0.4, motion[2] / h * 0.4];
+                let kb = self.rules(world).push(Pusher::Arrow, [motion[0], motion[2]], [0.4, 0.4]);
                 self.damage_player(victim, dmg, &format!("§c{name} foi flechado por {owner_name}"), false, Some(kb), combat::Source::shot("arrow", owner));
             }
             mobs::Ent::Mob(eid) => {
@@ -827,6 +835,7 @@ impl Server {
             punch: 0,
             pickup,
             potion: meta,
+            critical: false,
             stuck: 0,
             item: None,
             dealt: false,

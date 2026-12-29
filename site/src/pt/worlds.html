@@ -88,10 +88,12 @@ World::new("Lobby").hang_picture("season", &amp;image, [10, 75, 20], Facing::Sou
   <tr><td><code>mob_spawning</code></td><td>survival</td><td>mobs aparecem sozinhos</td></tr>
   <tr><td><code>void_y, void_damage</code></td><td>-80, 4</td><td>abaixo dessa altura é o void, e quanto ele tira a cada meio segundo</td></tr>
   <tr><td><code>kb_horizontal, kb_vertical, kb_enchant</code></td><td>0.4, 0.4, 0.5</td><td>empurrão de um golpe, como no PocketMine; com Repulsão ele cai à metade e cada nível soma <code>kb_enchant</code></td></tr>
+  <tr><td><code>knockback</code></td><td>o do jogo</td><td>empurrão de cada coisa que não é o golpe da mão, [para o lado, para cima]: <code>{"arrow": [0.32, 0.4], "snowball": [0.3, 0.4]}</code>. Vale para <code>arrow, snowball, egg, trident, fishing_rod, spear, mace, wind_burst, wind_charge, explosion, mob</code>; <code>null</code> volta ao do jogo e o que não for citado fica como está. O valor é exato (Impacto não soma). Com <code>fishing_rod</code>, a boia acerta como no PvP antigo: pisca e empurra, sem tirar vida</td></tr>
   <tr><td><code>hit_delay</code></td><td>10</td><td>ticks até o mesmo jogador poder ser ferido de novo</td></tr>
   <tr><td><code>reach</code></td><td>6</td><td>maior golpe aceito, de olho a olho</td></tr>
   <tr><td><code>criticals</code></td><td>true</td><td>golpes caindo dão 50% a mais</td></tr>
   <tr><td><code>rod_speed, rod_gravity, rod_drag</code></td><td>1.1, 0.03, 0.92</td><td>boia da vara de pesca: velocidade ao lançar (blocos por tick), quanto cai por tick e quanto sobra da velocidade a cada tick</td></tr>
+  <tr><td><code>classic_combat</code></td><td>false</td><td>golpes como no Java 1.8 e no PocketMine: a bola de neve conta para o <code>hit_delay</code>, um golpe mais forte dentro dele tira só a diferença e não empurra, Afiação e Proteção usam a conta daquela época, flecha com o arco todo puxado pode dar crítico e quem corre não dá crítico</td></tr>
   <tr><td><code>damage_factor</code></td><td>1</td><td>multiplica o dano dos jogadores</td></tr>
   <tr><td><code>anticheat</code></td><td>true</td><td>o <a href="anticheat.html">anti-cheat</a> observa aqui</td></tr>
 </table>

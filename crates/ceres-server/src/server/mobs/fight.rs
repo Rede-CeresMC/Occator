@@ -337,10 +337,10 @@ impl Server {
                     return;
                 }
                 let (dx, dz) = (feet[0] - m.pos[0], feet[2] - m.pos[2]);
-                let d = (dx * dx + dz * dz).sqrt().max(0.01);
                 let k = 0.4 * (1.0 + knock.unwrap_or(0.0));
+                let kb = self.rules(m.world).push(Pusher::Mob, [dx, dz], [k, 0.36]);
                 let msg = format!("§c{name} foi morto por {}", display_name(m.id()));
-                if self.damage_player(sid, dmg, &msg, false, Some([dx / d * k, 0.36, dz / d * k]), combat::Source::mob("mob", eid)) {
+                if self.damage_player(sid, dmg, &msg, false, Some(kb), combat::Source::mob("mob", eid)) {
                     let tick = self.ticks;
                     self.mobsys.player_hurt_by.insert(sid, (Ent::Mob(eid), tick));
                     if let Some((name, secs)) = effect {
@@ -756,7 +756,6 @@ impl Server {
         let d = &pr.data;
         dbg(|| format!("projectile from {} hit {:?} at {:?}", pr.owner, target, at));
         let speed = (pr.motion[0].powi(2) + pr.motion[1].powi(2) + pr.motion[2].powi(2)).sqrt();
-        let hz = (pr.motion[0].powi(2) + pr.motion[2].powi(2)).sqrt().max(0.01);
         let world = pr.world;
         if d.potion {
             let target_sid = match target {
@@ -771,7 +770,7 @@ impl Server {
             if dmg <= 0.0 && d.power_multiplier > 0.0 {
                 dmg = (speed * d.power_multiplier).ceil();
             }
-            let kb = if d.knockback { Some([pr.motion[0] / hz * 0.4, 0.3, pr.motion[2] / hz * 0.4]) } else { None };
+            let kb = d.knockback.then(|| self.rules(world).push(Pusher::Mob, [pr.motion[0], pr.motion[2]], [0.4, 0.3]));
             match t {
                 Ent::Player(sid) => {
                     let name = self.players.get(&sid).map(|p| p.name.clone()).unwrap_or_default();
@@ -882,7 +881,13 @@ impl Server {
             let l = d.max(0.1);
             let dmg = dmg * damage;
             let push = impact * knockback;
-            let kb = [(body[0] - at[0]) / l * push, (body[1] - at[1]) / l * push * 0.6 + 0.2 * push, (body[2] - at[2]) / l * push];
+            let kb = match self.rules(world).push_of(Pusher::Explosion) {
+                Some([side, up]) => {
+                    let h = (body[0] - at[0]).hypot(body[2] - at[2]).max(0.1);
+                    [(body[0] - at[0]) / h * side * push, up * push, (body[2] - at[2]) / h * side * push]
+                }
+                None => [(body[0] - at[0]) / l * push, (body[1] - at[1]) / l * push * 0.6 + 0.2 * push, (body[2] - at[2]) / l * push],
+            };
             match e {
                 Ent::Player(sid) => {
                     let name = self.players.get(&sid).map(|p| p.name.clone()).unwrap_or_default();
@@ -1320,6 +1325,7 @@ impl Server {
     pub(crate) fn wind_burst(&mut self, world: usize, at: [f32; 3]) {
         self.tell_world(world, &protocol::level_event(3614, at, 0));
         self.tell_world(world, &protocol::level_sound_event("wind_charge.burst", [at[0], at[1] + 1.0, at[2]], -1));
+        let set = self.rules(world).push_of(Pusher::WindCharge);
         for e in self.entities_near(world, at, 2.0, None) {
             match e {
                 Ent::Player(sid) => {
@@ -1328,7 +1334,9 @@ impl Server {
                         continue;
                     }
                     let feet = [p.pos[0], p.pos[1] - EYE_HEIGHT, p.pos[2]];
-                    let kb = [(feet[0] - at[0]) * 0.2, 0.6, (feet[2] - at[2]) * 0.2];
+                    // (sideways it grows with the distance, up to the 2 blocks it reaches)
+                    let [side, up] = set.map_or([0.2, 0.6], |[side, up]| [side / 2.0, up]);
+                    let kb = [(feet[0] - at[0]) * side, up, (feet[2] - at[2]) * side];
                     p.fall_start_y = None;
                     let pk = protocol::set_actor_motion(p.entity_id, kb);
                     p.out.push(pk.clone());

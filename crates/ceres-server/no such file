@@ -1,0 +1,31 @@
+# language of the server: pt or en
+language=pt
+# what opens on the terminal: auto (the panel), simple (the lines, and one with the numbers) or lines
+console=auto
+motd=Occator
+server-port=19132
+max-players=20
+gamemode=survival
+difficulty=normal
+level-name=world
+view-distance=10
+entity-distance=64
+# at most so many mobs per player, the closest ones (0: all)
+entity-limit=0
+# blocks from which players see each other (0: as far as the chunks they get)
+player-distance=0
+# at most so many players on the screen of each one, the closest (0: all)
+player-limit=200
+# with more than so many online, the player list only has those each one meets
+player-list-limit=500
+white-list=off
+pvp=on
+keep-inventory=off
+survival=off
+anticheat=alert
+force-resource-packs=on
+spawn-animals=on
+spawn-monsters=on
+mob-griefing=on
+plugin-http=off
+plugin-mysql=

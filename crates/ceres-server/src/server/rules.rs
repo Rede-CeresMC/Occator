@@ -4,6 +4,41 @@
 use super::*;
 use crate::config::Config;
 
+/// What pushes a player besides the hit of a weapon (the rule `knockback`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Pusher {
+    Arrow,
+    Snowball,
+    Egg,
+    Trident,
+    FishingRod,
+    Spear,
+    /// who stands around the smash of a mace
+    Mace,
+    /// the bounce of the enchantment Wind Burst
+    WindBurst,
+    WindCharge,
+    /// in the middle of it: the push gets weaker further away
+    Explosion,
+    Mob,
+}
+
+impl Pusher {
+    const ALL: [(Pusher, &str); 11] = [
+        (Pusher::Arrow, "arrow"),
+        (Pusher::Snowball, "snowball"),
+        (Pusher::Egg, "egg"),
+        (Pusher::Trident, "trident"),
+        (Pusher::FishingRod, "fishing_rod"),
+        (Pusher::Spear, "spear"),
+        (Pusher::Mace, "mace"),
+        (Pusher::WindBurst, "wind_burst"),
+        (Pusher::WindCharge, "wind_charge"),
+        (Pusher::Explosion, "explosion"),
+        (Pusher::Mob, "mob"),
+    ];
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct WorldRules {
     pub pvp: bool,
@@ -40,11 +75,17 @@ pub(crate) struct WorldRules {
     pub kb_vertical: f32,
     /// extra sideways push per Knockback level
     pub kb_enchant: f32,
+    /// [sideways, up] of each [`Pusher`]; None: as in the game
+    pushes: [Option<[f32; 2]>; Pusher::ALL.len()],
     /// ticks a player cannot be hurt again after a hit (vanilla 10)
     pub hit_delay: u8,
     /// how far a hit reaches (eyes to the body)
     pub reach: f32,
     pub criticals: bool,
+    /// hits as in Java 1.8 and PocketMine: one that hurts nothing (a snowball) counts for the delay
+    /// too, a stronger one inside the delay takes the difference without pushing, Sharpness and
+    /// Protection are the ones of then, and who runs deals no critical hits
+    pub classic_combat: bool,
     /// a cast fishing bobber: speed (blocks per tick), fall per tick and what is left of the speed each tick
     pub rod_speed: f32,
     pub rod_gravity: f32,
@@ -79,9 +120,11 @@ impl WorldRules {
             kb_horizontal: 0.4,
             kb_vertical: 0.4,
             kb_enchant: 0.5,
+            pushes: [None; Pusher::ALL.len()],
             hit_delay: 10,
             reach: 6.0,
             criticals: true,
+            classic_combat: false,
             rod_speed: 1.1,
             rod_gravity: 0.03,
             rod_drag: 0.92,
@@ -125,9 +168,24 @@ impl WorldRules {
                 "kb_horizontal" => set!(kb_horizontal, f),
                 "kb_vertical" => set!(kb_vertical, f),
                 "kb_enchant" => set!(kb_enchant, f),
+                "knockback" => {
+                    for (name, push) in v.as_object().into_iter().flatten() {
+                        let Some(i) = Pusher::ALL.iter().position(|(_, n)| n == name) else {
+                            unknown.push(format!("knockback.{name}"));
+                            continue;
+                        };
+                        let part = |i: usize| push[i].as_f64().filter(|f| f.is_finite()).map(|f| f.clamp(-10.0, 10.0) as f32);
+                        match (part(0), part(1)) {
+                            (Some(side), Some(up)) => self.pushes[i] = Some([side, up]),
+                            _ if push.is_null() => self.pushes[i] = None,
+                            _ => {}
+                        }
+                    }
+                }
                 "hit_delay" => set!(hit_delay, f.map(|f| f.clamp(0.0, 200.0) as u8)),
                 "reach" => set!(reach, f.map(|f| f.clamp(0.0, 32.0))),
                 "criticals" => set!(criticals, b),
+                "classic_combat" => set!(classic_combat, b),
                 "rod_speed" => set!(rod_speed, f.map(|f| f.clamp(0.0, 10.0))),
                 "rod_gravity" => set!(rod_gravity, f.map(|f| f.clamp(0.0, 2.0))),
                 "rod_drag" => set!(rod_drag, f.map(|f| f.clamp(0.0, 1.0))),
@@ -139,7 +197,30 @@ impl WorldRules {
         unknown
     }
 
+    /// The push this world gives to what `by` hits, sideways and up; None: the one of the game.
+    pub(crate) fn push_of(&self, by: Pusher) -> Option<[f32; 2]> {
+        self.pushes[by as usize]
+    }
+
+    /// The push of `by` towards `dir` (any length); `own`: sideways and up when the world says nothing.
+    pub(crate) fn push(&self, by: Pusher, dir: [f32; 2], own: [f32; 2]) -> [f32; 3] {
+        let [side, up] = self.push_of(by).unwrap_or(own);
+        let len = dir[0].hypot(dir[1]).max(0.01);
+        [dir[0] / len * side, up, dir[1] / len * side]
+    }
+
+    /// Damage Sharpness adds.
+    pub(crate) fn sharpness(&self, level: u8) -> f32 {
+        match level {
+            0 => 0.0,
+            n if self.classic_combat => 0.5 * (n as f32 + 1.0),
+            n => 1.25 * n as f32,
+        }
+    }
+
     pub(crate) fn to_json(self) -> serde_json::Value {
+        let pushes: serde_json::Map<String, serde_json::Value> =
+            Pusher::ALL.iter().filter_map(|(p, name)| Some((name.to_string(), serde_json::json!(self.push_of(*p)?)))).collect();
         serde_json::json!({
             "pvp": self.pvp, "hunger": self.hunger, "natural_regen": self.natural_regen, "exhaustion": self.exhaustion,
             "fall_damage": self.fall_damage, "fire_damage": self.fire_damage, "drowning": self.drowning,
@@ -148,7 +229,8 @@ impl WorldRules {
             "instant_respawn": self.instant_respawn, "item_pickup": self.item_pickup, "crafting": self.crafting,
             "void_y": self.void_y, "void_damage": self.void_damage,
             "kb_horizontal": self.kb_horizontal, "kb_vertical": self.kb_vertical, "kb_enchant": self.kb_enchant,
-            "hit_delay": self.hit_delay, "reach": self.reach, "criticals": self.criticals,
+            "knockback": pushes,
+            "hit_delay": self.hit_delay, "reach": self.reach, "criticals": self.criticals, "classic_combat": self.classic_combat,
             "rod_speed": self.rod_speed, "rod_gravity": self.rod_gravity, "rod_drag": self.rod_drag,
             "damage_factor": self.damage_factor, "anticheat": self.anticheat,
         })
@@ -178,5 +260,36 @@ impl Server {
 
     pub(crate) fn rules_of(&self, sid: SessionId) -> WorldRules {
         self.players.get(&sid).map_or(self.default_rules, |p| *self.rules(p.world))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_thing_that_pushes_has_its_own_knockback() {
+        for (i, (p, _)) in Pusher::ALL.iter().enumerate() {
+            assert_eq!(*p as usize, i);
+        }
+        let mut r = WorldRules::from_config(&Config::load(std::path::Path::new("no such file")));
+        let own = [0.4, 0.4];
+        assert_eq!(r.push(Pusher::Arrow, [0.0, 3.0], own), [0.0, 0.4, 0.4]);
+        let unknown = r.apply(&serde_json::json!({"knockback": {"arrow": [0.3, 0.5], "snowball": [0.1, 0.2], "boot": [1, 1]}}));
+        assert_eq!(unknown, ["knockback.boot"]);
+        assert_eq!(r.push(Pusher::Arrow, [-2.0, 0.0], own), [-0.3, 0.5, 0.0]);
+        assert_eq!(r.push(Pusher::Egg, [2.0, 0.0], own), [0.4, 0.4, 0.0]);
+        // one at a time: the others stay
+        r.apply(&serde_json::json!({"knockback": {"arrow": null}}));
+        assert_eq!((r.push_of(Pusher::Arrow), r.push_of(Pusher::Snowball)), (None, Some([0.1, 0.2])));
+        assert_eq!(r.to_json()["knockback"].as_object().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn sharpness_of_each_time() {
+        let mut r = WorldRules::from_config(&Config::load(std::path::Path::new("no such file")));
+        assert_eq!([0, 1, 5].map(|l| r.sharpness(l)), [0.0, 1.25, 6.25]);
+        r.apply(&serde_json::json!({"classic_combat": true}));
+        assert_eq!([0, 1, 5].map(|l| r.sharpness(l)), [0.0, 1.0, 3.0]);
     }
 }
