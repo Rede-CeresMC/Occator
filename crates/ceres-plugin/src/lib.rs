@@ -43,20 +43,20 @@ mod view;
 mod world;
 
 pub use command::{Command, Param};
-pub use entity::{Entity, EntityBuilder};
+pub use entity::{Entity, EntityBuilder, Pose, Shot};
 pub use event::{
-    AttackEvent, BreakEvent, CraftEvent, DamageEvent, DeathEvent, ExplodeEvent, HealEvent, InventoryMove, LoginEvent, Mob, MobDeathEvent, MobHurtEvent, Place, ProjectileHitEvent, RespawnEvent, SignEvent, XpEvent,
+    AttackEvent, BreakEvent, CraftEvent, DamageEvent, DeathEvent, EntityHit, ExplodeEvent, HealEvent, InventoryMove, LoginEvent, Mob, MobDeathEvent, MobHurtEvent, Place, ProjectileHitEvent, RespawnEvent, SignEvent, XpEvent,
     TeleportEvent,
 };
 pub use general::{call_plugin, chance, emit, now, random, random_f64, shuffle};
 pub use item::{Item, ItemLock};
 pub use outside::{HttpRequest, HttpResponse, SqlResult, http_get, sql};
 pub use packet::{PacketEvent, PacketReader, PacketWriter, listen_packets};
-pub use player::{GameMode, PlayerInfo, Slot};
+pub use player::{GameMode, PlayerInfo, Slot, Struck};
 pub use skin::{Image, Skin, WearModel};
 pub use storage::Storage;
 pub use view::{CameraLook, Drive, Facing, Hud};
-pub use world::{Explosion, Found, Generator, Particle, Ray, Target, World};
+pub use world::{BlockEffect, Blocks, Body, Explosion, Found, Generator, Particle, Ray, Target, World};
 
 /// A player online (identified by name).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -551,6 +551,9 @@ pub trait Plugin {
     }
     /// A player clicked an entity of this plugin (`attack`: hit it).
     fn on_entity_click(&mut self, player: &Player, entity: Entity, attack: bool) {}
+    /// A hit or a projectile reached an entity of this plugin made with `hittable` (its hits come
+    /// here and not to `on_entity_click`). Whatever it does to the entity is up to you.
+    fn on_entity_hit(&mut self, hit: &EntityHit) {}
     /// A player is about to pick an item up; only after `listen(&["pickup"])`. Return false to
     /// leave it on the ground.
     fn on_pickup(&mut self, player: &Player, item: &Item) -> bool {
@@ -834,6 +837,7 @@ pub fn dispatch(plugin: &mut dyn Plugin, event: &[u8]) {
         }
         "entity_arrive" => plugin.on_entity_arrive(Entity::from_id(e["entity"].as_i64().unwrap_or(0)), e["reached"] == true),
         "entity_click" => plugin.on_entity_click(&player(), Entity::from_id(e["entity"].as_i64().unwrap_or(0)), e["attack"] == true),
+        "entity_hit" => plugin.on_entity_hit(&EntityHit::read(&e)),
         "pickup" => {
             if Item::read(&e["item"]).is_some_and(|item| !plugin.on_pickup(&player(), &item)) {
                 call(json!({"op": "cancel"}));

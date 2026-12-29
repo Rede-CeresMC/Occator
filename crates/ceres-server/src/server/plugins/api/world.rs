@@ -1,8 +1,10 @@
 //! `world.*` and `block.*`.
 
 use super::*;
+use crate::server::blocks::{ENCHANT_EFFICIENCY, enchant_level};
 use crate::server::structures;
 use ceres_codec::nbt::Tag;
+use ceres_protocol::level_event;
 use ceres_world::{Generator, Weather};
 
 /// Blocks one `block.fill` may change.
@@ -111,6 +113,33 @@ impl Server {
                 let id = self.block_from(&a["block"])?;
                 Ok(json!({"ok": self.change_block(world, block_pos(a)?, id)}))
             }
+            // how long a player on the ground takes to break it: {"item": {...}} in hand
+            "block.break_time" => {
+                let id = self.worlds.worlds[world].get_block(block_pos(a)?, &self.gd);
+                let held = self.item_or_empty(&a["item"])?;
+                let seconds = self.gd.break_time(id, held.id, enchant_level(&held, ENCHANT_EFFICIENCY));
+                Ok(json!({"seconds": seconds}))
+            }
+            // what is seen and heard of a block being worked on
+            "block.effect" => {
+                let pos = block_pos(a)?;
+                let id = self.worlds.worlds[world].get_block(pos, &self.gd);
+                let at = pos.map(|c| c as f32);
+                let center = at.map(|c| c + 0.5);
+                let ticks = a["ticks"].as_u64().unwrap_or(0).min(12_000) as i32;
+                match a["effect"].as_str().unwrap_or_default() {
+                    "placed" => self.tell_world(world, &protocol::level_sound_event("place", center, id)),
+                    "broken" => self.tell_world(world, &protocol::level_event(level_event::PARTICLE_DESTROY, center, id)),
+                    "hit" => {
+                        self.tell_world(world, &protocol::level_event(level_event::PARTICLE_PUNCH_BLOCK_DOWN + 1, at, id));
+                        self.tell_world(world, &protocol::level_sound_event("hit", center, id));
+                    }
+                    "cracks" if ticks == 0 => self.tell_world(world, &protocol::level_event(level_event::BLOCK_STOP_BREAK, at, 0)),
+                    "cracks" => self.tell_world(world, &protocol::level_event(level_event::BLOCK_START_BREAK, at, 65535 / ticks)),
+                    e => return Err(format!("bad effect {e:?} (placed, broken, hit, cracks)")),
+                }
+                Ok(json!({"ok": true}))
+            }
             // many blocks at once, with no liquids or redstone set off: {"blocks": [[x, y, z, "stone"], ...]}
             "block.set_many" => {
                 let mut list = Vec::new();
@@ -119,6 +148,36 @@ impl Server {
                     list.push(([c(0)?, c(1)?, c(2)?], self.block_from(&b[3])?));
                 }
                 Ok(json!({"changed": self.set_blocks(world, list)}))
+            }
+            // {"from": {x,y,z}, "to": {x,y,z}}: every block of a box, as a list of kinds and how many of
+            // each come one after the other, up each column first, then z, then x
+            "block.read" => {
+                let (p, q) = (block_pos(&a["from"])?, block_pos(&a["to"])?);
+                let lo: [i32; 3] = std::array::from_fn(|i| p[i].min(q[i]));
+                let size: [i32; 3] = std::array::from_fn(|i| (p[i].max(q[i]) - lo[i]).saturating_add(1));
+                structures::volume(size).ok_or_else(|| format!("more than {} blocks", structures::MAX_BLOCKS))?;
+                let (mut kinds, mut runs): (Vec<i32>, Vec<u32>) = (Vec::new(), Vec::new());
+                let mut last = None;
+                let w = &mut self.worlds.worlds[world];
+                for x in 0..size[0] {
+                    for z in 0..size[2] {
+                        for y in 0..size[1] {
+                            let id = w.get_block([lo[0] + x, lo[1] + y, lo[2] + z], &self.gd);
+                            if last == Some(id) {
+                                *runs.last_mut().unwrap() += 1;
+                                continue;
+                            }
+                            last = Some(id);
+                            let kind = kinds.iter().position(|k| *k == id).unwrap_or_else(|| {
+                                kinds.push(id);
+                                kinds.len() - 1
+                            });
+                            runs.extend([kind as u32, 1]);
+                        }
+                    }
+                }
+                let kinds: Vec<Value> = kinds.iter().map(|id| json!([structures::block_text(*id, &self.gd), self.gd.is_solid(*id)])).collect();
+                Ok(json!({"size": size, "kinds": kinds, "runs": runs}))
             }
             // {"from": {x,y,z}, "to": {x,y,z}, "block", "only": "air" (replace just these)}
             // or, instead of "block", "mix": [["stone", 80], ["coal_ore", 20]]: each block drawn by weight
@@ -309,6 +368,28 @@ impl Server {
                     "view_distance": w.view_distance,
                     "spawn": w.spawn, "origin": w.origin(), "players": players, "rules": self.rules(world).to_json(),
                 }));
+            }
+            // where everyone in it is, in one answer: for who looks at all the players many times a second
+            "world.bodies" => {
+                let who = self.players.values().filter(|p| p.world == world && p.state == State::Spawned);
+                let mut bodies: Vec<(Value, [f32; 3])> = who
+                    .map(|p| {
+                        let feet = p.feet();
+                        let body = json!({
+                            "player": p.name, "x": feet[0], "y": feet[1], "z": feet[2], "pitch": p.rot[0], "yaw": p.rot[1],
+                            "on_ground": p.ext.on_ground, "health": p.health, "using": p.bow_since.is_some(), "sneaking": p.actor_state.sneaking,
+                            "cps": p.cps(self.ticks), "ping": p.ping(),
+                        });
+                        (body, feet)
+                    })
+                    .collect();
+                for (body, feet) in &mut bodies {
+                    for (key, y) in [("in", feet[1] + 0.01), ("under", feet[1] - 0.1)] {
+                        let block = self.worlds.worlds[world].get_block([feet[0].floor() as i32, y.floor() as i32, feet[2].floor() as i32], &self.gd);
+                        body[key] = json!(self.gd.block_name(block).trim_start_matches("minecraft:"));
+                    }
+                }
+                return Ok(json!({"bodies": bodies.into_iter().map(|b| b.0).collect::<Vec<_>>()}));
             }
             // what is in the world: the entities plugins put there and the animals and monsters
             "world.entities" => {

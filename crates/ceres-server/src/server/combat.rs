@@ -2,7 +2,7 @@
 //! death and respawn.
 
 use super::*;
-use ceres_protocol::{actor_event, respawn_state};
+use ceres_protocol::{ItemDesc, actor_event, respawn_state};
 
 const EYE_HEIGHT: f32 = 1.62;
 
@@ -65,11 +65,13 @@ pub(crate) struct Source {
     pub entity: Option<i64>,
     /// what the weapon alone does, when enchantments and a critical hit are in the damage too
     pub base: Option<f32>,
+    /// does not kill: the hit that would is not taken, and [`Ext::spared`] says so
+    pub spare: bool,
 }
 
 impl Source {
     pub(crate) fn of(cause: &'static str) -> Source {
-        Source { cause, attacker: None, projectile: None, entity: None, base: None }
+        Source { cause, attacker: None, projectile: None, entity: None, base: None, spare: false }
     }
     pub(crate) fn by(cause: &'static str, attacker: SessionId) -> Source {
         Source { attacker: Some(attacker), ..Source::of(cause) }
@@ -80,6 +82,20 @@ impl Source {
     pub(crate) fn mob(cause: &'static str, entity: i64) -> Source {
         Source { entity: Some(entity), ..Source::of(cause) }
     }
+}
+
+/// What a hit is worth, before the armor of who takes it.
+struct Blow {
+    /// the weapon alone
+    base: f32,
+    damage: f32,
+    critical: bool,
+    /// it shows the sparks of an enchanted weapon
+    magic: bool,
+    push: f32,
+    up: f32,
+    /// level of Fire Aspect
+    fire: u32,
 }
 
 /// [x, y, z] of a JSON array.
@@ -113,11 +129,11 @@ fn special_protection(src: &Source) -> Option<i16> {
 
 /// The share of the damage the Protection enchantments take away as Java 1.8 counted it: each piece by
 /// the square of its level, and a throw of dice on the total.
-fn classic_protection(p: &Player, src: &Source) -> f32 {
+fn classic_protection(armor: &[ItemDesc; 4], src: &Source) -> f32 {
     // the weight of each one, in twelfths of (6 + level squared)
     let special = special_protection(src).map(|e| (e, if e == ENCHANT_FIRE_PROTECTION { 5 } else { 6 }));
     let mut points = 0;
-    for piece in p.inventory.armor.iter().filter(|a| !a.is_empty()) {
+    for piece in armor.iter().filter(|a| !a.is_empty()) {
         for (enchant, weight) in [Some((ENCHANT_PROTECTION, 3)), special].into_iter().flatten() {
             let level = blocks::enchant_level(piece, enchant) as u32;
             if level > 0 {
@@ -130,9 +146,9 @@ fn classic_protection(p: &Player, src: &Source) -> f32 {
 }
 
 /// Enchantment protection points of the armor worn: sum of level x weight, at most 20.
-fn armor_enchant_points(p: &Player, weights: &[(i16, u32)]) -> u32 {
+fn armor_enchant_points(armor: &[ItemDesc; 4], weights: &[(i16, u32)]) -> u32 {
     let mut total = 0;
-    for piece in p.inventory.armor.iter().filter(|a| !a.is_empty()) {
+    for piece in armor.iter().filter(|a| !a.is_empty()) {
         for (id, weight) in weights {
             total += blocks::enchant_level(piece, *id) as u32 * weight;
         }
@@ -158,9 +174,9 @@ fn armor_defense_points(name: &str) -> i32 {
 }
 
 impl Server {
-    fn armor_reduction(&self, p: &Player) -> f32 {
+    fn armor_reduction(&self, armor: &[ItemDesc; 4]) -> f32 {
         let mut pts = 0;
-        for a in &p.inventory.armor {
+        for a in armor {
             if !a.is_empty() {
                 if let Some(info) = self.gd.items_by_id.get(&a.id) {
                     pts += armor_defense_points(&info.name);
@@ -265,6 +281,14 @@ impl Server {
         if harmless {
             dmg = 0.0;
         }
+        // the plugin decides what dying is
+        if src.spare && p.health + p.absorption - dmg <= 0.0 {
+            let saved = self.try_totem(sid);
+            if let Some(p) = self.players.get_mut(&sid) {
+                p.ext.spared = !saved;
+            }
+            return saved;
+        }
         // absorption hearts go first
         if p.absorption > 0.0 {
             let taken = p.absorption.min(dmg);
@@ -319,20 +343,90 @@ impl Server {
 
     /// `raw` damage after armor, Protection and Resistance.
     fn reduced_damage(&self, p: &Player, raw: f32, bypass_armor: bool, src: &Source) -> f32 {
-        let reduction = if bypass_armor { 0.0 } else { self.armor_reduction(p) };
+        let classic = self.rules(p.world).classic_combat;
+        self.worn_damage(&p.inventory.armor, classic, raw, bypass_armor, src) * (1.0 - p.resistance())
+    }
+
+    /// What is left of `raw` after this armor.
+    fn worn_damage(&self, armor: &[ItemDesc; 4], classic: bool, raw: f32, bypass_armor: bool, src: &Source) -> f32 {
+        let reduction = if bypass_armor { 0.0 } else { self.armor_reduction(armor) };
         // Protection enchantments: 1 point per level (2 for the one made against this), 4% each, at
         // most 20 points. Armor does nothing against burning, but its enchantments do
         let enchants = if bypass_armor && src.cause != "fire" {
             0.0
-        } else if self.rules(p.world).classic_combat {
-            classic_protection(p, src)
+        } else if classic {
+            classic_protection(armor, src)
         } else {
             let special = special_protection(src).map_or((ENCHANT_PROTECTION, 0), |e| (e, 2));
-            armor_enchant_points(p, &[(ENCHANT_PROTECTION, 1), special]) as f32 * 0.04
+            armor_enchant_points(armor, &[(ENCHANT_PROTECTION, 1), special]) as f32 * 0.04
         };
-        let dmg = raw * (1.0 - reduction) * (1.0 - enchants) * (1.0 - p.resistance());
         // a snowball hurts nothing, anything else at least half a heart
-        if raw > 0.0 { dmg.max(0.5) } else { 0.0 }
+        if raw > 0.0 { (raw * (1.0 - reduction) * (1.0 - enchants)).max(0.5) } else { 0.0 }
+    }
+
+    /// What a hit of this player does with what they hold, before the armor of who takes it.
+    fn blow(&self, att: &Player, smash: Option<(f32, u8)>) -> Blow {
+        let rules = self.rules(att.world);
+        let held = att.inventory.held_item();
+        let base = if held.is_empty() {
+            1.0
+        } else {
+            self.gd.items_by_id.get(&held.id).map(|i| item_attack_damage(&i.name)).unwrap_or(1.0)
+        };
+        let sharpness = blocks::enchant_level(held, ENCHANT_SHARPNESS);
+        let mut damage = (base + att.attack_bonus()).max(0.0) + rules.sharpness(sharpness);
+        if let Some((fall, density)) = smash {
+            damage += weapons::mace_bonus(fall, density);
+        }
+        let critical = rules.criticals && att.falling_hit() && !(rules.classic_combat && att.actor_state.sprinting);
+        if critical {
+            damage *= 1.5;
+        }
+        let level = blocks::enchant_level(held, ENCHANT_KNOCKBACK) as f32;
+        Blow {
+            base,
+            damage: damage * rules.damage_factor,
+            critical,
+            magic: sharpness > 0,
+            // Knockback is a second push, that halves the one of the hit
+            push: if level > 0.0 { rules.kb_horizontal / 2.0 + rules.kb_enchant * level } else { rules.kb_horizontal },
+            up: rules.kb_vertical,
+            fire: blocks::enchant_level(held, ENCHANT_FIRE_ASPECT) as u32,
+        }
+    }
+
+    /// A player hit a `hittable` puppet: its plugin hears what it was worth.
+    pub(crate) fn hit_puppet(&mut self, sid: SessionId, eid: i64) {
+        let Some(att) = self.players.get(&sid).filter(|p| !p.dead && !p.bodiless()) else { return };
+        let Some(pup) = self.puppets.iter().find(|p| p.eid == eid) else { return };
+        let smash = self.mace_fall(sid);
+        let b = self.blow(att, smash);
+        let (dx, dz) = (pup.pos[0] - att.pos[0], pup.pos[2] - att.pos[2]);
+        let len = dx.hypot(dz).max(0.01);
+        let (at, fall) = (pup.pos, att.fall_start_y.map_or(0.0, |y| (y - (att.pos[1] - EYE_HEIGHT)).max(0.0)));
+        let src = Source::by("attack", sid);
+        self.tell_puppet_hit(eid, &src, b.damage, [dx / len * b.push, b.up, dz / len * b.push], serde_json::json!({"critical": b.critical, "magic": b.magic, "fall": fall, "fire": b.fire}));
+        if let Some((fall, _)) = smash {
+            self.mace_smash_effects(sid, at, Some(eid), fall);
+        }
+    }
+
+    /// `more`: what else is known about the hit.
+    pub(crate) fn tell_puppet_hit(&mut self, eid: i64, src: &Source, damage: f32, knockback: [f32; 3], more: serde_json::Value) {
+        let Some(pup) = self.puppets.iter().find(|p| p.eid == eid) else { return };
+        let classic = self.rules(pup.world).classic_combat;
+        let last = self.worn_damage(&pup.armor, classic, damage, false, src);
+        let plugin = pup.plugin.clone();
+        let mut ev = serde_json::json!({
+            "event": "entity_hit", "entity": eid, "player": src.attacker.and_then(|a| self.players.get(&a)).map(|p| p.name.clone()), "by": src.entity,
+            "cause": src.cause, "projectile": src.projectile, "damage": damage, "final": last, "knockback": knockback,
+        });
+        for (k, v) in more.as_object().into_iter().flatten() {
+            ev[k] = v.clone();
+        }
+        if let Some(idx) = self.plugins.index_of(&plugin) {
+            self.plugin_event(idx, ev);
+        }
     }
 
     pub(crate) fn kill_player(&mut self, sid: SessionId, death_msg: &str, src: Source) {
@@ -609,37 +703,16 @@ impl Server {
             return;
         }
         let (Some(att), Some(vic)) = (self.players.get(&attacker_sid), self.players.get(&victim_sid)) else { return };
-        let held = att.inventory.held_item();
-        let mut dmg = if held.is_empty() {
-            1.0
-        } else {
-            self.gd.items_by_id.get(&held.id).map(|i| item_attack_damage(&i.name)).unwrap_or(1.0)
-        };
-        let base = dmg;
-        dmg = (dmg + att.attack_bonus()).max(0.0);
-        let sharpness = blocks::enchant_level(held, ENCHANT_SHARPNESS);
-        dmg += rules.sharpness(sharpness);
-        let knockback_level = blocks::enchant_level(held, ENCHANT_KNOCKBACK) as f32;
-        let fire = blocks::enchant_level(held, ENCHANT_FIRE_ASPECT) as u32;
         let smash = self.mace_fall(attacker_sid);
-        if let Some((fall, density)) = smash {
-            dmg += weapons::mace_bonus(fall, density);
-        }
-        let critical = rules.criticals && att.falling_hit() && !(rules.classic_combat && att.actor_state.sprinting);
-        if critical {
-            dmg *= 1.5;
-        }
-        dmg *= rules.damage_factor;
+        let Blow { base, damage: dmg, critical, magic, push, up, fire } = self.blow(att, smash);
         let dx = vic.pos[0] - att.pos[0];
         let dz = vic.pos[2] - att.pos[2];
         let len = (dx * dx + dz * dz).sqrt().max(0.01);
-        // Knockback is a second push, that halves the one of the hit
-        let push = if knockback_level > 0.0 { rules.kb_horizontal / 2.0 + rules.kb_enchant * knockback_level } else { rules.kb_horizontal };
-        let kb = [dx / len * push, rules.kb_vertical, dz / len * push];
+        let kb = [dx / len * push, up, dz / len * push];
         let msg = format!("§c{} foi morto por {}", vic.name, att.name);
         let attacker_pos = att.pos;
         let (victim_pos, world) = (vic.pos, vic.world);
-        let axe = self.gd.tool_info(held.id).is_some_and(|t| t.tool == ceres_world::Tool::Axe);
+        let axe = self.gd.tool_info(att.inventory.held_item().id).is_some_and(|t| t.tool == ceres_world::Tool::Axe);
         if self.shield_blocks(victim_sid, attacker_pos, dmg, axe) {
             return;
         }
@@ -647,7 +720,7 @@ impl Server {
         if self.damage_player(victim_sid, dmg, &msg, false, Some(kb), src) {
             // only hits that count make the hit sound
             self.tell_world(world, &protocol::level_sound_event("attack.strong", victim_pos, -1));
-            self.hit_particles(world, target_eid, critical, sharpness > 0);
+            self.hit_particles(world, target_eid, critical, magic);
             if fire > 0 {
                 self.ignite_player(victim_sid, 80 * fire);
             }
@@ -733,7 +806,7 @@ impl Server {
                             let mut dmg = (dist - 3.0).floor();
                             // Feather Falling (3 per level) and Protection soften falls
                             if let Some(p) = self.players.get(&sid) {
-                                let epf = armor_enchant_points(p, &[(ENCHANT_PROTECTION, 1), (ENCHANT_FEATHER_FALLING, 3)]);
+                                let epf = armor_enchant_points(&p.inventory.armor, &[(ENCHANT_PROTECTION, 1), (ENCHANT_FEATHER_FALLING, 3)]);
                                 dmg = (dmg * (1.0 - epf as f32 * 0.04)).floor();
                             }
                             if dmg >= 1.0 {

@@ -89,13 +89,23 @@ impl Server {
             }
             "player.damage" => {
                 let by = a["attacker"].as_str().and_then(|n| self.player_by_name(n));
-                let src = combat::Source { attacker: by, ..combat::Source::of("plugin") };
+                // an entity of a plugin that hits like a player does
+                let src = match a["entity"].as_i64() {
+                    Some(eid) => combat::Source::mob("attack", eid),
+                    None => combat::Source { attacker: by, ..combat::Source::of("plugin") },
+                };
+                let src = combat::Source { spare: a["spare"] == true, ..src };
                 let msg = a["message"].as_str().map(String::from);
                 let msg = msg.unwrap_or_else(|| format!("§c{} morreu", self.players[&sid].name));
                 let kb = combat::json_vec3(&a["knockback"]);
                 let armor = a["ignore_armor"].as_bool().unwrap_or(false);
                 let hurt = self.damage_player(sid, num(&a["amount"]).unwrap_or(0.0).max(0.0), &msg, armor, kb, src);
-                return Ok(json!({"hurt": hurt}));
+                if let Some(p) = self.players.get(&sid).filter(|_| hurt && src.entity.is_some()) {
+                    let (world, at) = (p.world, p.pos);
+                    self.tell_world(world, &protocol::level_sound_event("attack.strong", at, -1));
+                }
+                let lethal = self.players.get_mut(&sid).is_some_and(|p| std::mem::take(&mut p.ext.spared));
+                return Ok(json!({"hurt": hurt, "lethal": lethal}));
             }
             "player.kill" => {
                 let by = a["attacker"].as_str().and_then(|n| self.player_by_name(n));
@@ -118,6 +128,10 @@ impl Server {
                 }
             }
             "player.stand_up" => self.dismount(sid),
+            "player.gesture" => {
+                let pk = super::entity::gesture(self.players[&sid].entity_id, text("gesture"))?;
+                self.tell_both(sid, &pk);
+            }
             "player.emote" => {
                 let id = super::entity::emote_name(text("emote"))?;
                 let p = &self.players[&sid];
@@ -314,7 +328,7 @@ impl Server {
             "walk_speed": p.ext.walk_speed, "fly_speed": p.ext.fly_speed, "xp_level": p.xp_level, "xp_points": p.xp_points,
             "fire_ticks": p.fire_ticks, "invisible": p.actor_state.invisible, "immobile": p.actor_state.immobile,
             "scale": p.actor_state.scale_factor(), "nametag": self.nametag_of(p), "score_tag": p.ext.score_tag,
-            "cps": p.cps(self.ticks), "ping": p.ext.proxy_ping.or(p.ext.guard.ping.map(|v| v.round() as u32)), "protocol": p.protocol, "effects": effects,
+            "cps": p.cps(self.ticks), "ping": p.ping(), "protocol": p.protocol, "effects": effects,
             "attacker": p.ext.last_attacker.and_then(|(a, _)| self.players.get(&a)).map(|a| a.name.as_str()),
         });
         v["held_slot"] = json!(p.inventory.held_slot);

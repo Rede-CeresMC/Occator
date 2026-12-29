@@ -27,6 +27,8 @@ pub(crate) enum Kind {
     XpBottle,
     /// only plugins shoot it: flies straight and explodes. A player who hits it sends it back.
     Fireball,
+    /// the hook of a rod held by an entity of a plugin (players have fishing.rs)
+    Hook,
 }
 
 impl Kind {
@@ -40,6 +42,7 @@ impl Kind {
             Kind::Trident => "minecraft:thrown_trident",
             Kind::XpBottle => "minecraft:xp_bottle",
             Kind::Fireball => "minecraft:fireball",
+            Kind::Hook => "minecraft:fishing_hook",
         }
     }
     pub(crate) fn name(self) -> &'static str {
@@ -53,16 +56,17 @@ impl Kind {
             Kind::Trident => "trident",
             Kind::XpBottle => "xp_bottle",
             Kind::Fireball => "fireball",
+            Kind::Hook => "fishing_rod",
         }
     }
     pub(crate) fn from_name(name: &str) -> Option<Kind> {
-        let all = [Kind::Snowball, Kind::Egg, Kind::EnderPearl, Kind::Arrow, Kind::SplashPotion, Kind::XpBottle, Kind::Fireball];
+        let all = [Kind::Snowball, Kind::Egg, Kind::EnderPearl, Kind::Arrow, Kind::SplashPotion, Kind::XpBottle, Kind::Fireball, Kind::Hook];
         all.into_iter().find(|k| k.name() == name)
     }
     fn gravity(self) -> f32 {
         match self {
             Kind::Arrow | Kind::SplashPotion | Kind::LingeringPotion | Kind::Trident => 0.05,
-            Kind::XpBottle => 0.1,
+            Kind::XpBottle | Kind::Hook => 0.1,
             Kind::Fireball => 0.0,
             _ => 0.03,
         }
@@ -74,19 +78,21 @@ pub(crate) struct Projectile {
     pub(crate) world: usize,
     kind: Kind,
     owner: SessionId,
+    /// the entity of a plugin that shot it
+    pub(crate) from: Option<i64>,
     pos: [f32; 3],
     motion: [f32; 3],
     age: u32,
     /// what it falls per tick, faster each tick
     pub(crate) gravity: f32,
     /// arrows: extra damage from Power, knockback from Punch, dropped as an item on a block hit
-    power: u8,
+    pub(crate) power: u8,
     punch: u8,
     pickup: bool,
     /// potion type of a thrown potion
     potion: u32,
     /// arrows of a bow fully drawn, in worlds of `classic_combat`: up to half more damage
-    critical: bool,
+    pub(crate) critical: bool,
     /// arrows of a bow with Flame: who is hit burns
     flame: bool,
     /// arrows: ticks since it stuck in a block (0 = flying)
@@ -191,7 +197,7 @@ impl Server {
         };
         let item = if kind == Kind::Trident { item } else { None };
         self.tell_world(world, &protocol::level_sound_event(sound, center, -1));
-        self.projectiles.push(Projectile { entity_id: eid, world, kind, owner: sid, pos: start, motion, age: 0, gravity: kind.gravity(), power, punch, pickup, potion, critical: false, flame: false, stuck: 0, item, dealt: false, pierce: 0, pierced: Vec::new(), speed, spares_owner: 5, waiting: None });
+        self.projectiles.push(Projectile { entity_id: eid, world, kind, owner: sid, from: None, pos: start, motion, age: 0, gravity: kind.gravity(), power, punch, pickup, potion, critical: false, flame: false, stuck: 0, item, dealt: false, pierce: 0, pierced: Vec::new(), speed, spares_owner: 5, waiting: None });
     }
 
     /// Click in the air with a throwable: throw it. Returns true when the held item was one.
@@ -305,6 +311,7 @@ impl Server {
         let mut done = Vec::new();
         let mut landed = Vec::new();
         let mut hit_mobs: Vec<(usize, i64, [f32; 3])> = Vec::new();
+        let mut hit_puppets: Vec<(usize, i64)> = Vec::new();
         for i in 0..self.projectiles.len() {
             let (world, kind, owner, age) = {
                 let pr = &mut self.projectiles[i];
@@ -366,6 +373,7 @@ impl Server {
             let steps = ((motion[0].abs() + motion[1].abs() + motion[2].abs()) * 4.0).ceil().max(1.0) as i32;
             let mut hit: Option<([f32; 3], Option<SessionId>)> = None;
             let mut mob_hit: Option<i64> = None;
+            let targets = self.puppet_targets(world, owner, self.projectiles[i].from);
             // whoever its path could touch this tick
             let half = (0..3).map(|k| motion[k].abs()).fold(0.0, f32::max) / 2.0;
             let near = self.bodies_around(world, std::array::from_fn(|k| from[k] + motion[k] / 2.0), half + 1.0);
@@ -386,6 +394,11 @@ impl Server {
                 });
                 if let Some((psid, _)) = player {
                     hit = Some((at, Some(*psid)));
+                    break;
+                }
+                if let Some((eid, ..)) = targets.iter().find(|t| !dealt && inside(at, t)) {
+                    hit_puppets.push((i, *eid));
+                    hit = Some((at, None));
                     break;
                 }
                 if let Some(eid) = self.mob_at(world, at, None).filter(|_| !dealt) {
@@ -465,7 +478,7 @@ impl Server {
                 hit_mobs.push((i, eid, hit.map(|h| h.0).unwrap_or(to)));
                 continue;
             }
-            if let Some((at, None)) = hit {
+            if let Some((at, None)) = hit.filter(|_| hit_puppets.last().is_none_or(|h| h.0 != i)) {
                 if matches!(kind, Kind::Arrow | Kind::Trident) && self.worlds.worlds[world].is_loaded([at[0].floor() as i32, at[1].floor() as i32, at[2].floor() as i32]) {
                     // the arrow sticks in the block, its tip just inside
                     let len = (motion[0].powi(2) + motion[1].powi(2) + motion[2].powi(2)).sqrt().max(0.01);
@@ -484,10 +497,11 @@ impl Server {
                 done.push((i, Some(h)));
                 continue;
             }
+            let drag = if kind == Kind::Hook { self.rules(world).rod_drag } else { 0.99 };
             let pr = &mut self.projectiles[i];
             pr.pos = to;
             let g = pr.gravity;
-            pr.motion = [motion[0] * 0.99, motion[1] * 0.99 - g, motion[2] * 0.99];
+            pr.motion = [motion[0] * drag, motion[1] * drag - g, motion[2] * drag];
             let (eid, pos, motion) = (pr.entity_id, pr.pos, pr.motion);
             self.thing_moves(eid, pos, &protocol::move_projectile(eid, pos, motion, false));
         }
@@ -499,13 +513,14 @@ impl Server {
                 continue;
             }
             if let Some((at, target)) = hit {
-                self.projectile_hit(pr, at, target);
+                let body = hit_puppets.iter().find(|h| h.0 == i).map(|h| h.1);
+                self.projectile_hit(pr, at, target, body);
             }
         }
         // stuck in a block: a plugin that refuses the hit makes it vanish
         for (eid, at) in landed {
             let Some(pr) = self.projectiles.iter().find(|p| p.entity_id == eid) else { continue };
-            if self.plugins_allow(self.hit_event(pr, at, None)) {
+            if self.plugins_allow(self.hit_event(pr, at, None, None)) {
                 continue;
             }
             if let Some(i) = self.projectiles.iter().position(|p| p.entity_id == eid) {
@@ -535,21 +550,95 @@ impl Server {
         true
     }
 
-    /// What the plugins hear about a projectile that hit something (`target`: a player).
-    fn hit_event(&self, pr: &Projectile, at: [f32; 3], target: Option<SessionId>) -> serde_json::Value {
+    /// The `hittable` entities of plugins a projectile can stop on: (entity, middle of the feet, half
+    /// the width, height).
+    pub(crate) fn puppet_targets(&self, world: usize, owner: SessionId, from: Option<i64>) -> Vec<(i64, [f32; 3], f32, f32)> {
+        let who = self.players.get(&owner);
+        let there = self.puppets.iter().filter(|p| p.world == world && p.hittable && !p.pose.invisible && Some(p.eid) != from);
+        // one shown only to some is not in the way of the others
+        let seen = there.filter(|p| who.is_none_or(|w| p.allowed(w)));
+        seen.map(|p| (p.eid, p.pos, p.body()[0] / 2.0 + 0.1, p.body()[1] + 0.1)).collect()
+    }
+
+    /// An entity of a plugin shoots from its eyes along `dir` (any length).
+    pub(crate) fn puppet_shoots(&mut self, i: usize, kind: Kind, dir: [f32; 3], speed: f32) -> Option<&mut Projectile> {
+        let len = dir.iter().map(|d| d * d).sum::<f32>().sqrt();
+        if len < 1e-6 {
+            return None;
+        }
+        let dir = dir.map(|d| d / len);
+        let pup = &self.puppets[i];
+        let (world, shooter) = (pup.world, pup.eid);
+        let eyes = pup.pos[1] + pup.body()[1] * 0.9;
+        let start = [pup.pos[0] + dir[0] * 0.3, eyes - 0.1, pup.pos[2] + dir[2] * 0.3];
+        let motion = dir.map(|d| d * speed);
+        let eid = self.next_entity_id;
+        self.next_entity_id += 1;
+        self.thing_flies(eid, world, start, protocol::add_projectile(eid, kind.entity(), start, motion, shooter, None), NO_OWNER);
+        self.tell_world(world, &protocol::level_sound_event(if kind == Kind::Arrow { "bow" } else { "throw" }, start, -1));
+        let gravity = if kind == Kind::Hook { self.rules(world).rod_gravity } else { kind.gravity() };
+        self.projectiles.push(Projectile { entity_id: eid, world, kind, owner: NO_OWNER, from: Some(shooter), pos: start, motion, age: 0, gravity, power: 0, punch: 0, pickup: false, potion: 0, critical: false, flame: false, stuck: 0, item: None, dealt: false, pierce: 0, pierced: Vec::new(), speed, spares_owner: 5, waiting: None });
+        self.projectiles.last_mut()
+    }
+
+    /// What the plugins hear about a projectile that hit something (`target`: a player, `body`: an
+    /// entity of a plugin).
+    fn hit_event(&self, pr: &Projectile, at: [f32; 3], target: Option<SessionId>, body: Option<i64>) -> serde_json::Value {
         let owner_name = self.players.get(&pr.owner).map(|p| p.name.clone()).unwrap_or_default();
         serde_json::json!({
             "event": "projectile_hit", "player": owner_name, "projectile": pr.kind.name(), "entity": pr.entity_id,
             "world": self.worlds.worlds[pr.world].folder, "x": at[0], "y": at[1], "z": at[2],
             "motion": pr.motion, "target": target.and_then(|t| self.players.get(&t)).map(|t| t.name.clone()),
+            "shooter": pr.from, "target_entity": body,
         })
     }
 
-    fn projectile_hit(&mut self, pr: Projectile, at: [f32; 3], target: Option<SessionId>) {
-        let speed = (pr.motion[0].powi(2) + pr.motion[1].powi(2) + pr.motion[2].powi(2)).sqrt();
+    /// The damage of an arrow that comes this fast.
+    fn arrow_damage(pr: &Projectile) -> f32 {
+        let speed = pr.motion.iter().map(|m| m * m).sum::<f32>().sqrt();
+        let mut dmg = (speed * 2.0).ceil();
+        if pr.power > 0 {
+            dmg *= 1.0 + 0.25 * (pr.power as f32 + 1.0);
+        }
+        if pr.critical {
+            dmg += (rand::random::<u32>() % (dmg as u32 / 2 + 2)) as f32;
+        }
+        dmg
+    }
+
+    /// Who is behind the damage of a projectile.
+    fn shot_by(pr: &Projectile, name: &'static str) -> combat::Source {
+        match pr.from {
+            Some(eid) => combat::Source { projectile: Some(name), ..combat::Source::mob("projectile", eid) },
+            None => combat::Source::shot(name, pr.owner),
+        }
+    }
+
+    fn projectile_hit(&mut self, pr: Projectile, at: [f32; 3], target: Option<SessionId>, body: Option<i64>) {
         let owner_name = self.players.get(&pr.owner).map(|p| p.name.clone()).unwrap_or_default();
-        if !self.plugins_allow(self.hit_event(&pr, at, target)) {
+        if !self.plugins_allow(self.hit_event(&pr, at, target, body)) {
             return;
+        }
+        if let Some(eid) = body {
+            let by = match pr.kind {
+                Kind::Snowball => Some(Pusher::Snowball),
+                Kind::Egg => Some(Pusher::Egg),
+                Kind::EnderPearl => Some(Pusher::EnderPearl),
+                Kind::Arrow => Some(Pusher::Arrow),
+                Kind::Hook => Some(Pusher::FishingRod),
+                Kind::Trident => Some(Pusher::Trident),
+                _ => None,
+            };
+            if let Some(by) = by {
+                let own = if by == Pusher::EnderPearl { [0.0; 2] } else { [0.4, 0.4] };
+                let kb = self.rules(pr.world).push(by, [pr.motion[0], pr.motion[2]], own);
+                let damage = match pr.kind {
+                    Kind::Arrow => Self::arrow_damage(&pr),
+                    Kind::Trident => 8.0,
+                    _ => 0.0,
+                };
+                self.tell_puppet_hit(eid, &Self::shot_by(&pr, pr.kind.name()), damage, kb, serde_json::json!({"critical": pr.critical, "fire": pr.flame as u32}));
+            }
         }
         match pr.kind {
             Kind::EnderPearl => {
@@ -572,22 +661,16 @@ impl Server {
             }
             Kind::Arrow => {
                 if let Some(victim) = target {
-                    let mut dmg = (speed * 2.0).ceil();
+                    let dmg = Self::arrow_damage(&pr);
                     let origin = [at[0] - pr.motion[0], at[1], at[2] - pr.motion[2]];
                     if self.shield_blocks(victim, origin, dmg, false) {
                         return;
-                    }
-                    if pr.power > 0 {
-                        dmg *= 1.0 + 0.25 * (pr.power as f32 + 1.0);
-                    }
-                    if pr.critical {
-                        dmg += (rand::random::<u32>() % (dmg as u32 / 2 + 2)) as f32;
                     }
                     // (a push set by the world is exact: Punch adds nothing to it)
                     let own = [0.4 + 0.6 * pr.punch as f32, if pr.punch > 0 { 0.5 } else { 0.4 }];
                     let kb = self.rules(pr.world).push(Pusher::Arrow, [pr.motion[0], pr.motion[2]], own);
                     let victim_name = self.players.get(&victim).map(|p| p.name.clone()).unwrap_or_default();
-                    let hit = self.damage_player(victim, dmg, &format!("§c{victim_name} foi flechado por {owner_name}"), false, Some(kb), combat::Source::shot("arrow", pr.owner));
+                    let hit = self.damage_player(victim, dmg, &format!("§c{victim_name} foi flechado por {owner_name}"), false, Some(kb), Self::shot_by(&pr, "arrow"));
                     if hit && pr.flame {
                         self.ignite_player(victim, 100);
                     }
@@ -618,17 +701,26 @@ impl Server {
                     self.spawn_item(pr.world, at, [0.0; 3], it, 10);
                 }
             }
-            Kind::Snowball | Kind::Egg => {
+            Kind::Snowball | Kind::Egg | Kind::Hook => {
                 if let Some(victim) = target {
                     // no damage to players, only a push (and the hurt flash)
-                    let by = if pr.kind == Kind::Egg { Pusher::Egg } else { Pusher::Snowball };
+                    let by = match pr.kind {
+                        Kind::Egg => Pusher::Egg,
+                        Kind::Hook => Pusher::FishingRod,
+                        _ => Pusher::Snowball,
+                    };
                     let kb = self.rules(pr.world).push(by, [pr.motion[0], pr.motion[2]], [0.4, 0.4]);
                     let victim_name = self.players.get(&victim).map(|p| p.name.clone()).unwrap_or_default();
-                    self.damage_player(victim, 0.0, &victim_name, false, Some(kb), combat::Source::shot(pr.kind.name(), pr.owner));
+                    self.damage_player(victim, 0.0, &victim_name, false, Some(kb), Self::shot_by(&pr, pr.kind.name()));
                 }
             }
         }
     }
+}
+
+/// Whether a point is in the body of one of `puppet_targets`.
+pub(crate) fn inside(at: [f32; 3], (_, feet, half, height): &(i64, [f32; 3], f32, f32)) -> bool {
+    (at[0] - feet[0]).abs() < *half && (at[2] - feet[2]).abs() < *half && at[1] >= feet[1] && at[1] <= feet[1] + height
 }
 
 fn sid_owner_eid(server: &Server, sid: SessionId) -> i64 {
@@ -667,7 +759,7 @@ impl Server {
             Kind::SplashPotion | Kind::LingeringPotion => {
                 self.burst_potion(pr.world, at, pr.potion, pr.kind == Kind::LingeringPotion, None, pr.owner);
             }
-            Kind::Trident => {}
+            Kind::Trident | Kind::Hook => {}
             Kind::Fireball => self.explode_with(pr.world, at, &mobs::fight::Blast { power: 1.0, attacker: Some(pr.owner), ..Default::default() }),
             Kind::XpBottle => self.burst_xp_bottle(pr.world, at),
             Kind::EnderPearl => {
@@ -841,6 +933,7 @@ impl Server {
             world,
             kind,
             owner: NO_OWNER,
+            from: None,
             pos: at,
             motion,
             gravity: kind.gravity(),

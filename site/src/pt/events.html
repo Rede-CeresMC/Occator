@@ -38,6 +38,7 @@
     fn on_world_load(&amp;mut self, world: &amp;str) {}
     fn on_world_unload(&amp;mut self, world: &amp;str) {}
     fn on_entity_click(&amp;mut self, player: &amp;Player, entity: Entity, attack: bool) {}
+    fn on_entity_hit(&amp;mut self, hit: &amp;EntityHit) {}
     fn on_entity_arrive(&amp;mut self, entity: Entity, reached: bool) {}
     // frequentes: só depois de listen(&amp;["..."])
     fn on_move(&amp;mut self, player: &amp;Player, from: [f64; 3], to: [f64; 3]) -&gt; bool { true }
@@ -171,12 +172,12 @@
   <tr><td><code>on_login</code></td><td>alguém está entrando, antes de carregar qualquer coisa: <code>name</code>, <code>xuid</code>, <code>address</code>, <code>verified</code>, <code>op</code>, <code>device</code></td><td><code>event.refuse("motivo")</code> não deixa entrar; <code>event.set_sight(...)</code> limita o que o aparelho recebe (<a href="player.html#performance">celulares fracos</a>)</td></tr>
   <tr><td><code>on_skin_change</code></td><td>um jogador trocou de skin no jogo</td><td>cancelar (ele fica com a antiga)</td></tr>
   <tr><td><code>on_break_event</code></td><td>um jogador quebra um bloco: <code>player</code>, <code>block</code>, o que vai cair e a experiência. Sem ele, vale o <code>on_block_break</code></td><td><code>drops</code>, <code>xp</code>, cancelar</td></tr>
-  <tr><td><code>on_damage_event</code></td><td>dano de qualquer tipo, com <code>cause</code>, <code>attacker</code>, <code>projectile</code>, <code>final_amount</code> e <code>is_lethal()</code></td><td><code>amount</code>, <code>knockback</code>, <code>harmless</code> (empurra e pisca, sem tirar vida: sumô, boxe), cancelar</td></tr>
+  <tr><td><code>on_damage_event</code></td><td>dano de qualquer tipo, com <code>cause</code>, <code>attacker</code>, <code>projectile</code>, <code>entity</code> (o bicho, ou a entidade de um plugin, por trás dele), <code>final_amount</code> e <code>is_lethal()</code></td><td><code>amount</code>, <code>knockback</code>, <code>harmless</code> (empurra e pisca, sem tirar vida: sumô, boxe), cancelar</td></tr>
   <tr><td><code>on_attack_event</code></td><td>um jogador bate em outro; <code>distance</code></td><td>cancelar</td></tr>
   <tr><td><code>on_death</code></td><td>prestes a morrer; <code>killer</code> também conta quem empurrou no void</td><td><code>message</code>, <code>keep_inventory</code>, <code>instant_respawn</code>, cancelar (continua vivo)</td></tr>
   <tr><td><code>on_respawn</code></td><td>voltando da morte</td><td><code>world</code>, <code>pos</code>, <code>yaw</code></td></tr>
   <tr><td><code>on_explode</code></td><td>uma explosão vai quebrar blocos</td><td><code>blocks</code> (tire os que devem ficar), cancelar</td></tr>
-  <tr><td><code id="on_projectile_hit">on_projectile_hit</code></td><td>um projétil acertou um jogador (<code>target</code>) ou um bloco; <code>motion</code> é o movimento que ele tinha</td><td>cancelar (some sem efeito)</td></tr>
+  <tr><td><code id="on_projectile_hit">on_projectile_hit</code></td><td>um projétil acertou um jogador (<code>target</code>), um <a href="entities.html#fighters">lutador</a> (<code>target_entity</code>) ou um bloco; <code>shooter</code> é a entidade que atirou, quando foi uma; <code>motion</code> é o movimento que ele tinha</td><td>cancelar (some sem efeito)</td></tr>
   <tr><td><code>on_sign</code></td><td>uma placa foi escrita; <code>back</code> diz qual lado</td><td><code>text</code>, cancelar</td></tr>
 </table>
 <pre><code class="language-rust">fn on_damage_event(&amp;mut self, event: &amp;mut DamageEvent) {
@@ -242,7 +243,7 @@ fn on_toggle(&amp;mut self, player: &amp;Player, action: &amp;str, on: bool) -&g
     }
     true
 }</code></pre>
-<p><code>on_craft</code> e <code>on_consume</code> (terminou de comer ou beber) não precisam de <code>listen</code>. <code>on_cheat</code> está na página do <a href="anticheat.html">anti-cheat</a>, <code>on_entity_click</code> e <code>on_entity_arrive</code> na de <a href="entities.html">entidades</a>.</p>
+<p><code>on_craft</code> e <code>on_consume</code> (terminou de comer ou beber) não precisam de <code>listen</code>. <code>on_cheat</code> está na página do <a href="anticheat.html">anti-cheat</a>, <code>on_entity_click</code>, <code>on_entity_hit</code> e <code>on_entity_arrive</code> na de <a href="entities.html">entidades</a>.</p>
 <p><code>on_craft_event</code> é o mesmo com um <code>CraftEvent</code>: <code>player</code>, <code>item</code>, <code>grid</code> (o que está na grade, para separar duas receitas do mesmo item) e <code>cancel()</code>.</p>
 
 <h2 id="block">O tipo <code>Block</code></h2>

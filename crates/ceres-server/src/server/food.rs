@@ -327,8 +327,9 @@ impl Server {
         let (mut starve, mut regen) = (false, false);
         if !rules.natural_regen {
             // only plugins, potions and food effects heal
-        } else if p.health < p.ext.max_health && rules.hunger && rules.exhaustion && p.saturation > 0.0 && p.hunger >= 20.0 {
-            // the quick healing costs food: without hunger only the slow one is left
+        } else if p.health < p.ext.max_health && rules.hunger && rules.exhaustion && !rules.classic_combat && p.saturation > 0.0 && p.hunger >= 20.0 {
+            // the quick healing costs food: without hunger only the slow one is left (and classic
+            // combat comes from before it)
             if p.food_timer >= 10 {
                 p.food_timer = 0;
                 regen = true;

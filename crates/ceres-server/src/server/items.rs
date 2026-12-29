@@ -1,10 +1,9 @@
 //! Dropped item entities (AddItemActor / TakeItemActor / MoveActorAbsolute): gravity, ground
-//! collision, stack merging, 5-minute despawn and automatic player pickup.
+//! collision, stack merging, despawn after `item_seconds` and automatic player pickup.
 
 use super::*;
 use ceres_protocol::{ItemDesc, level_event, window};
 
-const DESPAWN_TICKS: u32 = 6000; // 5 minutes at 20 TPS
 const GRAVITY: f32 = 0.04;
 /// stacks this close become one
 const MERGE_DISTANCE: f32 = 1.2;
@@ -117,7 +116,7 @@ impl Server {
             if self.items[i].pickup_delay > 0 {
                 self.items[i].pickup_delay -= 1;
             }
-            if self.items[i].age >= DESPAWN_TICKS || self.items[i].pos[1] < (ceres_world::MIN_Y - 32) as f32 {
+            if self.items[i].age >= self.rules(self.items[i].world).item_ticks || self.items[i].pos[1] < (ceres_world::MIN_Y - 32) as f32 {
                 expired.push(i);
                 continue;
             }

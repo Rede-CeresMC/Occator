@@ -84,6 +84,16 @@ fn vec3(v: &Value) -> [f64; 3] {
     std::array::from_fn(|i| v[i].as_f64().unwrap_or(0.0))
 }
 
+/// What came of a hit ([`Player::struck_by`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Struck {
+    /// still hurt by the last one, or something forbids it
+    Missed,
+    Hurt,
+    /// it would have killed: nothing was taken
+    Lethal,
+}
+
 impl Player {
     fn ask(&self, op: &str, mut fields: Value) -> Value {
         fields["op"] = json!(op);
@@ -207,6 +217,25 @@ impl Player {
         self.ask("player.damage", json!({"amount": amount, "attacker": attacker.map(|a| &a.name)}))["hurt"] == true
     }
 
+    /// A hit of an entity of the plugin: the red flash, the sound and this push (blocks a tick). As
+    /// with a hit of a player, armor counts and the world says how often it can happen (`hit_delay`):
+    /// true when it landed.
+    pub fn hit_by(&self, entity: crate::Entity, amount: f32, push: [f64; 3]) -> bool {
+        self.ask("player.damage", json!({"amount": amount, "entity": entity.id(), "knockback": push}))["hurt"] == true
+    }
+
+    /// Like [`Player::hit_by`], but a hit that would kill takes nothing and says so: for games in which
+    /// the plugin decides what dying is.
+    pub fn struck_by(&self, entity: crate::Entity, amount: f32, push: [f64; 3]) -> Struck {
+        let v = self.ask("player.damage", json!({"amount": amount, "entity": entity.id(), "knockback": push, "spare": true}));
+        if v["lethal"] == true { Struck::Lethal } else if v["hurt"] == true { Struck::Hurt } else { Struck::Missed }
+    }
+
+    /// The same at the next tick, so that `on_damage_event` of this plugin is called too.
+    pub fn damage_later(&self, amount: f32, attacker: Option<&Player>) {
+        self.ask("player.damage", json!({"amount": amount, "attacker": attacker.map(|a| &a.name), "later": true}));
+    }
+
     pub fn kill(&self, attacker: Option<&Player>) {
         self.ask("player.kill", json!({"attacker": attacker.map(|a| &a.name)}));
     }
@@ -232,6 +261,11 @@ impl Player {
     /// Whether this player sees `target`.
     pub fn show(&self, target: &Player, visible: bool) {
         self.ask("player.visible", json!({"target": target.name, "visible": visible}));
+    }
+
+    /// The same gestures as [`crate::Entity::gesture`], seen by the player and by whoever is around.
+    pub fn gesture(&self, gesture: &str) {
+        self.ask("player.gesture", json!({"gesture": gesture}));
     }
 
     pub fn play_sound(&self, sound: &str, volume: f32, pitch: f32) {

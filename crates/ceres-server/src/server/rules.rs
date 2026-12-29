@@ -66,6 +66,8 @@ pub(crate) struct WorldRules {
     pub instant_respawn: bool,
     /// players may take items from the ground / throw them
     pub item_pickup: bool,
+    /// ticks until an item on the ground vanishes
+    pub item_ticks: u32,
     /// recipes, and the blocks that make things (crafting table, furnace, anvil...)
     pub crafting: bool,
     /// feet below this height count as the void
@@ -117,6 +119,7 @@ impl WorldRules {
             mob_spawning: cfg.survival,
             instant_respawn: false,
             item_pickup: true,
+            item_ticks: 6000,
             crafting: true,
             void_y: (ceres_world::MIN_Y - 16) as f32,
             void_damage: 4.0,
@@ -165,6 +168,7 @@ impl WorldRules {
                 "mob_spawning" => set!(mob_spawning, b),
                 "instant_respawn" => set!(instant_respawn, b),
                 "item_pickup" => set!(item_pickup, b),
+                "item_seconds" => set!(item_ticks, f.map(|f| (f.max(0.05) * 20.0) as u32)),
                 "crafting" => set!(crafting, b),
                 "void_y" => set!(void_y, f),
                 "void_damage" => set!(void_damage, f.map(|f| f.max(0.0))),
@@ -229,7 +233,7 @@ impl WorldRules {
             "fall_damage": self.fall_damage, "fire_damage": self.fire_damage, "drowning": self.drowning,
             "keep_inventory": self.keep_inventory, "block_drops": self.block_drops, "explosions": self.explosions,
             "random_ticks": self.random_ticks, "liquids": self.liquids, "mob_spawning": self.mob_spawning,
-            "instant_respawn": self.instant_respawn, "item_pickup": self.item_pickup, "crafting": self.crafting,
+            "instant_respawn": self.instant_respawn, "item_pickup": self.item_pickup, "item_seconds": self.item_ticks as f32 / 20.0, "crafting": self.crafting,
             "void_y": self.void_y, "void_damage": self.void_damage,
             "kb_horizontal": self.kb_horizontal, "kb_vertical": self.kb_vertical, "kb_enchant": self.kb_enchant,
             "knockback": pushes,

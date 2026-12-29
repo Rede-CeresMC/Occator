@@ -74,7 +74,39 @@ impl Entity {
 
     /// Flashes red, as if hit.
     pub fn hurt(self) {
-        self.ask("entity.gesture", json!({"gesture": "hurt"}));
+        self.gesture("hurt");
+    }
+
+    /// "swing", "hurt", "critical" (the stars of a critical hit), "magic" (the sparks of an enchanted
+    /// weapon) or "totem".
+    pub fn gesture(self, gesture: &str) {
+        self.ask("entity.gesture", json!({"gesture": gesture}));
+    }
+
+    /// How a person holds their body. Costs nothing when it did not change.
+    pub fn set_pose(self, pose: Pose) {
+        self.ask("entity.pose", json!({
+            "sneaking": pose.sneaking, "sprinting": pose.sprinting, "using": pose.using, "burning": pose.burning, "invisible": pose.invisible,
+        }));
+    }
+
+    /// Helmet, chestplate, leggings and boots.
+    pub fn set_armor(self, armor: [Option<&Item>; 4]) {
+        self.ask("entity.armor", json!({"armor": armor.map(|i| i.map(|i| i.json()))}));
+    }
+
+    /// The item in the other hand.
+    pub fn set_offhand(self, item: Option<&Item>) {
+        self.ask("entity.item", json!({"item": item.map(|i| i.json()), "offhand": true}));
+    }
+
+    /// Shoots from its eyes ([`Shot`]). What it hits arrives in [`crate::Plugin::on_projectile_hit`],
+    /// with this entity as the `shooter`, and in [`crate::Plugin::on_damage_event`].
+    pub fn shoot(self, shot: &Shot) -> Option<Entity> {
+        let v = self.ask("entity.shoot", json!({
+            "projectile": shot.projectile, "dir": shot.direction, "speed": shot.speed, "gravity": shot.gravity, "power": shot.power, "critical": shot.critical,
+        }));
+        v["entity"].as_i64().map(|id| Entity { id })
     }
 
     fn ask(self, op: &str, mut fields: Value) -> Value {
@@ -141,6 +173,40 @@ impl Entity {
     }
 }
 
+/// See [`Entity::set_pose`].
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Pose {
+    pub sneaking: bool,
+    pub sprinting: bool,
+    /// drawing a bow, eating, blocking
+    pub using: bool,
+    pub burning: bool,
+    pub invisible: bool,
+}
+
+/// What an entity shoots ([`Entity::shoot`]).
+#[derive(Clone, Debug)]
+pub struct Shot<'a> {
+    /// "arrow", "snowball", "egg", "fireball"..., or "fishing_rod": the hook of a rod
+    pub projectile: &'a str,
+    /// any length
+    pub direction: [f64; 3],
+    /// blocks a tick (an arrow of a bow fully drawn: 3)
+    pub speed: f32,
+    /// None: the one of the game
+    pub gravity: Option<f32>,
+    /// arrows: level of Power of the bow
+    pub power: u32,
+    /// arrows: up to half more damage
+    pub critical: bool,
+}
+
+impl Default for Shot<'_> {
+    fn default() -> Self {
+        Shot { projectile: "arrow", direction: [0.0, 0.0, 1.0], speed: 1.5, gravity: None, power: 0, critical: false }
+    }
+}
+
 impl EntityBuilder {
     fn with(mut self, key: &str, v: Value) -> Self {
         self.0[key] = v;
@@ -166,6 +232,22 @@ impl EntityBuilder {
 
     pub fn holding(self, item: &Item) -> Self {
         self.with("hand", item.json())
+    }
+
+    /// Helmet, chestplate, leggings and boots.
+    pub fn wearing(self, armor: [Option<&Item>; 4]) -> Self {
+        self.with("armor", json!(armor.map(|i| i.map(|i| i.json()))))
+    }
+
+    pub fn offhand(self, item: &Item) -> Self {
+        self.with("offhand", item.json())
+    }
+
+    /// A body in a fight: hits, arrows, snowballs and rods reach it as they reach a player, and each
+    /// one arrives in [`crate::Plugin::on_entity_hit`] with the damage and the push it is worth. The
+    /// health, moving away and dying are up to the plugin.
+    pub fn hittable(self) -> Self {
+        self.with("hittable", json!(true))
     }
 
     /// `query.variant` in the pack of the entity.

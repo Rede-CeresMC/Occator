@@ -24,6 +24,8 @@
   <tr><td><code>.watching(8.0)</code></td><td>vira para quem está mais perto que isso</td></tr>
   <tr><td><code>.holding(&amp;item)</code></td><td>item na mão</td></tr>
   <tr><td><code>.fuse(80)</code></td><td>TNT piscando (quem explode é o seu plugin)</td></tr>
+  <tr><td><code>.wearing([Some(&amp;helmet), None, None, None])</code>, <code>.offhand(&amp;item)</code></td><td>armadura e o item da outra mão</td></tr>
+  <tr><td><code>.hittable()</code></td><td>um corpo numa luta: <a href="#fighters">abaixo</a></td></tr>
   <tr><td><code>.only_for(&amp;[player])</code></td><td>ninguém mais vê</td></tr>
   <tr><td><code>.seen_from(128.0)</code></td><td>visto de até tantos blocos, mesmo por quem tem <code>entity-distance</code> menor: para o que serve de referência no lugar</td></tr>
 </table>
@@ -43,6 +45,7 @@ self.shop = Some(shop);</code></pre>
   <tr><td><code>entity.walk_to(pos, speed)</code>, <code>entity.follow(&amp;player, speed, near)</code>, <code>entity.stop()</code></td><td>anda sozinha (<a href="#walking">abaixo</a>)</td></tr>
   <tr><td><code>entity.set_viewers(Some(&amp;players))</code></td><td>quem vê (<code>None</code>: todos)</td></tr>
   <tr><td><code>entity.swing()</code>, <code>entity.hurt()</code></td><td>balança o braço, pisca em vermelho</td></tr>
+  <tr><td><code>entity.gesture("critical")</code></td><td>também <code>"magic"</code> (faíscas de arma encantada), <code>"totem"</code>, <code>"swing"</code> e <code>"hurt"</code>. <code>player.gesture</code> faz o mesmo num jogador</td></tr>
   <tr><td><code>entity.animate("animation.…")</code></td><td>toca uma animação do jogo ou de um pacote</td></tr>
   <tr><td><code>entity.position()</code></td><td>mundo e lugar, também de um projétil; <code>None</code> quando já sumiu</td></tr>
   <tr><td><code>entity.remove()</code></td><td>remove</td></tr>
@@ -75,6 +78,49 @@ fn on_entity_arrive(&amp;mut self, entity: Entity, reached: bool) {
     let turn = (keys.yaw as f64).to_radians();
     entity.move_to([x - turn.sin() * speed, y, z + turn.cos() * speed], keys.yaw, 0.0);
 }</code></pre>
+
+<h2 id="fighters">Lutadores</h2>
+<p>Com <code>.hittable()</code>, os golpes, flechas, bolas de neve e varas dos jogadores chegam na entidade como chegam num jogador, pelas regras do mundo dela. Cada um vem em <code>on_entity_hit</code> com <code>damage</code>, <code>final_damage</code> (já descontada a armadura que ela veste), <code>knockback</code> (o empurrão, em blocos por tick), <code>critical</code>, <code>magic</code>, <code>fall</code>, <code>fire</code>, <code>cause</code>, <code>projectile</code> e quem foi (<code>player</code>, ou <code>by</code> para outra entidade). Nada acontece com ela sozinho: a vida, o recuo e a morte ficam com o plugin. É assim que se fazem bots de treino e chefes.</p>
+<pre><code class="language-rust">fn on_enable(&amp;mut self) {
+    let sword = Item::new("iron_sword");
+    let helmet = Item::new("iron_helmet");
+    let spawned = Entity::person_png("guard.png", false)
+        .name("§cGuarda")
+        .holding(&amp;sword)
+        .wearing([Some(&amp;helmet), None, None, None])
+        .hittable()
+        .spawn(&amp;World::new("arena"), [0.5, 65.0, 0.5]);
+    self.guard = spawned.ok();
+}
+
+fn on_entity_hit(&amp;mut self, hit: &amp;EntityHit) {
+    self.health -= hit.final_damage;
+    self.velocity = hit.knockback; // mova a entidade por isto a cada tick
+    hit.entity.hurt();
+    if self.health &lt;= 0.0 {
+        hit.entity.gesture("totem");
+        hit.entity.remove();
+    }
+}
+
+fn strike(&amp;self, guard: Entity, player: &amp;Player) {
+    guard.swing();
+    match player.struck_by(guard, 6.0, [0.0, 0.37, 0.4]) {
+        Struck::Missed =&gt; {}                     // ainda no intervalo do último golpe
+        Struck::Hurt =&gt; player.gesture("critical"),
+        Struck::Lethal =&gt; self.lost(player),    // nada foi tirado: o plugin decide
+    }
+}</code></pre>
+<table>
+  <tr><th>Método</th><th>O que faz</th></tr>
+  <tr><td><code>player.hit_by(entity, amount, push)</code></td><td>um golpe da entidade: pisca, som e empurrão; a armadura e o <code>hit_delay</code> do mundo contam. <code>true</code> quando acertou</td></tr>
+  <tr><td><code>player.struck_by(entity, amount, push)</code></td><td>o mesmo, mas um golpe que mataria não tira nada e responde <code>Struck::Lethal</code></td></tr>
+  <tr><td><code>entity.shoot(&amp;Shot { projectile: "arrow", direction, speed: 3.0, ..Default::default() })</code></td><td>atira dos olhos dela; também recebe <code>gravity</code>, <code>power</code> e <code>critical</code>. <code>"fishing_rod"</code> lança o anzol da vara. Quem é acertado recebe o dano com <code>event.entity</code>, e o <code>on_projectile_hit</code> a traz como <code>shooter</code></td></tr>
+  <tr><td><code>entity.set_pose(Pose { sprinting: true, ..Default::default() })</code></td><td><code>sneaking</code>, <code>sprinting</code>, <code>using</code> (arco, comida, escudo), <code>burning</code>, <code>invisible</code>. Não custa nada quando não mudou</td></tr>
+  <tr><td><code>entity.set_armor([...])</code>, <code>entity.set_offhand(Some(&amp;item))</code></td><td>troca o que ela veste e o que tem na outra mão</td></tr>
+  <tr><td><code>world.block_effect(at, BlockEffect::Cracks(20))</code></td><td>o que se vê e ouve quando alguém mexe num bloco: <code>Placed</code>, <code>Broken</code>, <code>Hit</code> e <code>Cracks(ticks)</code>. O mundo não muda</td></tr>
+  <tr><td><code>world.break_seconds(at, Some(&amp;pickaxe))</code></td><td>quanto um jogador leva para quebrar com aquilo na mão, para a entidade levar o mesmo</td></tr>
+</table>
 
 <h2 id="projectiles">Projéteis</h2>
 <p><code>player.shoot("fireball", 1.2)</code> atira a partir dos olhos do jogador: <code>snowball</code>, <code>egg</code>, <code>ender_pearl</code>, <code>arrow</code>, <code>fireball</code>… <code>shoot_with_gravity</code> também recebe quanto cai. Quando acerta, <a href="events.html#on_projectile_hit"><code>on_projectile_hit</code></a> diz onde e em quem. Quem bate numa <code>fireball</code> a manda de volta e vira o dono dela.</p>

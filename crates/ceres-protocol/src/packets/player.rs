@@ -29,6 +29,7 @@ pub mod actor_event {
     pub const DEATH_ANIMATION: u8 = 3;
     pub const ARM_SWING: u8 = 4;
     pub const RESPAWN: u8 = 18;
+    pub const CONSUME_TOTEM: u8 = 65;
 }
 
 /// Actions of [`animate`] and [`animate_hit`].

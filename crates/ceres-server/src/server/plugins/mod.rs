@@ -98,6 +98,8 @@ pub(crate) struct Plugins {
     pub list: Vec<LoadedPlugin>,
     /// events waiting to be delivered: (plugin index, event)
     pub queue: std::collections::VecDeque<(usize, Value)>,
+    /// requests to carry out at the next tick (`later`): (plugin index, name, fields)
+    pub later: Vec<(usize, String, Value)>,
     /// how many events are being delivered, one inside the other
     pub depth: usize,
     /// time of the events inside the one being delivered: it belongs to other plugins
@@ -580,6 +582,12 @@ impl Server {
         self.poll_outside();
         if std::mem::take(&mut self.plugins.commands_changed) {
             self.broadcast_available_commands();
+        }
+        // no plugin is running here: the one that asked is told of the damage like the others
+        for (idx, op, a) in std::mem::take(&mut self.plugins.later) {
+            if self.plugins.list.get(idx).is_some_and(|p| p.enabled) {
+                self.plugin_request(idx, &op, &a);
+            }
         }
         let now = self.ticks;
         for idx in 0..self.plugins.list.len() {

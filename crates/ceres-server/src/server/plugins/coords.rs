@@ -79,7 +79,7 @@ impl Server {
             "world.set" => list(a.get_mut("fields").and_then(|f| f.get_mut("spawn")), o),
             "world.particles" => each(a.get_mut("particles")).for_each(|p| fields(p, o)),
             "player.show_blocks" | "block.set_many" => each(a.get_mut("blocks")).for_each(|b| list(Some(b), o)),
-            "block.fill" | "block.save_area" => {
+            "block.fill" | "block.save_area" | "block.read" => {
                 for k in ["from", "to"] {
                     a.get_mut(k).into_iter().for_each(|c| fields(c, o));
                 }
@@ -94,7 +94,7 @@ impl Server {
     pub(super) fn answer_to_plugin(&self, op: &str, a: &Value, answer: &mut Value) {
         let o = match op {
             "player.get" | "entity.get" => self.origin_of(&answer["world"]),
-            "world.get" | "world.entities" | "block.ray" => self.origin_of(&a["world"]),
+            "world.get" | "world.entities" | "world.bodies" | "block.ray" => self.origin_of(&a["world"]),
             _ => return,
         };
         if o == [0, 0] {
@@ -104,6 +104,7 @@ impl Server {
         match op {
             "world.get" => list(answer.get_mut("spawn"), o),
             "world.entities" => each(answer.get_mut("entities")).for_each(|e| fields(e, o)),
+            "world.bodies" => each(answer.get_mut("bodies")).for_each(|b| fields(b, o)),
             "block.ray" => {
                 list(answer.get_mut("pos"), o);
                 list(answer.get_mut("at"), o);

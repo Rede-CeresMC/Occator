@@ -1000,7 +1000,7 @@ impl Server {
     }
 }
 
-const ENCHANT_EFFICIENCY: i16 = 15;
+pub(crate) const ENCHANT_EFFICIENCY: i16 = 15;
 
 /// Level of an enchantment on an item (0 when it does not have it).
 pub(crate) fn enchant_level(item: &ItemDesc, id: i16) -> u8 {

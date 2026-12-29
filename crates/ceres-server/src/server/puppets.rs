@@ -1,6 +1,10 @@
 //! Entities that belong to plugins: shopkeepers, floating text, items and blocks on show, primed
 //! TNT. They do nothing by themselves (no AI, no physics, no saving): the plugin moves them and
 //! gets the clicks. They can be shown to everyone in the world or to some players only.
+//!
+//! A `hittable` one is a body in a fight: hits and projectiles reach it as they reach a player, and
+//! the plugin hears of each with the damage it would do (`entity_hit`). What it loses, how it is
+//! pushed and when it dies is up to the plugin.
 
 use super::*;
 use ceres_protocol::{ItemDesc, Meta, PlayerInfo, meta_key};
@@ -21,6 +25,17 @@ pub(crate) enum Look {
     Person(Box<PlayerInfo>),
 }
 
+/// How a body is held.
+#[derive(Clone, Copy, Default, PartialEq, Debug)]
+pub(crate) struct Pose {
+    pub sneaking: bool,
+    pub sprinting: bool,
+    /// drawing a bow, eating, blocking
+    pub using: bool,
+    pub burning: bool,
+    pub invisible: bool,
+}
+
 pub(crate) struct Puppet {
     pub eid: i64,
     pub plugin: String,
@@ -34,6 +49,10 @@ pub(crate) struct Puppet {
     pub scale: f32,
     pub hand: ItemDesc,
     pub armor: [ItemDesc; 4],
+    pub offhand: ItemDesc,
+    pub pose: Pose,
+    /// hits and projectiles count on it
+    pub hittable: bool,
     /// names (lowercase) of the only players who see it
     pub viewers: Option<HashSet<String>>,
     /// turns to players closer than this
@@ -112,6 +131,9 @@ impl Puppet {
         }
         if !self.name.is_empty() {
             flags |= (1 << 14) | (1 << 15); // name shown, from any distance
+        }
+        for (on, bit) in [(self.pose.burning, 0), (self.pose.sneaking, 1), (self.pose.sprinting, 3), (self.pose.using, 4), (self.pose.invisible, 5)] {
+            flags |= (on as i64) << bit;
         }
         if let Some(f) = self.fuse {
             flags |= 1 << 10; // ignited
@@ -197,13 +219,28 @@ impl Puppet {
         };
         if matches!(self.look, Look::Entity(_) | Look::Person(_)) {
             if !self.hand.is_empty() {
-                out.push(protocol::mob_equipment(self.eid, &self.hand, 0, 0, protocol::window::INVENTORY));
+                out.push(self.hand_packet());
+            }
+            if !self.offhand.is_empty() {
+                out.push(self.offhand_packet());
             }
             if self.armor.iter().any(|a| !a.is_empty()) {
-                out.push(protocol::mob_armor_equipment(self.eid, &self.armor, &ItemDesc::default()));
+                out.push(self.armor_packet());
             }
         }
         out
+    }
+
+    pub(super) fn hand_packet(&self) -> Vec<u8> {
+        protocol::mob_equipment(self.eid, &self.hand, 0, 0, protocol::window::INVENTORY)
+    }
+
+    pub(super) fn offhand_packet(&self) -> Vec<u8> {
+        protocol::mob_equipment(self.eid, &self.offhand, 1, 0, protocol::window::OFFHAND)
+    }
+
+    pub(super) fn armor_packet(&self) -> Vec<u8> {
+        protocol::mob_armor_equipment(self.eid, &self.armor, &ItemDesc::default())
     }
 }
 
@@ -357,12 +394,18 @@ impl Server {
         let tick = self.ticks;
         let Some(p) = self.players.get(&sid) else { return true };
         let d2: f32 = (0..3).map(|i| (p.pos[i] - pup.pos[i]).powi(2)).sum();
-        // a click arrives as more than one packet: once is enough
-        if p.dead || !pup.seen_by(p) || d2 > CLICK_REACH * CLICK_REACH || tick < p.ext.last_puppet_click + 4 {
+        let hit = attack && pup.hittable;
+        // a click arrives as more than one packet: once is enough (and a hit counts at every tick)
+        let again = tick < p.ext.last_puppet_click + if hit { 1 } else { 4 };
+        if p.dead || !pup.seen_by(p) || d2 > CLICK_REACH * CLICK_REACH || again {
             return true;
         }
         let (plugin, name) = (pup.plugin.clone(), p.name.clone());
         self.players.get_mut(&sid).unwrap().ext.last_puppet_click = tick;
+        if hit {
+            self.hit_puppet(sid, eid);
+            return true;
+        }
         if let Some(idx) = self.plugins.index_of(&plugin) {
             self.plugin_event(idx, json!({"event": "entity_click", "player": name, "entity": eid, "attack": attack}));
         }

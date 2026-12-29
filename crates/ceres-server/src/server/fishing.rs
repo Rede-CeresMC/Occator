@@ -184,6 +184,12 @@ impl Server {
         }
     }
 
+    fn rod_hits_puppet(&mut self, owner: SessionId, eid: i64) {
+        let (Some(att), Some(pup)) = (self.players.get(&owner), self.puppets.iter().find(|p| p.eid == eid)) else { return };
+        let kb = self.rules(att.world).push(Pusher::FishingRod, [pup.pos[0] - att.pos[0], pup.pos[2] - att.pos[2]], [0.4, 0.4]);
+        self.tell_puppet_hit(eid, &combat::Source::shot("fishing_rod", owner), 0.0, kb, serde_json::json!({}));
+    }
+
     pub(crate) fn tick_fishing(&mut self) {
         let mut gone = Vec::new();
         for i in 0..self.bobbers.len() {
@@ -217,9 +223,15 @@ impl Server {
                 State::Flying => {
                     let (gravity, drag) = (self.rules(world).rod_gravity, self.rules(world).rod_drag);
                     // a fast bobber goes over a body in one tick: look along the way
+                    let targets = self.puppet_targets(world, owner, None);
                     let steps = (motion.iter().map(|m| m * m).sum::<f32>().sqrt() / 0.4).ceil().clamp(1.0, 25.0);
                     for _ in 0..steps as u32 {
                         let next = [new_pos[0] + motion[0] / steps, new_pos[1] + motion[1] / steps, new_pos[2] + motion[2] / steps];
+                        if let Some((body, ..)) = targets.iter().find(|t| projectiles::inside(next, t)) {
+                            self.rod_hits_puppet(owner, *body);
+                            gone.push(i);
+                            break;
+                        }
                         // anything with a body on the way gets hooked
                         if let Some(e) = self.entity_at(world, next, None).filter(|e| *e != mobs::Ent::Player(owner)) {
                             if let (mobs::Ent::Player(victim), Some(_)) = (e, self.rules(world).push_of(Pusher::FishingRod)) {

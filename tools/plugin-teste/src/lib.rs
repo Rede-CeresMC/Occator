@@ -79,6 +79,19 @@ impl Plugin for Teste {
         }
     }
 
+    fn on_entity_hit(&mut self, hit: &EntityHit) {
+        if let Some(p) = online_players().first() {
+            let by = hit.player.as_ref().map(|p| p.name.clone()).or(hit.by.map(|e| e.id().to_string()));
+            self.watch(p, &format!("acertou {} {} {:?} {:?} {:.1} {:.2}", hit.entity.id(), hit.cause, hit.projectile, by, hit.final_damage, hit.knockback[1]));
+        }
+    }
+
+    fn on_projectile_hit(&mut self, e: &mut ProjectileHitEvent) {
+        if let (Some(p), Some(shooter)) = (online_players().first(), e.shooter) {
+            self.watch(p, &format!("tiro de {}", shooter.id()));
+        }
+    }
+
     fn on_packet(&mut self, e: &PacketEvent) -> bool {
         // Animate: action, entity...
         log(&format!("pacote {:#x} de {}: {} bytes, primeiro {:?}", e.id, e.player.name, e.data.len(), e.reader().u8()));

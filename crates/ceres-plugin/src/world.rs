@@ -60,11 +60,14 @@ pub struct Explosion<'a> {
     pub knockback: f32,
     /// chance of each broken block to drop, 0.0 to 1.0 (None: the vanilla chance)
     pub drops: Option<f32>,
+    /// at the next tick, so that `on_damage_event` and `on_explode` of this plugin are called too
+    /// (for what a plugin does itself on the spot, only the other plugins are asked)
+    pub later: bool,
 }
 
 impl Default for Explosion<'_> {
     fn default() -> Self {
-        Explosion { power: 4.0, fire: false, breaks_blocks: true, player: None, damage: 1.0, knockback: 1.0, drops: None }
+        Explosion { power: 4.0, fire: false, breaks_blocks: true, player: None, damage: 1.0, knockback: 1.0, drops: None, later: false }
     }
 }
 
@@ -101,6 +104,41 @@ impl Ray {
     }
 }
 
+/// One of [`World::bodies`].
+#[derive(Clone, Debug)]
+pub struct Body {
+    pub player: Player,
+    /// feet
+    pub pos: [f64; 3],
+    pub yaw: f32,
+    pub pitch: f32,
+    pub on_ground: bool,
+    pub sneaking: bool,
+    /// drawing a bow or holding up a shield, a trident or a spear
+    pub using: bool,
+    pub health: f32,
+    /// the block the feet are in ("air", "water", "stone_pressure_plate"...)
+    pub inside: String,
+    /// the block they stand on
+    pub under: String,
+    /// clicks in the last second
+    pub cps: u32,
+    pub ping: Option<u32>,
+}
+
+/// See [`World::block_effect`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BlockEffect {
+    /// the sound of putting it
+    Placed,
+    /// the pieces and the sound of breaking it
+    Broken,
+    /// the dust and the sound of a pickaxe, every 5 ticks or so
+    Hit,
+    /// cracks that take this many ticks to cover it; 0 takes them away
+    Cracks(u32),
+}
+
 /// One of [`World::entities`].
 #[derive(Clone, Debug)]
 pub struct Found {
@@ -111,6 +149,43 @@ pub struct Found {
     /// the plugin that put it there; None: an animal or a monster
     pub plugin: Option<String>,
     pub pos: [f64; 3],
+}
+
+/// The blocks of a box as they were when [`World::read_blocks`] was called.
+#[derive(Clone, Debug, Default)]
+pub struct Blocks {
+    /// lowest corner
+    pub from: [i32; 3],
+    pub size: [i32; 3],
+    /// each kind of block there: its text with the states, and whether it holds a player
+    pub kinds: Vec<(String, bool)>,
+    /// index in `kinds` of each block: up each column first, then z, then x
+    cells: Vec<u16>,
+}
+
+impl Blocks {
+    fn cell(&self, x: i32, y: i32, z: i32) -> Option<usize> {
+        let p = [x - self.from[0], y - self.from[1], z - self.from[2]];
+        if (0..3).any(|i| p[i] < 0 || p[i] >= self.size[i]) {
+            return None;
+        }
+        Some(((p[0] * self.size[2] + p[2]) * self.size[1] + p[1]) as usize)
+    }
+
+    /// Index in `kinds` of a block; None outside the box.
+    pub fn kind(&self, x: i32, y: i32, z: i32) -> Option<usize> {
+        self.cells.get(self.cell(x, y, z)?).map(|k| *k as usize)
+    }
+
+    /// The block with its states ("minecraft:bed[direction=1,...]"); None outside the box.
+    pub fn block(&self, x: i32, y: i32, z: i32) -> Option<&str> {
+        self.kind(x, y, z).map(|k| self.kinds[k].0.as_str())
+    }
+
+    /// Whether it holds a player (false outside the box).
+    pub fn solid(&self, x: i32, y: i32, z: i32) -> bool {
+        self.kind(x, y, z).is_some_and(|k| self.kinds[k].1)
+    }
 }
 
 fn size_of(v: &Value) -> [i32; 3] {
@@ -182,9 +257,40 @@ impl World {
         self.ask("world.get", json!({})).is_ok()
     }
 
+    /// Where players are born; `None` when the world is not loaded.
+    pub fn spawn(&self) -> Option<[f64; 3]> {
+        let v = self.ask("world.get", json!({})).ok()?;
+        Some([v["spawn"][0].as_f64()?, v["spawn"][1].as_f64()?, v["spawn"][2].as_f64()?])
+    }
+
     pub fn players(&self) -> Vec<Player> {
         let v = self.ask("world.get", json!({})).unwrap_or_default();
         v["players"].as_array().into_iter().flatten().filter_map(|p| p.as_str()).map(Player::new).collect()
+    }
+
+    /// Where everyone in it is, in a single request: for games that look at all the players many times
+    /// a second ([`Player::info`] has more, one player at a time).
+    pub fn bodies(&self) -> Vec<Body> {
+        let v = self.ask("world.bodies", json!({})).unwrap_or_default();
+        let read = |b: &Value| {
+            let f = |k: &str| b[k].as_f64().unwrap_or(0.0);
+            let text = |k: &str| b[k].as_str().unwrap_or("air").to_string();
+            Body {
+                player: Player::new(b["player"].as_str().unwrap_or_default()),
+                pos: [f("x"), f("y"), f("z")],
+                yaw: f("yaw") as f32,
+                pitch: f("pitch") as f32,
+                on_ground: b["on_ground"] == true,
+                sneaking: b["sneaking"] == true,
+                using: b["using"] == true,
+                health: f("health") as f32,
+                inside: text("in"),
+                under: text("under"),
+                cps: b["cps"].as_u64().unwrap_or(0) as u32,
+                ping: b["ping"].as_u64().map(|p| p as u32),
+            }
+        };
+        v["bodies"].as_array().into_iter().flatten().map(read).collect()
     }
 
     /// Everything in it that is not a player: what plugins put there and the animals and monsters.
@@ -278,6 +384,26 @@ impl World {
         Some((v["y"].as_i64()? as i32, v["block"].as_str()?.to_string()))
     }
 
+    /// Seconds a player on the ground takes to break the block with this in hand (None: by hand).
+    /// `f64::INFINITY` when it does not break.
+    pub fn break_seconds(&self, at: [i32; 3], held: Option<&Item>) -> f64 {
+        let v = self.ask("block.break_time", json!({"x": at[0], "y": at[1], "z": at[2], "item": held.map(|i| i.json())}));
+        v.ok().and_then(|v| v["seconds"].as_f64()).unwrap_or(f64::INFINITY)
+    }
+
+    /// What players see and hear when somebody works on a block, for entities that build and dig.
+    /// Changes nothing in the world: `Broken` goes before the block is taken away, `Placed` after it is
+    /// there.
+    pub fn block_effect(&self, at: [i32; 3], effect: BlockEffect) {
+        let (name, ticks) = match effect {
+            BlockEffect::Placed => ("placed", 0),
+            BlockEffect::Broken => ("broken", 0),
+            BlockEffect::Hit => ("hit", 0),
+            BlockEffect::Cracks(ticks) => ("cracks", ticks),
+        };
+        let _ = self.ask("block.effect", json!({"x": at[0], "y": at[1], "z": at[2], "effect": name, "ticks": ticks}));
+    }
+
     pub fn set_block(&self, x: i32, y: i32, z: i32, block: &str) -> Result<(), String> {
         self.ask("block.set", json!({"x": x, "y": y, "z": z, "block": block})).map(|_| ())
     }
@@ -333,6 +459,22 @@ impl World {
         Ok(v["changed"].as_u64().unwrap_or(0) as u32)
     }
 
+    /// Every block of a box in one request, both corners included (up to two million): for what looks at
+    /// the ground many times a second, like the brain of a bot. It is a picture: it does not follow
+    /// what changes later.
+    pub fn read_blocks(&self, a: [i32; 3], b: [i32; 3]) -> Result<Blocks, String> {
+        let p = |p: [i32; 3]| json!({"x": p[0], "y": p[1], "z": p[2]});
+        let v = self.ask("block.read", json!({"from": p(a), "to": p(b)}))?;
+        let size = size_of(&v);
+        let mut cells = Vec::with_capacity(size.iter().map(|s| *s as usize).product());
+        let runs: Vec<u32> = v["runs"].as_array().into_iter().flatten().map(|n| n.as_u64().unwrap_or(0) as u32).collect();
+        for run in runs.chunks_exact(2) {
+            cells.extend(std::iter::repeat_n(run[0] as u16, run[1] as usize));
+        }
+        let kinds = v["kinds"].as_array().into_iter().flatten().map(|k| (k[0].as_str().unwrap_or("minecraft:air").to_string(), k[1] == true)).collect();
+        Ok(Blocks { from: std::array::from_fn(|i| a[i].min(b[i])), size, kinds, cells })
+    }
+
     /// Many blocks at once, with no liquids or redstone set off. Returns how many changed.
     pub fn set_blocks(&self, blocks: &[([i32; 3], &str)]) -> Result<u32, String> {
         let list: Vec<Value> = blocks.iter().map(|([x, y, z], b)| json!([x, y, z, b])).collect();
@@ -342,7 +484,7 @@ impl World {
     pub fn explode(&self, pos: [f64; 3], e: &Explosion) {
         let v = json!({
             "power": e.power, "fire": e.fire, "breaks": e.breaks_blocks, "player": e.player.map(|p| &p.name),
-            "damage": e.damage, "knockback": e.knockback, "drops": e.drops,
+            "damage": e.damage, "knockback": e.knockback, "drops": e.drops, "later": e.later,
         });
         let _ = self.at("world.explode", pos, v);
     }

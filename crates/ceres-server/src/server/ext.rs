@@ -53,6 +53,8 @@ pub(crate) struct PlayerExt {
     pub last_attacker: Option<(SessionId, u64)>,
     /// what the last hit took before armor and enchantments (`classic_combat`)
     pub last_hit: f32,
+    /// a hit of a plugin would have killed, and it asked to be told instead
+    pub spared: bool,
     /// tick from which the rod of this player can hit again
     pub rod_ready: u64,
     pub last_puppet_click: u64,
@@ -179,6 +181,7 @@ impl Default for PlayerExt {
             clicks: VecDeque::new(),
             last_attacker: None,
             last_hit: 0.0,
+            spared: false,
             rod_ready: 0,
             last_puppet_click: 0,
             mining_since: 0,
@@ -232,6 +235,11 @@ impl Player {
 
     pub(crate) fn feet(&self) -> [f32; 3] {
         [self.pos[0], self.pos[1] - 1.62, self.pos[2]]
+    }
+
+    /// Milliseconds there and back, once measured.
+    pub(crate) fn ping(&self) -> Option<u32> {
+        self.ext.proxy_ping.or(self.ext.guard.ping.map(|v| v.round() as u32))
     }
 
     /// Clicks in the last second.

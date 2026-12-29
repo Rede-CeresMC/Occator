@@ -14,10 +14,13 @@
   <tr><td><code>.unload()</code></td><td>closes it; its players go to the default world</td></tr>
   <tr><td><code>.delete()</code></td><td>deletes a closed world that a plugin made or copied (never one you put there)</td></tr>
   <tr><td><code>.players()</code></td><td>who is in it</td></tr>
+  <tr><td><code>.bodies()</code></td><td>where everyone in it is, in one request: <code>player</code>, <code>pos</code>, <code>yaw</code>, <code>pitch</code>, <code>on_ground</code>, <code>sneaking</code>, <code>using</code>, <code>health</code>, <code>cps</code> (clicks in the last second), <code>ping</code>, and the blocks <code>inside</code> and <code>under</code> the feet. For games that look at all the players many times a second</td></tr>
   <tr><td><code>.entities()</code></td><td>everything else in it: what plugins put there and the animals and monsters. Each has <code>entity</code>, <code>kind</code> (<code>"minecraft:pig"</code>, or <code>"text"</code>, <code>"item"</code>, <code>"block"</code>, <code>"person"</code>), <code>name</code>, <code>plugin</code> (<code>None</code> for animals) and <code>pos</code></td></tr>
+  <tr><td><code>.spawn()</code></td><td>where players are born; <code>None</code> when the world is not open</td></tr>
   <tr><td><code>.set(json!({"time": 6000, "daylight": false}))</code></td><td><code>time</code>, <code>daylight</code>, <code>autosave</code>, <code>spawn</code>, <code>view_distance</code> (chunks seen in this world; <code>null</code>: as the server says)</td></tr>
   <tr><td><code>.block(x, y, z)</code></td><td>name of a block</td></tr>
   <tr><td><code>.block_state(x, y, z)</code></td><td>the block with its states: <code>"minecraft:oak_stairs[weirdo_direction=2,upside_down_bit=true]"</code>. This text works wherever a block is asked for (<code>set_block</code>, <code>fill</code>, <code>set_blocks</code>…); the states you leave out are the usual ones</td></tr>
+  <tr><td><code>.read_blocks(from, to)</code></td><td>every block of a box (up to two million) in one request: <code>.block(x, y, z)</code>, <code>.solid(x, y, z)</code>, and <code>.kinds</code> with the ones there are. Asking block by block costs a request each</td></tr>
   <tr><td><code>.top_block(x, z, solid)</code></td><td>the highest block of a column and its name; with <code>solid</code>, the highest one that holds a player</td></tr>
   <tr><td><code>.set_block(x, y, z, block)</code></td><td>changes a block</td></tr>
   <tr><td><code>.fill(from, to, block, only)</code></td><td>fills a box; with <code>only</code>, just the blocks of that name</td></tr>
@@ -30,7 +33,7 @@
   <tr><td><code>.container(x, y, z)</code>, <code>.set_container(x, y, z, &amp;items)</code>, <code>.set_container_slot(...)</code></td><td>what a chest, barrel, furnace… holds. Whoever has it open sees the change. A double chest is two blocks of 27</td></tr>
   <tr><td><code>.add_to_container(x, y, z, &amp;item)</code></td><td>puts an item in the container, joining stacks, and returns how many did not fit. Here a double chest is one</td></tr>
   <tr><td><code>.sign(x, y, z)</code>, <code>.set_sign(x, y, z, text, locked)</code></td><td>the text of a sign; <code>locked</code>: players cannot edit it</td></tr>
-  <tr><td><code>.explode(pos, &amp;Explosion)</code></td><td>an explosion; every field has a default</td></tr>
+  <tr><td><code>.explode(pos, &amp;Explosion)</code></td><td>an explosion; every field has a default. With <code>later: true</code> it happens at the next tick and your plugin gets the damage in <code>on_damage_event</code> too</td></tr>
   <tr><td><code>.summon("minecraft:zombie", pos)</code></td><td>brings a real animal or monster to life; <code>entity.remove()</code> takes it away and leaves nothing</td></tr>
   <tr><td><code>.drop_item(pos, &amp;item, motion)</code></td><td>an item on the ground</td></tr>
   <tr><td><code>.play_sound(...), .particle(...), .lightning(pos)</code></td><td>for everyone near</td></tr>
@@ -86,6 +89,7 @@ World::new("Lobby").hang_picture("season", &amp;image, [10, 75, 20], Facing::Sou
   <tr><td><code>liquids</code></td><td>true</td><td>water and lava flow</td></tr>
   <tr><td><code>random_ticks</code></td><td>survival</td><td>plants grow, ice melts, fire spreads</td></tr>
   <tr><td><code>mob_spawning</code></td><td>survival</td><td>mobs appear by themselves</td></tr>
+  <tr><td><code>item_seconds</code></td><td>300</td><td>how long an item stays on the ground</td></tr>
   <tr><td><code>void_y, void_damage</code></td><td>-80, 4</td><td>below this height is the void, and what it takes every half second</td></tr>
   <tr><td><code>kb_horizontal, kb_vertical, kb_enchant</code></td><td>0.4, 0.4, 0.5</td><td>push of a hit, as in PocketMine; with Knockback it is halved and each level adds <code>kb_enchant</code></td></tr>
   <tr><td><code>knockback</code></td><td>the game's</td><td>push of each thing that is not a hit of the hand, [sideways, up]: <code>{"arrow": [0.32, 0.4], "snowball": [0.3, 0.4]}</code>. For <code>arrow, snowball, egg, ender_pearl, trident, fishing_rod, spear, mace, wind_burst, wind_charge, explosion, mob</code>; <code>null</code> goes back to the game's, and what is not named stays as it is. The value is exact (Punch adds nothing); a pearl only pushes when it is set here. With <code>fishing_rod</code> the bobber hits as in old PvP: a flash and a push, no health taken</td></tr>
@@ -93,7 +97,7 @@ World::new("Lobby").hang_picture("season", &amp;image, [10, 75, 20], Facing::Sou
   <tr><td><code>reach</code></td><td>6</td><td>longest hit accepted, eyes to eyes</td></tr>
   <tr><td><code>criticals</code></td><td>true</td><td>falling hits do 50% more</td></tr>
   <tr><td><code>rod_speed, rod_gravity, rod_drag</code></td><td>1.1, 0.03, 0.92</td><td>the bobber of a fishing rod: speed when cast (blocks per tick), fall per tick and how much of the speed is left each tick</td></tr>
-  <tr><td><code>classic_combat</code></td><td>false</td><td>hits as in Java 1.8 and PocketMine: a snowball counts for the <code>hit_delay</code>, a stronger hit inside it takes only the difference and does not push, Sharpness and Protection use the sums of then, an arrow of a fully drawn bow may be critical, and who runs deals no critical hits</td></tr>
+  <tr><td><code>classic_combat</code></td><td>false</td><td>hits as in Java 1.8 and PocketMine: a snowball counts for the <code>hit_delay</code>, a stronger hit inside it takes only the difference and does not push, Sharpness and Protection use the sums of then, an arrow of a fully drawn bow may be critical, and who runs deals no critical hits; health only comes back slowly (1 every 4 seconds, with 9 of food), without the quick healing of saturation</td></tr>
   <tr><td><code>damage_factor</code></td><td>1</td><td>multiplies what players deal</td></tr>
   <tr><td><code>anticheat</code></td><td>true</td><td>the <a href="anticheat.html">anti-cheat</a> watches here</td></tr>
 </table>

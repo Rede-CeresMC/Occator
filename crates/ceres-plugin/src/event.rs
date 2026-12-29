@@ -420,6 +420,8 @@ pub struct DamageEvent {
     pub attacker: Option<Player>,
     /// "arrow", "snowball"... when the cause is a projectile
     pub projectile: Option<String>,
+    /// the mob, or the entity of a plugin, behind it
+    pub entity: Option<Entity>,
     /// with absorption
     pub health: f32,
     /// push, in blocks per tick (changeable)
@@ -441,6 +443,7 @@ impl DamageEvent {
             cause: text(&e["cause"]),
             attacker: player(&e["attacker"]),
             projectile: e["projectile"].as_str().map(String::from),
+            entity: e["entity"].as_i64().map(Entity::from_id),
             health: number(&e["health"]),
             knockback,
             harmless: false,
@@ -621,6 +624,10 @@ pub struct ProjectileHitEvent {
     pub motion: [f64; 3],
     /// the player it hit, if any
     pub target: Option<Player>,
+    /// the entity of a plugin it hit, if any (one made with `hittable`)
+    pub target_entity: Option<Entity>,
+    /// the entity of a plugin that shot it ([`Entity::shoot`]): then `player` has no name
+    pub shooter: Option<Entity>,
     cancelled: bool,
 }
 
@@ -634,11 +641,60 @@ impl ProjectileHitEvent {
             pos: place(e),
             motion: std::array::from_fn(|i| e["motion"][i].as_f64().unwrap_or(0.0)),
             target: player(&e["target"]),
+            target_entity: e["target_entity"].as_i64().map(Entity::from_id),
+            shooter: e["shooter"].as_i64().map(Entity::from_id),
             cancelled: false,
         }
     }
 
     pub(crate) fn finish(self) {
         answer(self.cancelled, Vec::new());
+    }
+}
+
+/// Something reached a `hittable` entity of this plugin. Nothing happened to it yet: that is up to
+/// the plugin.
+#[derive(Debug, Clone)]
+pub struct EntityHit {
+    pub entity: Entity,
+    /// who hit it or shot at it
+    pub player: Option<Player>,
+    /// the entity of a plugin that shot at it
+    pub by: Option<Entity>,
+    /// "attack" or "projectile"
+    pub cause: String,
+    /// "arrow", "snowball", "fishing_rod"...
+    pub projectile: Option<String>,
+    /// before its armor
+    pub damage: f32,
+    /// after its armor
+    pub final_damage: f32,
+    /// the push it is worth, in blocks a tick, with the rules of the world
+    pub knockback: [f64; 3],
+    pub critical: bool,
+    /// the weapon has Sharpness
+    pub magic: bool,
+    /// blocks the player had fallen
+    pub fall: f32,
+    /// level of Fire Aspect (1 for an arrow of a bow with Flame)
+    pub fire: u32,
+}
+
+impl EntityHit {
+    pub(crate) fn read(e: &Value) -> Self {
+        EntityHit {
+            entity: Entity::from_id(e["entity"].as_i64().unwrap_or(0)),
+            player: player(&e["player"]),
+            by: e["by"].as_i64().map(Entity::from_id),
+            cause: text(&e["cause"]),
+            projectile: e["projectile"].as_str().map(String::from),
+            damage: number(&e["damage"]),
+            final_damage: number(&e["final"]),
+            knockback: std::array::from_fn(|i| e["knockback"][i].as_f64().unwrap_or(0.0)),
+            critical: e["critical"] == true,
+            magic: e["magic"] == true,
+            fall: number(&e["fall"]),
+            fire: e["fire"].as_u64().unwrap_or(0) as u32,
+        }
     }
 }

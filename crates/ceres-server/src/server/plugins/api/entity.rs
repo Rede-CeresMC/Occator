@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::server::projectiles::Kind;
-use crate::server::puppets::{Look, Puppet};
+use crate::server::puppets::{Look, Pose, Puppet};
 use crate::server::walkers::{Goal, Walk};
 
 fn num(v: &Value) -> Option<f32> {
@@ -72,7 +72,27 @@ pub(super) fn emote_name(id: &str) -> Result<String, String> {
     if fine { Ok(id.to_string()) } else { Err("an emote is a UUID, as on_emote gives".into()) }
 }
 
+/// What everyone sees a body do for a moment.
+pub(super) fn gesture(eid: i64, name: &str) -> Result<Vec<u8>, String> {
+    Ok(match name {
+        "swing" => protocol::animate_swing(eid),
+        "hurt" => protocol::actor_event(eid, protocol::actor_event::HURT_ANIMATION, 0),
+        "critical" => protocol::animate_hit(eid, false),
+        "magic" => protocol::animate_hit(eid, true),
+        "totem" => protocol::actor_event(eid, protocol::actor_event::CONSUME_TOTEM, 0),
+        g => return Err(format!("unknown gesture {g:?} (swing, hurt, critical, magic, totem)")),
+    })
+}
+
 impl Server {
+    fn armor_of(&self, v: &Value) -> Result<[ItemDesc; 4], String> {
+        let mut armor: [ItemDesc; 4] = Default::default();
+        for (slot, v) in armor.iter_mut().zip(v.as_array().into_iter().flatten()) {
+            *slot = self.item_or_empty(v)?;
+        }
+        Ok(armor)
+    }
+
     pub(super) fn entity_api(&mut self, plugin: &str, op: &str, a: &Value) -> Result<Value, String> {
         let text = |k: &str| a[k].as_str().unwrap_or_default();
         match op {
@@ -106,10 +126,7 @@ impl Server {
                     _ if text("type").contains(':') => Look::Entity(text("type").to_string()),
                     _ => return Err("look must be text, item, block, person or have a type".into()),
                 };
-                let mut armor: [ItemDesc; 4] = Default::default();
-                for (slot, v) in armor.iter_mut().zip(a["armor"].as_array().into_iter().flatten()) {
-                    *slot = self.item_or_empty(v)?;
-                }
+                let armor = self.armor_of(&a["armor"])?;
                 let size = match &look {
                     Look::Entity(kind) => ceres_world::mods::entity(kind).and_then(|m| m.size),
                     // no one should bump into it, nor hit it instead of who stands behind
@@ -128,6 +145,9 @@ impl Server {
                     scale: num(&a["scale"]).unwrap_or(1.0).clamp(0.01, 50.0),
                     hand: self.item_or_empty(&a["hand"])?,
                     armor,
+                    offhand: self.item_or_empty(&a["offhand"])?,
+                    pose: Pose::default(),
+                    hittable: a["hittable"] == true,
                     viewers: names(&a["viewers"]),
                     watches: num(&a["watches"]).unwrap_or(0.0).clamp(0.0, 64.0),
                     fuse: a["fuse"].as_i64().map(|f| f.clamp(0, 12_000) as i32),
@@ -142,6 +162,19 @@ impl Server {
                     walk: None,
                 };
                 return Ok(json!({"entity": self.add_puppet(pup)}));
+            }
+            // an entity of the plugin shoots: {"entity", "dir", "projectile", "speed", "gravity", "power", "critical"}
+            "entity.shoot" if a["entity"].is_i64() => {
+                let i = self.puppet_index(plugin, a["entity"].as_i64().unwrap_or(0)).ok_or("that entity is gone")?;
+                let kind = Kind::from_name(text("projectile")).ok_or("unknown projectile")?;
+                let dir = combat::json_vec3(&a["dir"]).ok_or("bad direction")?;
+                let speed = num(&a["speed"]).unwrap_or(1.5).clamp(0.05, 10.0);
+                let shot = self.puppet_shoots(i, kind, dir, speed).ok_or("bad direction")?;
+                if let Some(g) = num(&a["gravity"]) {
+                    shot.gravity = g.clamp(-1.0, 1.0);
+                }
+                (shot.power, shot.critical) = (a["power"].as_u64().unwrap_or(0).min(10) as u8, a["critical"] == true);
+                return Ok(json!({"entity": shot.eid()}));
             }
             // a projectile of the player, from its eyes or from a place: answers with its entity id
             "entity.shoot" => {
@@ -198,10 +231,30 @@ impl Server {
             }
             "entity.item" => {
                 let item = self.item_or_empty(&a["item"])?;
-                self.change_puppet(i, true, |p| match &mut p.look {
-                    Look::Item(it) => *it = item,
-                    _ => p.hand = item,
-                });
+                if let Look::Item(_) = self.puppets[i].look {
+                    self.change_puppet(i, true, |p| p.look = Look::Item(item));
+                } else if a["offhand"] == true {
+                    self.puppets[i].offhand = item;
+                    let pk = self.puppets[i].offhand_packet();
+                    self.to_viewers(i, vec![pk]);
+                } else {
+                    self.puppets[i].hand = item;
+                    let pk = self.puppets[i].hand_packet();
+                    self.to_viewers(i, vec![pk]);
+                }
+            }
+            // [helmet, chestplate, leggings, boots]
+            "entity.armor" => {
+                self.puppets[i].armor = self.armor_of(&a["armor"])?;
+                let pk = self.puppets[i].armor_packet();
+                self.to_viewers(i, vec![pk]);
+            }
+            "entity.pose" => {
+                let on = |k: &str| a[k] == true;
+                let pose = Pose { sneaking: on("sneaking"), sprinting: on("sprinting"), using: on("using"), burning: on("burning"), invisible: on("invisible") };
+                if self.puppets[i].pose != pose {
+                    self.change_puppet(i, false, |p| p.pose = pose);
+                }
             }
             "entity.animate" => {
                 let pk = protocol::animate_entity(text("animation"), "default", "query.any_animation_finished", "ceres_plugin", 0.0, &[eid]);
@@ -217,13 +270,9 @@ impl Server {
                 let pk = protocol::emote(eid, &emote_name(text("emote"))?, 0, "", "", 3);
                 self.to_viewers(i, vec![pk]);
             }
-            // "swing" or "hurt"
+            // "swing", "hurt", "critical" (stars), "magic" (sparks of an enchanted weapon) or "totem"
             "entity.gesture" => {
-                let pk = match text("gesture") {
-                    "swing" => protocol::animate_swing(eid),
-                    "hurt" => protocol::actor_event(eid, 2, 0),
-                    g => return Err(format!("unknown gesture {g:?} (swing, hurt)")),
-                };
+                let pk = gesture(eid, text("gesture"))?;
                 self.to_viewers(i, vec![pk]);
             }
             // {"to": [x, y, z]} or {"player": name}, "speed" in blocks a second, "near": close enough; none: stop

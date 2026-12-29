@@ -22,6 +22,13 @@ impl Server {
         if let Some(answer) = self.plugin_own_request(idx, op, a) {
             return answer;
         }
+        if a["later"] == true && self.plugins.depth > 0 && matches!(op, "world.explode" | "player.damage") {
+            if self.plugins.later.len() >= 1000 {
+                return json!({"error": "too many requests for the next tick"});
+            }
+            self.plugins.later.push((idx, op.into(), a.clone()));
+            return json!({"ok": true});
+        }
         let Some(plugin) = self.plugins.list.get(idx).map(|p| p.name.clone()) else {
             return json!({"error": "unknown plugin"});
         };
