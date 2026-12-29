@@ -272,7 +272,7 @@ mod tests {
         for (i, (p, _)) in Pusher::ALL.iter().enumerate() {
             assert_eq!(*p as usize, i);
         }
-        let mut r = WorldRules::from_config(&Config::load(std::path::Path::new("no such file")));
+        let mut r = WorldRules::from_config(&Config::parse(""));
         let own = [0.4, 0.4];
         assert_eq!(r.push(Pusher::Arrow, [0.0, 3.0], own), [0.0, 0.4, 0.4]);
         let unknown = r.apply(&serde_json::json!({"knockback": {"arrow": [0.3, 0.5], "snowball": [0.1, 0.2], "boot": [1, 1]}}));
@@ -287,7 +287,7 @@ mod tests {
 
     #[test]
     fn sharpness_of_each_time() {
-        let mut r = WorldRules::from_config(&Config::load(std::path::Path::new("no such file")));
+        let mut r = WorldRules::from_config(&Config::parse(""));
         assert_eq!([0, 1, 5].map(|l| r.sharpness(l)), [0.0, 1.25, 6.25]);
         r.apply(&serde_json::json!({"classic_combat": true}));
         assert_eq!([0, 1, 5].map(|l| r.sharpness(l)), [0.0, 1.0, 3.0]);

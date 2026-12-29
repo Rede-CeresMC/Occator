@@ -134,7 +134,11 @@ impl Config {
         if !path.exists() {
             let _ = std::fs::write(path, DEFAULT_PROPERTIES.replace("LANGUAGE", crate::lang::of_the_system()));
         }
-        let text = std::fs::read_to_string(path).unwrap_or_default();
+        Config::parse(&std::fs::read_to_string(path).unwrap_or_default())
+    }
+
+    /// What is not in `text` is as usual.
+    pub(crate) fn parse(text: &str) -> Config {
         let props: HashMap<String, String> = text
             .lines()
             .map(str::trim)
