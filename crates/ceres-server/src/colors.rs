@@ -120,7 +120,7 @@ fn base_or_reset(base: &'static str) -> &'static str {
 /// the terminal: server.log keeps all of it.
 pub fn sink(line: &str, error: bool) {
     print(line, error);
-    if crate::console::active() && !line.trim().is_empty() {
+    if crate::console::drew() && !line.trim().is_empty() {
         crate::logfile::quiet(&strip(line));
     }
 }

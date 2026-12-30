@@ -124,6 +124,7 @@ struct Shared {
 
 static SHARED: Mutex<Shared> = Mutex::new(Shared { lines: VecDeque::new(), total: 0, snapshot: None, version: 0 });
 static ACTIVE: AtomicBool = AtomicBool::new(false);
+static DREW: AtomicBool = AtomicBool::new(false);
 static CLOSING: AtomicBool = AtomicBool::new(false);
 static THREAD: Mutex<Option<JoinHandle<()>>> = Mutex::new(None);
 
@@ -134,6 +135,12 @@ fn shared() -> std::sync::MutexGuard<'static, Shared> {
 /// Whether something is drawn on the terminal: lines must not be written over it.
 pub fn active() -> bool {
     ACTIVE.load(SeqCst)
+}
+
+/// Whether something was ever drawn there: from then on server.log keeps every line, also after the
+/// terminal is gone.
+pub fn drew() -> bool {
+    DREW.load(SeqCst)
 }
 
 /// A line for whoever is looking. The game hands them over from any thread.
@@ -201,6 +208,7 @@ pub fn start(look: Look) -> Receiver<String> {
         }
     }));
     ACTIVE.store(true, SeqCst);
+    DREW.store(true, SeqCst);
     let ui = tx.clone();
     let run = move || {
         let done = match look {
@@ -245,7 +253,11 @@ pub fn stop() {
     CLOSING.store(true, SeqCst);
     let thread = THREAD.lock().unwrap_or_else(|e| e.into_inner()).take();
     if let Some(t) = thread.filter(|t| t.thread().id() != std::thread::current().id()) {
-        let _ = t.join();
+        // the window was closed: reading a terminal that is gone never ends, and there is nothing to put back
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(1);
+        while !t.is_finished() && std::time::Instant::now() < until {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
     }
     ACTIVE.store(false, SeqCst);
 }
