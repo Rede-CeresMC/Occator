@@ -444,6 +444,10 @@ if pigs:
     other.pump(0.5)
 command(other, "/clear")
 other.pump(0.5)
+if pigs and (walked := moves(other, n2, pigs[0])):
+    # it wanders off meanwhile: next to it again
+    other.move(walked[-1][0], EYE, walked[-1][2] - 1)
+    other.pump(0.1)
 n2 = len(other.received)
 if pigs:
     hit(other, pigs[0], 0)
