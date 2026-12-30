@@ -17,7 +17,9 @@
 //!   the player's own entries win over all groups; the most specific node decides;
 //! - operators (ops.txt) have every permission;
 //! - built-in commands need `occator.command.<name>`; plugin commands are open to everyone (the
-//!   plugin asks `has_permission` itself).
+//!   plugin asks `has_permission` itself);
+//! - `occator.shortcuts` gives the chat of the game its buttons of an operator (time, weather,
+//!   teleport, spawn), which still need the permission of each command.
 
 use super::*;
 use serde_json::{Value, json};

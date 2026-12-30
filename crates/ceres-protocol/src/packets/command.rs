@@ -7,6 +7,7 @@ use ceres_codec::binary::{R, Res};
 
 pub const SET_TIME: u32 = 0x0a;
 pub const SET_SPAWN_POSITION: u32 = 0x2b;
+pub const SET_COMMANDS_ENABLED: u32 = 0x3b;
 pub const SET_DIFFICULTY: u32 = 0x3c;
 pub const SET_PLAYER_GAME_TYPE: u32 = 0x3e;
 pub const UPDATE_PLAYER_GAME_TYPE: u32 = 0x97;
@@ -165,6 +166,11 @@ pub fn update_player_game_type(mode: i32, entity_id: i64) -> Vec<u8> {
 
 pub fn set_time(time: i32) -> Vec<u8> {
     packet(SET_TIME, |w| w.varint(time))
+}
+
+/// With this and the operator abilities, the chat of the game has its shortcuts (teleport, time, weather, spawn).
+pub fn set_commands_enabled(on: bool) -> Vec<u8> {
+    packet(SET_COMMANDS_ENABLED, |w| w.bool(on))
 }
 
 pub fn set_difficulty(difficulty: u32) -> Vec<u8> {

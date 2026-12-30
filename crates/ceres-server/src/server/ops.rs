@@ -86,6 +86,7 @@ impl Server {
             }
             let abilities = protocol::update_abilities(&self.abilities_of(&self.players[sid]));
             if let Some(p) = self.players.get_mut(sid) {
+                p.out.push(protocol::set_commands_enabled(true));
                 p.out.push(abilities);
             }
             self.send_available_commands(*sid);

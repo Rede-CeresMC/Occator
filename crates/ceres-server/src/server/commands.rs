@@ -64,7 +64,8 @@ impl Server {
             ),
             ("World".to_string(), worlds),
             ("TimingsAction".to_string(), vec!["save".to_string()]),
-            ("TimeSpec".to_string(), ["day", "noon", "night", "midnight"].map(String::from).to_vec()),
+            ("TimeSet".to_string(), vec!["set".to_string()]),
+            ("TimeSpec".to_string(), ["day", "noon", "sunset", "night", "midnight", "sunrise"].map(String::from).to_vec()),
             ("Weather".to_string(), ["clear", "rain", "thunder"].map(String::from).to_vec()),
             ("Difficulty".to_string(), ["peaceful", "easy", "normal", "hard"].map(String::from).to_vec()),
             ("TitleAction".to_string(), ["title", "subtitle", "actionbar", "clear"].map(String::from).to_vec()),
@@ -168,7 +169,12 @@ impl Server {
             cmd(
                 "time",
                 "Muda a hora do mundo",
-                vec![vec![Param::new("hora", T::Enum("TimeSpec".into()))], vec![Param::new("ticks", T::Int)]],
+                vec![
+                    vec![Param::new("hora", T::Enum("TimeSpec".into()))],
+                    vec![Param::new("ticks", T::Int)],
+                    vec![Param::new("mudar", T::Enum("TimeSet".into())), Param::new("hora", T::Enum("TimeSpec".into()))],
+                    vec![Param::new("mudar", T::Enum("TimeSet".into())), Param::new("ticks", T::Int)],
+                ],
             ),
             cmd(
                 "weather",
@@ -276,6 +282,22 @@ impl Server {
         let pk = protocol::available_commands(&visible, &enums);
         if let Some(p) = self.players.get_mut(&sid) {
             p.out.push(pk);
+        }
+        self.refresh_shortcuts(sid);
+    }
+
+    /// Who may not be an operator but has `occator.shortcuts` gets the chat of one. The game only
+    /// draws the shortcuts: each is a command, and asks for its own permission.
+    pub(crate) fn refresh_shortcuts(&mut self, sid: SessionId) {
+        let Some(name) = self.players.get(&sid).filter(|p| matches!(p.state, State::PreSpawn | State::Spawned)).map(|p| p.name.clone()) else { return };
+        let has = self.resolved_of(&name).has("occator.shortcuts");
+        let Some(p) = self.players.get_mut(&sid) else { return };
+        if std::mem::replace(&mut p.ext.shortcuts, has) == has || p.op {
+            return;
+        }
+        let abilities = protocol::update_abilities(&self.abilities_of(&self.players[&sid]));
+        if let Some(p) = self.players.get_mut(&sid) {
+            p.out.push(abilities);
         }
     }
 
@@ -890,13 +912,15 @@ impl Server {
                 let time = match spec.copied() {
                     Some("day") => 1000,
                     Some("noon") => 6000,
+                    Some("sunset") => 12000,
                     Some("night") => 13000,
                     Some("midnight") => 18000,
+                    Some("sunrise") => 23000,
                     Some(n) => match n.parse::<i64>() {
                         Ok(v) => v,
-                        Err(_) => return self.reply(sender, "§cUso: /time <day|noon|night|midnight|ticks>"),
+                        Err(_) => return self.reply(sender, "§cUso: /time <day|noon|sunset|night|midnight|sunrise|ticks>"),
                     },
-                    None => return self.reply(sender, "§cUso: /time <day|noon|night|midnight|ticks>"),
+                    None => return self.reply(sender, "§cUso: /time <day|noon|sunset|night|midnight|sunrise|ticks>"),
                 };
                 let world = self.sender_world(sender);
                 self.worlds.worlds[world].time = time;

@@ -4,7 +4,8 @@
 <h2 id="permissions">Who can use what</h2>
 <ul>
   <li><strong>Everyone:</strong> <code>/help</code> (<code>/?</code>), <code>/list</code>, <code>/worlds</code>, <code>/tps</code> (<code>/status</code>), <code>/plugins</code>, and every plugin command.</li>
-  <li><strong>Operators and the console:</strong> everything else.</li>
+  <li><strong>Operators and the console:</strong> everything else. In the chat of the game, operators also have the shortcut buttons (teleport, time, weather and spawn).</li>
+  <li><strong>Who is not an operator:</strong> each command has its permission, <code>occator.command.&lt;name&gt;</code>, given with <code>/perm</code> or by a plugin. The permission <code>occator.shortcuts</code> gives the buttons of the chat.</li>
   <li>A built-in command wins over a plugin command with the same name, unless the plugin asked to <a href="functions.html#command">replace it</a>.</li>
 </ul>
 
@@ -45,7 +46,7 @@
   <tr><td><code>/world load &lt;world&gt;</code>, <code>/world unload &lt;world&gt;</code></td><td>opens or closes a world</td></tr>
   <tr><td><code>/world copy &lt;world&gt; &lt;name&gt;</code></td><td>copies a world with another name</td></tr>
   <tr><td><code>/world create &lt;name&gt; [flat|void]</code></td><td>creates a world</td></tr>
-  <tr><td><code>/time &lt;day|noon|night|midnight&gt;</code>, <code>/time &lt;ticks&gt;</code></td><td>changes the time of day</td></tr>
+  <tr><td><code>/time &lt;day|noon|sunset|night|midnight|sunrise&gt;</code>, <code>/time &lt;ticks&gt;</code></td><td>changes the time of day</td></tr>
   <tr><td><code>/weather &lt;clear|rain|thunder&gt; [seconds]</code></td><td>changes the weather</td></tr>
   <tr><td><code>/difficulty &lt;difficulty&gt;</code></td><td>changes the difficulty</td></tr>
   <tr><td><code>/setworldspawn [pos]</code></td><td>sets the world spawn</td></tr>

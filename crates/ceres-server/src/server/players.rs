@@ -18,7 +18,7 @@ impl Server {
     pub(crate) fn abilities_of(&self, p: &Player) -> Abilities {
         Abilities {
             entity_id: p.entity_id,
-            operator: p.op,
+            operator: p.op || p.ext.shortcuts,
             creative: p.gamemode == 1,
             spectator: p.gamemode == 6,
             flying: p.flying && p.can_fly(),
@@ -148,7 +148,9 @@ impl Server {
     pub(crate) fn send_pre_spawn_players(&mut self, sid: SessionId) {
         let Some(me) = self.players.get(&sid) else { return };
         let abilities = protocol::update_abilities(&self.abilities_of(me));
-        self.players.get_mut(&sid).unwrap().out.push(abilities);
+        let out = &mut self.players.get_mut(&sid).unwrap().out;
+        out.push(protocol::set_commands_enabled(true));
+        out.push(abilities);
         self.introduce_all(sid);
     }
 
@@ -361,7 +363,7 @@ impl Server {
             p.actor_state.gliding = false;
         }
         if tail.has_flag(input_flag::START_CRAWLING) {
-            p.actor_state.crawling = true;
+            p.actor_state.crawling = self.cfg.crawling;
         } else if tail.has_flag(input_flag::STOP_CRAWLING) {
             p.actor_state.crawling = false;
         }

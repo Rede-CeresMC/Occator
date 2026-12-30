@@ -11,6 +11,8 @@ pub(crate) struct PlayerExt {
     pub fly_speed: f32,
     /// may fly outside creative
     pub may_fly: bool,
+    /// has the permission `occator.shortcuts`: the chat with the shortcuts of an operator
+    pub shortcuts: bool,
     /// name over the head (None = the player's name)
     pub nametag: Option<String>,
     /// line under the name (health, rank...)
@@ -159,6 +161,7 @@ impl Default for PlayerExt {
             walk_speed: 0.1,
             fly_speed: 0.05,
             may_fly: false,
+            shortcuts: false,
             nametag: None,
             score_tag: String::new(),
             hidden: HashSet::new(),

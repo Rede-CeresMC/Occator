@@ -4,7 +4,8 @@
 <h2 id="permissions">Quem pode usar o quê</h2>
 <ul>
   <li><strong>Todos:</strong> <code>/help</code> (<code>/?</code>), <code>/list</code>, <code>/worlds</code>, <code>/tps</code> (<code>/status</code>), <code>/plugins</code> e todos os comandos de plugin.</li>
-  <li><strong>Operadores e o console:</strong> todo o resto.</li>
+  <li><strong>Operadores e o console:</strong> todo o resto. No chat do jogo, os operadores também têm os botões de atalho (teleporte, hora, clima e spawn).</li>
+  <li><strong>Quem não é operador:</strong> cada comando tem a sua permissão, <code>occator.command.&lt;nome&gt;</code>, dada com <code>/perm</code> ou por um plugin. A permissão <code>occator.shortcuts</code> dá os botões do chat.</li>
   <li>Um comando do servidor vence um comando de plugin com o mesmo nome, a não ser que o plugin tenha pedido para <a href="functions.html#command">substituí-lo</a>.</li>
 </ul>
 
@@ -45,7 +46,7 @@
   <tr><td><code>/world load &lt;mundo&gt;</code>, <code>/world unload &lt;mundo&gt;</code></td><td>abre ou fecha um mundo</td></tr>
   <tr><td><code>/world copy &lt;mundo&gt; &lt;nome&gt;</code></td><td>copia um mundo com outro nome</td></tr>
   <tr><td><code>/world create &lt;nome&gt; [flat|void]</code></td><td>cria um mundo</td></tr>
-  <tr><td><code>/time &lt;day|noon|night|midnight&gt;</code>, <code>/time &lt;ticks&gt;</code></td><td>muda a hora do mundo</td></tr>
+  <tr><td><code>/time &lt;day|noon|sunset|night|midnight|sunrise&gt;</code>, <code>/time &lt;ticks&gt;</code></td><td>muda a hora do mundo</td></tr>
   <tr><td><code>/weather &lt;clear|rain|thunder&gt; [segundos]</code></td><td>muda o clima</td></tr>
   <tr><td><code>/difficulty &lt;dificuldade&gt;</code></td><td>muda a dificuldade</td></tr>
   <tr><td><code>/setworldspawn [pos]</code></td><td>define o spawn do mundo</td></tr>
