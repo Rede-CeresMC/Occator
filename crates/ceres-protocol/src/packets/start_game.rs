@@ -28,7 +28,12 @@ pub struct StartGame<'a> {
     pub dimension: i32,
     /// type of the first world: 1 terrain, 2 flat, 5 void
     pub generator: i32,
+    /// the player crawls where it does not fit standing
+    pub crawling: bool,
 }
+
+/// Last version without crawling (it was an experiment then).
+const NO_CRAWLING: &str = "1.20.10";
 
 pub fn start_game(s: &StartGame) -> Vec<u8> {
     packet(id::START_GAME, |w| {
@@ -94,7 +99,8 @@ pub fn start_game(s: &StartGame) -> Vec<u8> {
         w.bool(false); // disable persona
         w.bool(false); // disable custom skins
         w.bool(false); // mute emote announcements
-        w.string(VERSION); // vanilla version
+        // the version the world was made for: the client only crawls in worlds of 1.20.20 or later
+        w.string(if s.crawling { VERSION } else { NO_CRAWLING }); // vanilla version
         w.i32_le(0); // limited world width
         w.i32_le(0); // limited world length
         w.bool(true); // new nether

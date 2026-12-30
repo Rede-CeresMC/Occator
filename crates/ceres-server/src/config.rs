@@ -34,6 +34,8 @@ force-resource-packs=on
 spawn-animals=on
 spawn-monsters=on
 mob-griefing=on
+# off: nobody crawls, as before 1.20.20
+crawling=on
 plugin-http=off
 plugin-mysql=
 ";
@@ -85,6 +87,8 @@ pub struct Config {
     pub spawn_monsters: bool,
     /// creepers, fireballs and endermen change blocks
     pub mob_griefing: bool,
+    /// players crawl where they do not fit standing; off, as before 1.20.20, they stay on their feet
+    pub crawling: bool,
     pub max_packets_per_sec: u32,
     pub max_batch_bytes: usize,
     /// Names in ops.txt get operator rights even though logins are not verified yet (anyone can
@@ -198,6 +202,7 @@ impl Config {
             spawn_animals: flag(&get("spawn-animals", "on")),
             spawn_monsters: flag(&get("spawn-monsters", "on")),
             mob_griefing: flag(&get("mob-griefing", "on")),
+            crawling: flag(&get("crawling", "on")),
             max_packets_per_sec: get("max-packets-per-sec", "600").parse().unwrap_or(600).max(50),
             max_batch_bytes: get("max-batch-bytes", "2097152").parse().unwrap_or(2 * 1024 * 1024).max(65536),
             allow_unverified_ops: flag(&get("allow-unverified-ops", "off")),

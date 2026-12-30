@@ -463,6 +463,23 @@ mod tests {
         assert!(layout(crate::PROTOCOL, &stack).is_none());
     }
 
+    /// Without crawling the world is of an older version, the same one for every client.
+    #[test]
+    fn no_crawling_whatever_the_client() {
+        let start = |crawling| {
+            crate::start_game(&crate::StartGame {
+                entity_id: 1, gamemode: 0, position: [0.0; 3], pitch: 0.0, yaw: 0.0, spawn: [0; 3], difficulty: 1, time: 0, world_name: "x", software: "y",
+                block_definitions: &[], block_definition_count: 0, mods: false, pvp: true, dimension: 0, generator: 1, crawling,
+            })
+        };
+        let has = |pk: &[u8], v: &[u8]| pk.windows(v.len()).any(|w| w == v);
+        for (crawling, new, old) in [(true, b"\x071.26.70", b"\x071.26.50"), (false, b"\x071.20.10", b"\x071.20.10")] {
+            let pk = start(crawling);
+            assert!(has(&to_2259(&pk).unwrap_or_else(|| pk.clone()), new));
+            assert!(has(&to_2193(&pk).unwrap(), old));
+        }
+    }
+
     #[test]
     fn text_queue_flag() {
         // chat (type 1) did not change

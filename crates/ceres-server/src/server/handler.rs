@@ -359,6 +359,7 @@ impl Server {
             pvp: self.cfg.pvp,
             dimension: dimension as i32,
             generator: if void { ceres_world::world::GENERATOR_VOID } else { 1 },
+            crawling: self.cfg.crawling,
         }));
         p.dimension = dimension;
         // taller nether and end, for worlds made by the Java generator (Incendium, Nullscape)
