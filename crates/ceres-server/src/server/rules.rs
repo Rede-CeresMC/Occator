@@ -91,6 +91,9 @@ pub(crate) struct WorldRules {
     /// too, a stronger one inside the delay takes the difference without pushing, Sharpness and
     /// Protection are the ones of then, and who runs deals no critical hits
     pub classic_combat: bool,
+    /// with `classic_combat`: inside the delay a projectile pushes all the same, and so does the
+    /// enchantment Knockback, by itself (without damage)
+    pub loose_hits: bool,
     /// a cast fishing bobber: speed (blocks per tick), fall per tick and what is left of the speed each tick
     pub rod_speed: f32,
     pub rod_gravity: f32,
@@ -133,6 +136,7 @@ impl WorldRules {
             reach: 6.0,
             criticals: true,
             classic_combat: false,
+            loose_hits: false,
             rod_speed: 1.1,
             rod_gravity: 0.03,
             rod_drag: 0.92,
@@ -196,6 +200,7 @@ impl WorldRules {
                 "reach" => set!(reach, f.map(|f| f.clamp(0.0, 32.0))),
                 "criticals" => set!(criticals, b),
                 "classic_combat" => set!(classic_combat, b),
+                "loose_hits" => set!(loose_hits, b),
                 "rod_speed" => set!(rod_speed, f.map(|f| f.clamp(0.0, 10.0))),
                 "rod_gravity" => set!(rod_gravity, f.map(|f| f.clamp(0.0, 2.0))),
                 "rod_drag" => set!(rod_drag, f.map(|f| f.clamp(0.0, 1.0))),
@@ -241,7 +246,7 @@ impl WorldRules {
             "void_y": self.void_y, "void_damage": self.void_damage,
             "kb_horizontal": self.kb_horizontal, "kb_vertical": self.kb_vertical, "kb_enchant": self.kb_enchant,
             "knockback": pushes,
-            "hit_delay": self.hit_delay, "reach": self.reach, "criticals": self.criticals, "classic_combat": self.classic_combat,
+            "hit_delay": self.hit_delay, "reach": self.reach, "criticals": self.criticals, "classic_combat": self.classic_combat, "loose_hits": self.loose_hits,
             "rod_speed": self.rod_speed, "rod_gravity": self.rod_gravity, "rod_drag": self.rod_drag, "rod_stays": self.rod_stays,
             "damage_factor": self.damage_factor, "anticheat": self.anticheat,
         })

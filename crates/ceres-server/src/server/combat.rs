@@ -67,17 +67,19 @@ pub(crate) struct Source {
     pub base: Option<f32>,
     /// does not kill: the hit that would is not taken, and [`Ext::spared`] says so
     pub spare: bool,
+    /// pushes inside the delay too, in worlds of `loose_hits`
+    pub loose: bool,
 }
 
 impl Source {
     pub(crate) fn of(cause: &'static str) -> Source {
-        Source { cause, attacker: None, projectile: None, entity: None, base: None, spare: false }
+        Source { cause, attacker: None, projectile: None, entity: None, base: None, spare: false, loose: false }
     }
     pub(crate) fn by(cause: &'static str, attacker: SessionId) -> Source {
         Source { attacker: Some(attacker), ..Source::of(cause) }
     }
     pub(crate) fn shot(projectile: &'static str, attacker: SessionId) -> Source {
-        Source { attacker: Some(attacker), projectile: Some(projectile), ..Source::of("projectile") }
+        Source { attacker: Some(attacker), projectile: Some(projectile), loose: projectile != "ender_pearl", ..Source::of("projectile") }
     }
     pub(crate) fn mob(cause: &'static str, entity: i64) -> Source {
         Source { entity: Some(entity), ..Source::of(cause) }
@@ -93,6 +95,8 @@ struct Blow {
     /// it shows the sparks of an enchanted weapon
     magic: bool,
     push: f32,
+    /// what the enchantment Knockback pushes by itself
+    extra: f32,
     up: f32,
     /// level of Fire Aspect
     fire: u32,
@@ -215,11 +219,16 @@ impl Server {
         // still hurt by the last hit: only a stronger one gets through, for the difference
         let inside = p.hurt_cooldown > 0;
         if inside {
-            if !self.rules(p.world).classic_combat || base <= p.ext.last_hit {
+            let rules = self.rules(p.world);
+            let loose = rules.classic_combat && rules.loose_hits && src.loose;
+            if rules.classic_combat && base > p.ext.last_hit {
+                raw_damage -= p.ext.last_hit;
+            } else if loose {
+                raw_damage = 0.0;
+            } else {
                 return false;
             }
-            raw_damage -= p.ext.last_hit;
-            knockback = None;
+            knockback = knockback.filter(|_| loose);
         }
         // peaceful only removes monsters and hunger: players still hurt each other (vanilla)
         if !bypass_armor && (p.gamemode == 1 || p.bodiless()) || p.ext.ghost && src.cause != "void" {
@@ -249,7 +258,7 @@ impl Server {
                 raw_damage = v.max(0.0) as f32;
             }
             harmless = set.get("harmless").is_some_and(|v| v == true);
-            if let Some(v) = set.get("knockback").filter(|_| !inside) {
+            if let Some(v) = set.get("knockback").filter(|_| !inside || src.loose) {
                 knockback = json_vec3(v);
             }
         }
@@ -390,6 +399,7 @@ impl Server {
             magic: sharpness > 0,
             // Knockback is a second push, that halves the one of the hit
             push: if level > 0.0 { rules.kb_horizontal / 2.0 + rules.kb_enchant * level } else { rules.kb_horizontal },
+            extra: rules.kb_enchant * level,
             up: rules.kb_vertical,
             fire: blocks::enchant_level(held, ENCHANT_FIRE_ASPECT) as u32,
         }
@@ -704,7 +714,9 @@ impl Server {
         }
         let (Some(att), Some(vic)) = (self.players.get(&attacker_sid), self.players.get(&victim_sid)) else { return };
         let smash = self.mace_fall(attacker_sid);
-        let Blow { base, damage: dmg, critical, magic, push, up, fire } = self.blow(att, smash);
+        let Blow { base, damage: dmg, critical, magic, push, extra, up, fire } = self.blow(att, smash);
+        // inside the delay only Knockback is left of it, where the world lets it
+        let push = if vic.hurt_cooldown > 0 { extra } else { push };
         let dx = vic.pos[0] - att.pos[0];
         let dz = vic.pos[2] - att.pos[2];
         let len = (dx * dx + dz * dz).sqrt().max(0.01);
@@ -716,7 +728,7 @@ impl Server {
         if self.shield_blocks(victim_sid, attacker_pos, dmg, axe) {
             return;
         }
-        let src = Source { base: Some(base), ..Source::by("attack", attacker_sid) };
+        let src = Source { base: Some(base), loose: extra > 0.0, ..Source::by("attack", attacker_sid) };
         if self.damage_player(victim_sid, dmg, &msg, false, Some(kb), src) {
             // only hits that count make the hit sound
             self.tell_world(world, &protocol::level_sound_event("attack.strong", victim_pos, -1));

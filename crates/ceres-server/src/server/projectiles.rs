@@ -609,7 +609,7 @@ impl Server {
     /// Who is behind the damage of a projectile.
     fn shot_by(pr: &Projectile, name: &'static str) -> combat::Source {
         match pr.from {
-            Some(eid) => combat::Source { projectile: Some(name), ..combat::Source::mob("projectile", eid) },
+            Some(eid) => combat::Source { projectile: Some(name), loose: true, ..combat::Source::mob("projectile", eid) },
             None => combat::Source::shot(name, pr.owner),
         }
     }

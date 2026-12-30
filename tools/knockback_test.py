@@ -130,6 +130,17 @@ check(len(p) == 1 and f == 1 and lost >= 6, f"with it, the sword right after hur
 hp = info(b)["health"]; hit(a, bid); pump(0.1)
 check(info(b)["health"] >= hp, "the same sword again inside the delay does nothing")
 
+print("loose hits")
+rules(loose_hits=True, knockback={"snowball": [0.3, 0.35]}); api("player.set", player=b.name, fields={"health": 20}); pump(1.1)
+hand(a, {"id": "iron_sword"}); n = len(b.received); hit(a, bid); pump(0.1)
+hand(a, {"id": "stick", "enchants": {"knockback": 2}}); hp = info(b)["health"]; hit(a, bid); pump(0.1)
+hand(a, {"id": "snowball", "count": 16}); click_air(a); pump(0.15)
+p = pushes(n)
+check(len(p) == 3 and p[1:] == [(1.0, 0.37), (0.3, 0.35)] and info(b)["health"] >= hp, f"inside the delay Knockback and a snowball still push, without damage ({p})")
+n = len(b.received); hand(a, {"id": "iron_sword"}); hit(a, bid); pump(0.1)
+check(pushes(n) == [], f"and a plain hit does not ({pushes(n)})")
+rules(loose_hits=False)
+
 print("a pearl, fire and the special protections")
 rules(classic_combat=False, hit_delay=10, knockback={"ender_pearl": [0.44, 0.22]}, fall_damage=False)
 api("player.set", player=b.name, fields={"health": 20}); stand(a, X + 0.5, Y + 1, Z + 0.5); stand(b, X + 0.5, Y + 1, Z + 4.5); pump(0.6)

@@ -99,6 +99,7 @@ World::new("Lobby").hang_picture("season", &amp;image, [10, 75, 20], Facing::Sou
   <tr><td><code>rod_speed, rod_gravity, rod_drag</code></td><td>1.1, 0.03, 0.92</td><td>the bobber of a fishing rod: speed when cast (blocks per tick), fall per tick and how much of the speed is left each tick</td></tr>
   <tr><td><code>rod_stays</code></td><td>true</td><td>the bobber stays where it touches the ground until it is reeled in; <code>false</code> takes it away at once, so the rod is ready again (old PvP)</td></tr>
   <tr><td><code>classic_combat</code></td><td>false</td><td>hits as in Java 1.8 and PocketMine: a snowball counts for the <code>hit_delay</code>, a stronger hit inside it takes only the difference and does not push, Sharpness and Protection use the sums of then, an arrow of a fully drawn bow may be critical, and who runs deals no critical hits; health only comes back slowly (1 every 4 seconds, with 9 of food), without the quick healing of saturation</td></tr>
+  <tr><td><code>loose_hits</code></td><td>false</td><td>inside the <code>hit_delay</code>, with <code>classic_combat</code>, a projectile pushes all the same, and so does the enchantment Knockback, by itself and without damage</td></tr>
   <tr><td><code>damage_factor</code></td><td>1</td><td>multiplies what players deal</td></tr>
   <tr><td><code>anticheat</code></td><td>true</td><td>the <a href="anticheat.html">anti-cheat</a> watches here</td></tr>
 </table>
