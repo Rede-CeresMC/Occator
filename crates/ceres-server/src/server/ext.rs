@@ -242,6 +242,15 @@ impl Player {
         self.ext.proxy_ping.or(self.ext.guard.ping.map(|v| v.round() as u32))
     }
 
+    pub(crate) fn count_click(&mut self, now: u64) {
+        while self.ext.clicks.front().is_some_and(|t| now.saturating_sub(*t) >= 20) {
+            self.ext.clicks.pop_front();
+        }
+        if self.ext.clicks.back() != Some(&now) {
+            self.ext.clicks.push_back(now);
+        }
+    }
+
     /// Clicks in the last second.
     pub(crate) fn cps(&self, now: u64) -> u32 {
         self.ext.clicks.iter().filter(|t| now.saturating_sub(**t) < 20).count() as u32

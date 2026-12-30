@@ -83,10 +83,7 @@ impl Server {
             return;
         }
         p.last_swing_tick = tick;
-        while p.ext.clicks.front().is_some_and(|t| tick.saturating_sub(*t) >= 20) {
-            p.ext.clicks.pop_front();
-        }
-        p.ext.clicks.push_back(tick);
+        p.count_click(tick);
         let eid = p.entity_id;
         let pk = protocol::animate_swing(eid);
         self.tell_watchers(sid, &pk);

@@ -290,6 +290,13 @@ impl Server {
                                 }
                             }
                             let me = self.players.get(&sid).map(|p| p.entity_id);
+                            // using an item on someone else is a click too, with or without a swing
+                            if action == entity_use_action::ITEM_INTERACT && Some(target_eid) != me {
+                                let tick = self.ticks;
+                                if let Some(p) = self.players.get_mut(&sid) {
+                                    p.count_click(tick);
+                                }
+                            }
                             if self.click_puppet(sid, target_eid, action == entity_use_action::ATTACK) {
                                 return Ok(());
                             }
