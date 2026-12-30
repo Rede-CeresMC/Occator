@@ -249,6 +249,9 @@ impl Server {
                         }
                         if solid {
                             new_state = State::Ground;
+                            if !self.rules(world).rod_stays {
+                                gone.push(i);
+                            }
                             break;
                         }
                         new_pos = next;
