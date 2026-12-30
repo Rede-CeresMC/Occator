@@ -6,13 +6,19 @@ use crate::packets::player::mp;
 use crate::{COMPRESSION_ZLIB, VERSION, id, packet};
 use ceres_codec::binary::{R, Res, W};
 
+/// The game leaves the server when it gets a text of no letters (`BAD_PACKET`), and a plugin
+/// clears a tip with one: a space shows the same.
+fn seen(message: &str) -> &str {
+    if message.is_empty() { " " } else { message }
+}
+
 pub fn chat(source: &str, message: &str) -> Vec<u8> {
     packet(mp::TEXT, |w| {
         w.bool(false); // needs translation
         w.u8(1); // category: authored message
         w.u8(1); // type: chat
-        w.string(source);
-        w.string(message);
+        w.string(seen(source));
+        w.string(seen(message));
         w.string(""); // xuid
         w.string(""); // platform chat id
         w.bool(false); // filtered message
@@ -32,7 +38,7 @@ pub fn system_message(message: &str) -> Vec<u8> {
         w.bool(false);
         w.u8(0); // category: message only
         w.u8(0); // type: raw
-        w.string(message);
+        w.string(seen(message));
         w.string("");
         w.string("");
         w.bool(false);
@@ -133,7 +139,7 @@ pub fn tip(message: &str) -> Vec<u8> {
         w.bool(false);
         w.u8(0);
         w.u8(5);
-        w.string(message);
+        w.string(seen(message));
         w.string("");
         w.string("");
         w.bool(false);
@@ -146,10 +152,22 @@ pub fn popup(message: &str) -> Vec<u8> {
         w.bool(false);
         w.u8(2);
         w.u8(3);
-        w.string(message);
+        w.string(seen(message));
         w.uvarint(0);
         w.string("");
         w.string("");
         w.bool(false);
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn no_text_goes_out_empty() {
+        for (empty, space) in [(chat("", ""), chat(" ", " ")), (system_message(""), system_message(" ")), (tip(""), tip(" ")), (popup(""), popup(" "))] {
+            assert_eq!(empty, space);
+        }
+    }
 }

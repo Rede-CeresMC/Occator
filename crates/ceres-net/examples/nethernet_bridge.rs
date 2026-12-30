@@ -49,7 +49,9 @@ async fn serve(tcp: TcpStream, server: u16) -> Result<(), Failure> {
     if !status.starts_with("HTTP/1.1 200") {
         return Err(status.lines().next().unwrap_or("").to_string().into());
     }
-    pc.set_remote_description(RTCSessionDescription::answer(body.to_string())?).await?;
+    // the official server sends the body in chunks: only the SDP lines ("v=0") matter
+    let body: String = body.split_inclusive('\n').filter(|l| l.as_bytes().get(1) == Some(&b'=')).collect();
+    pc.set_remote_description(RTCSessionDescription::answer(body)?).await?;
 
     let (mut from_bot, mut to_bot) = tcp.into_split();
     let sender = dc.clone();
