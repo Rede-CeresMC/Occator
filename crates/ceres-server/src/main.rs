@@ -174,7 +174,7 @@ fn main() {
 
     let data = root.join("data");
     embedded::unpack(&data).unwrap_or_else(|e| fail(&data.display().to_string(), e));
-    let gd = GameData::load_with(&data, mods).unwrap_or_else(|e| fail("Failed to load vanilla data", e));
+    let gd = GameData::load_with(&data, mods, !cfg.crawling).unwrap_or_else(|e| fail("Failed to load vanilla data", e));
     println!(
         "[Data] {} block states, {} block definitions, {} items, {} creative items",
         gd.block_ids.len(),

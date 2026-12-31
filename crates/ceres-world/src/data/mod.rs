@@ -1,7 +1,7 @@
 //! Vanilla data from bedrock-data, loaded once. Static packets are encoded at boot and reused for
 //! every player.
 
-use crate::mods::Mods;
+use crate::mods::{ModItem, Mods};
 use ceres_codec::{FastMap, FastSet};
 use ceres_codec::binary::{R, Res, W};
 use ceres_codec::nbt::{self, Flavor, Tag};
@@ -134,6 +134,23 @@ fn add_mod_blocks(palette: &mut Tag, mods: &Mods) {
     }
 }
 
+/// In a world of 1.20.10 the client does not have the items that came later and drops them from the
+/// inventory without a word, unless they come described, like the ones of a mod. The game already
+/// describes most of the ones a fight uses (wind charge, spears); the mace it does not.
+fn newer_items() -> Vec<ModItem> {
+    vec![ModItem {
+        id: "minecraft:mace".into(),
+        name: "item.mace.name".into(),
+        texture: "minecraft:mace".into(),
+        stack: 1,
+        damage: Some(5.0),
+        durability: Some(500),
+        hand: true,
+        category: "equipment".into(),
+        ..Default::default()
+    }]
+}
+
 fn infer_max_stack(name: &str, comp: Option<&Tag>) -> u8 {
     if let Some(c) = comp {
         if let Some(m) = c
@@ -232,11 +249,12 @@ fn infer_max_stack(name: &str, comp: Option<&Tag>) -> u8 {
 
 impl GameData {
     pub fn load(dir: &Path) -> Res<GameData> {
-        GameData::load_with(dir, &Mods::default())
+        GameData::load_with(dir, &Mods::default(), false)
     }
 
     /// The vanilla data plus the items, blocks, mobs and recipes of the mods.
-    pub fn load_with(dir: &Path, mods: &Mods) -> Res<GameData> {
+    /// `old_world`: the client is told that the world is of 1.20.10 (see `newer_items`).
+    pub fn load_with(dir: &Path, mods: &Mods, old_world: bool) -> Res<GameData> {
         // ---- block palette
         let mut palette = load_gz_nbt(&dir.join("block_palette.nbt"))?;
         add_new_blocks(&mut palette, &dir.join("block_palette_1.26.70.nbt"))?;
@@ -302,6 +320,13 @@ impl GameData {
         }
         for b in &mods.blocks {
             list.push(serde_json::json!({"name": b.id, "id": b.item_id(), "component_based": false, "version": 2}));
+        }
+        for mut it in newer_items().into_iter().filter(|_| old_world) {
+            if let Some(known) = list.iter_mut().find(|x| x["name"] == it.id) {
+                it.net_id = known["id"].as_i64().unwrap_or(0) as i16;
+                (known["component_based"], known["version"]) = (true.into(), 1.into());
+                components.set(&it.id, it.components());
+            }
         }
         let mut items_by_name = HashMap::with_capacity(list.len());
         let mut items_by_id = FastMap::default();
@@ -533,5 +558,35 @@ impl GameData {
         let q = query.to_ascii_lowercase();
         let full = if q.contains(':') { q } else { format!("minecraft:{q}") };
         self.items_by_name.get(&full)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// (described, version, size of the description) of an item in the registry.
+    fn entry(gd: &GameData, name: &str) -> (bool, i32, usize) {
+        let b = &gd.item_registry;
+        let mut key = vec![name.len() as u8];
+        key.extend(name.as_bytes());
+        let at = b.windows(key.len()).position(|w| w == key).expect("in the registry") + key.len();
+        let mut r = R::new(&b[at..]);
+        r.take(2).unwrap();
+        let (described, version, left) = (r.bool().unwrap(), r.varint().unwrap(), r.remaining());
+        nbt::read_root(&mut r, Flavor::Network).unwrap();
+        (described, version, left - r.remaining())
+    }
+
+    #[test]
+    fn the_mace_comes_described_in_old_worlds() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data");
+        let now = GameData::load(&dir).unwrap();
+        let old = GameData::load_with(&dir, &Mods::default(), true).unwrap();
+        assert_eq!(entry(&now, "minecraft:mace"), (false, 2, 3));
+        let (described, version, size) = entry(&old, "minecraft:mace");
+        assert!(described && version == 1 && size > 200);
+        assert_eq!(entry(&now, "minecraft:wind_charge"), entry(&old, "minecraft:wind_charge"));
+        assert_eq!((old.max_stack(322), old.find_item("mace").map(|i| i.id)), (1, now.find_item("mace").map(|i| i.id)));
     }
 }
