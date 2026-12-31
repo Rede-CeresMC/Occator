@@ -498,6 +498,29 @@ impl World {
         let _ = self.at("world.sound", pos, json!({"sound": sound, "volume": volume, "pitch": pitch}));
     }
 
+    /// A sound event of the game ("levelup", "note", "launch", "burp"): the game chooses the file, the
+    /// volume and the pitch, as when it happens by itself. `data`: -1 for most, the volume of a
+    /// "levelup", the instrument and note of a "note".
+    pub fn sound_event(&self, pos: [f64; 3], event: &str, data: i32) {
+        let _ = self.at("world.sound", pos, json!({"event": event, "data": data}));
+    }
+
+    /// The event of a kind of entity: "attack.strong" of a "player", "throw" of a "snowball".
+    pub fn sound_of(&self, pos: [f64; 3], entity: &str, event: &str) {
+        let _ = self.at("world.sound", pos, json!({"event": event, "entity": entity}));
+    }
+
+    /// The event of a block: its "place", "hit", "item.use.on".
+    pub fn block_sound(&self, pos: [f64; 3], block: &str, event: &str) {
+        let _ = self.at("world.sound", pos, json!({"event": event, "block": block}));
+    }
+
+    /// One of the sounds the game keeps under a number: "click", "fuse", "blaze_shoot", "ghast_warning",
+    /// "enderman_teleport", "anvil_land", "anvil_break", "totem", "orb", "pop", "door"...
+    pub fn sound_effect(&self, pos: [f64; 3], effect: &str) {
+        let _ = self.at("world.sound", pos, json!({"effect": effect}));
+    }
+
     pub fn particle(&self, pos: [f64; 3], particle: &str) {
         let _ = self.at("world.particle", pos, json!({"particle": particle}));
     }

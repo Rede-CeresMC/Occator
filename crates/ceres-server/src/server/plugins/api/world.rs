@@ -20,6 +20,14 @@ pub(super) fn block_pos(v: &Value) -> Result<[i32; 3], String> {
     }
 }
 
+/// The sounds of LevelEvent: name and number.
+const SOUND_EFFECTS: [(&str, i32); 22] = [
+    ("click", 1000), ("click_fail", 1001), ("shoot", 1002), ("door", 1003), ("fizz", 1004), ("fuse", 1005), ("ghast_warning", 1007),
+    ("ghast_shoot", 1008), ("blaze_shoot", 1009), ("door_bump", 1010), ("door_crash", 1012), ("zombie_infected", 1016),
+    ("zombie_converted", 1017), ("enderman_teleport", 1018), ("anvil_break", 1020), ("anvil_use", 1021), ("anvil_land", 1022),
+    ("pop", 1030), ("portal", 1032), ("camera", 1050), ("orb", 1051), ("totem", 1052),
+];
+
 /// Particles one `world.particles` may show.
 const MAX_PARTICLES: usize = 500;
 
@@ -55,6 +63,28 @@ impl Server {
         // opaque ARGB
         let data = v["color"].as_u64().map_or(0, |c| (0xff00_0000 | c as u32 & 0xff_ffff) as i32);
         Ok(protocol::level_event(SIMPLE | id, at, data))
+    }
+
+    /// What `world.sound` and `player.sound` play: a `sound` by its name, with volume and pitch; an
+    /// `event` of the game, that chooses the file, volume and pitch by itself (of an `entity`, with
+    /// `data` or a `block`); or an `effect`, the sounds the game keeps under a number.
+    pub(super) fn sound_packet(&self, a: &Value, at: [f32; 3]) -> Result<Vec<u8>, String> {
+        if let Some(name) = a["effect"].as_str() {
+            let id = SOUND_EFFECTS.iter().find(|e| e.0 == name).ok_or_else(|| {
+                format!("unknown sound effect {name:?} ({})", SOUND_EFFECTS.map(|e| e.0).join(", "))
+            })?;
+            return Ok(protocol::level_event(id.1, at, 0));
+        }
+        if let Some(event) = a["event"].as_str() {
+            let data = if a["block"].is_null() { a["data"].as_i64().unwrap_or(-1) as i32 } else { self.block_from(&a["block"])? };
+            return Ok(match a["entity"].as_str() {
+                Some(e) if e.contains(':') => protocol::actor_sound(event, at, e, data),
+                Some(e) => protocol::actor_sound(event, at, &format!("minecraft:{e}"), data),
+                None => protocol::level_sound_event(event, at, data),
+            });
+        }
+        let f = |k: &str| a[k].as_f64().unwrap_or(1.0) as f32;
+        Ok(protocol::play_sound(a["sound"].as_str().unwrap_or_default(), at, f("volume"), f("pitch")))
     }
 
     fn target_world(&self, a: &Value) -> Result<usize, String> {
@@ -466,8 +496,7 @@ impl Server {
                 self.spawn_item(world, pos()?, motion, item, delay);
             }
             "world.sound" => {
-                let f = |k: &str| a[k].as_f64().unwrap_or(1.0) as f32;
-                let pk = protocol::play_sound(a["sound"].as_str().unwrap_or_default(), pos()?, f("volume"), f("pitch"));
+                let pk = self.sound_packet(a, pos()?)?;
                 self.tell_world(world, &pk);
             }
             "world.particle" => {

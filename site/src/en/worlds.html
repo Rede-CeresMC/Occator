@@ -36,7 +36,7 @@
   <tr><td><code>.explode(pos, &amp;Explosion)</code></td><td>an explosion; every field has a default. With <code>later: true</code> it happens at the next tick and your plugin gets the damage in <code>on_damage_event</code> too</td></tr>
   <tr><td><code>.summon("minecraft:zombie", pos)</code></td><td>brings a real animal or monster to life; <code>entity.remove()</code> takes it away and leaves nothing</td></tr>
   <tr><td><code>.drop_item(pos, &amp;item, motion)</code></td><td>an item on the ground</td></tr>
-  <tr><td><code>.play_sound(...), .particle(...), .lightning(pos)</code></td><td>for everyone near</td></tr>
+  <tr><td><code>.play_sound(...), .sound_event(...), .sound_of(...), .block_sound(...), .sound_effect(...), .particle(...), .lightning(pos)</code></td><td>for everyone near</td></tr>
   <tr><td><code>.particles(&amp;list)</code></td><td>many particles at once, for whoever is up to 48 blocks away: <code>Particle::new("flame", pos)</code>, <code>Particle::new("minecraft:totem_particle", pos)</code>, <code>Particle::dust(0xff8800, pos)</code> (colored dust), <code>Particle::block("stone", pos)</code> (pieces). <code>.particles_for(&amp;list, Some(&amp;players))</code>: only for these</td></tr>
   <tr><td><code>.clear_entities()</code></td><td>removes items, mobs and projectiles</td></tr>
 </table>

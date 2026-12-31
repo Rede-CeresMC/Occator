@@ -280,6 +280,26 @@ impl Player {
         self.ask("player.sound", json!({"sound": sound, "volume": volume, "pitch": pitch}));
     }
 
+    /// The same, coming from a place of their world.
+    pub fn play_sound_at(&self, pos: [f64; 3], sound: &str, volume: f32, pitch: f32) {
+        self.ask("player.sound", json!({"sound": sound, "volume": volume, "pitch": pitch, "x": pos[0], "y": pos[1], "z": pos[2]}));
+    }
+
+    /// A sound event of the game, only for this player: see [`crate::World::sound_event`].
+    pub fn sound_event(&self, event: &str, data: i32) {
+        self.ask("player.sound", json!({"event": event, "data": data}));
+    }
+
+    /// The event of a kind of entity, only for this player: see [`crate::World::sound_of`].
+    pub fn sound_of(&self, entity: &str, event: &str) {
+        self.ask("player.sound", json!({"event": event, "entity": entity}));
+    }
+
+    /// Only for this player: see [`crate::World::sound_effect`].
+    pub fn sound_effect(&self, effect: &str) {
+        self.ask("player.sound", json!({"effect": effect}));
+    }
+
     /// Stops a sound started with [`Player::play_sound`]; "" stops all of them.
     pub fn stop_sound(&self, sound: &str) {
         self.ask("player.stop_sound", json!({"sound": sound}));

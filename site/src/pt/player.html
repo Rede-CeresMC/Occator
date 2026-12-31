@@ -98,6 +98,8 @@ player.set_skin(&amp;skin.wearing(&amp;[crown])?)?;</code></pre>
 <table>
   <tr><th>Método</th><th>O que faz</th></tr>
   <tr><td><code>play_sound("random.levelup", 1.0, 1.0)</code></td><td>volume e tom</td></tr>
+  <tr><td><code>sound_event("levelup", -1)</code></td><td>um evento do jogo, que escolhe o arquivo, o volume e o tom; <code>sound_of("snowball", "throw")</code> para o de uma entidade</td></tr>
+  <tr><td><code>sound_effect("anvil_land")</code></td><td>um dos sons que o jogo guarda por número: <code>click</code>, <code>fuse</code>, <code>blaze_shoot</code>, <code>enderman_teleport</code>, <code>anvil_land</code>, <code>totem</code>, <code>orb</code>...</td></tr>
   <tr><td><code>stop_sound("record.ward")</code></td><td>para o som; <code>""</code> para todos</td></tr>
   <tr><td><code>particle("minecraft:totem_particle", pos)</code></td><td></td></tr>
   <tr><td><code>show_blocks(&amp;[([x, y, z], Some("gold_block"))])</code></td><td>blocos que só este jogador vê; <code>None</code> mostra de novo o verdadeiro. O mundo não muda, e o cliente esquece ao recarregar a área</td></tr>

@@ -106,7 +106,7 @@ impl Server {
                 let hurt = self.damage_player(sid, num(&a["amount"]).unwrap_or(0.0).max(0.0), &msg, armor, kb, src);
                 if let Some(p) = self.players.get(&sid).filter(|_| hurt && src.entity.is_some()) {
                     let (world, at) = (p.world, p.pos);
-                    self.tell_world(world, &protocol::level_sound_event("attack.strong", at, -1));
+                    self.tell_world(world, &protocol::actor_sound("attack.strong", at, "minecraft:player", -1));
                 }
                 let lethal = self.players.get_mut(&sid).is_some_and(|p| std::mem::take(&mut p.ext.spared));
                 return Ok(json!({"hurt": hurt, "lethal": lethal}));
@@ -202,10 +202,8 @@ impl Server {
                 self.set_visible(sid, target, a["visible"].as_bool().unwrap_or(true));
             }
             "player.sound" => {
-                let p = self.players.get_mut(&sid).unwrap();
-                let pos = at(p);
-                let (vol, pitch) = (num(&a["volume"]).unwrap_or(1.0), num(&a["pitch"]).unwrap_or(1.0));
-                p.out.push(protocol::play_sound(text("sound"), pos, vol, pitch));
+                let pk = self.sound_packet(a, at(&self.players[&sid]))?;
+                self.players.get_mut(&sid).unwrap().out.push(pk);
             }
             "player.stop_sound" => {
                 let p = self.players.get_mut(&sid).unwrap();

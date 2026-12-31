@@ -98,6 +98,8 @@ player.set_skin(&amp;skin.wearing(&amp;[crown])?)?;</code></pre>
 <table>
   <tr><th>Method</th><th>What it does</th></tr>
   <tr><td><code>play_sound("random.levelup", 1.0, 1.0)</code></td><td>volume and pitch</td></tr>
+  <tr><td><code>sound_event("levelup", -1)</code></td><td>an event of the game, that chooses the file, volume and pitch; <code>sound_of("snowball", "throw")</code> for the one of an entity</td></tr>
+  <tr><td><code>sound_effect("anvil_land")</code></td><td>one of the sounds the game keeps under a number: <code>click</code>, <code>fuse</code>, <code>blaze_shoot</code>, <code>enderman_teleport</code>, <code>anvil_land</code>, <code>totem</code>, <code>orb</code>...</td></tr>
   <tr><td><code>stop_sound("record.ward")</code></td><td>stops it; <code>""</code> stops every sound</td></tr>
   <tr><td><code>particle("minecraft:totem_particle", pos)</code></td><td></td></tr>
   <tr><td><code>show_blocks(&amp;[([x, y, z], Some("gold_block"))])</code></td><td>blocks only this player sees; <code>None</code> shows the real one again. The world does not change, and the client forgets them when it reloads the area</td></tr>
