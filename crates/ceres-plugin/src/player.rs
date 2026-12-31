@@ -356,8 +356,10 @@ impl Player {
         self.ask("player.compass", at);
     }
 
-    /// The name everyone sees in the player list (None: their own). Commands and plugins keep using
-    /// the real one; for the name over the head see [`Player::set_nametag`].
+    /// Another name in the player list, such as a disguise (None: their own). Commands and plugins
+    /// keep using the real one. The game completes commands with this name, so it is only a name:
+    /// colors, icons and line breaks are left out, and a rank or clan around the real name too. For
+    /// those see [`Player::set_nametag`].
     pub fn set_list_name(&self, name: Option<&str>) {
         self.ask("player.list_name", json!({"name": name}));
     }

@@ -74,7 +74,8 @@ impl Param {
     pub fn float(name: &str) -> Self {
         Self::of(name, "float")
     }
-    /// A player online; arrives with the exact name.
+    /// A player online, completed by the game; arrives with the exact name, also when a disguise
+    /// ([`crate::Player::set_list_name`]) was typed. The other kinds arrive as typed.
     pub fn player(name: &str) -> Self {
         Self::of(name, "player")
     }

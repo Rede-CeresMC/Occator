@@ -321,19 +321,18 @@ impl Server {
         }
     }
 
-    /// The game completes a player with the name in the list, colors, rank and all: back to the real one.
+    /// The game completes a player with the name in the list; a plugin may have put another there
+    /// (a disguise): back to the real one.
     fn with_real_names(&self, line: &str) -> String {
         let mut shown = Vec::new();
         for p in self.players.values().filter(|p| p.state == State::Spawned) {
             let Some(info) = p.info.as_ref().filter(|i| i.name != p.name) else { continue };
-            for look in [info.name.clone(), strip_colors(&info.name)] {
-                // a name that really is of someone means that one
-                if !look.trim().is_empty() && !self.players.values().any(|q| q.name.eq_ignore_ascii_case(&look)) {
-                    shown.push((look, p.name.clone()));
-                }
+            // a name that really is of someone means that one
+            if !self.players.values().any(|q| q.name.eq_ignore_ascii_case(&info.name)) {
+                shown.push((info.name.clone(), p.name.clone()));
             }
         }
-        // "Ana [CLAN]" before "Ana"
+        // "Ana Lua" before "Ana"
         shown.sort_by_key(|(look, _)| std::cmp::Reverse(look.len()));
         shown.iter().fold(line.to_string(), |line, (look, real)| replace_name(&line, look, real))
     }
@@ -531,7 +530,6 @@ impl Server {
     }
 
     pub(crate) fn run_command(&mut self, sender: Sender, line: &str) {
-        let line = &self.with_real_names(line);
         let line = line.trim().trim_start_matches('/');
         let Some(name) = line.split_whitespace().next().map(|s| s.to_ascii_lowercase()) else { return };
         if let Sender::Player(sid) = sender {
@@ -551,6 +549,7 @@ impl Server {
 
     /// One of the server's own commands, after the plugins had their say.
     pub(crate) fn run_builtin(&mut self, sender: Sender, line: &str) {
+        let line = &self.with_real_names(line);
         let mut args = arguments(line, |name| self.players.values().any(|p| p.name.eq_ignore_ascii_case(name))).into_iter();
         let Some(name) = args.next().map(|s| s.to_ascii_lowercase()) else { return };
         let args: Vec<&str> = args.collect();
@@ -1330,6 +1329,21 @@ pub(crate) fn strip_colors(s: &str) -> String {
     out
 }
 
+/// The name a player has in the list. The game completes commands (`@`) and mentions with it, and
+/// puts it between quotes when it is not a plain word: only a name goes there, never the colors, the
+/// rank, the clan or a second line around it. Another name (a disguise) stays.
+pub(crate) fn listed_name(text: &str, real: &str) -> String {
+    let icon = |c: char| ('\u{e000}'..='\u{f8ff}').contains(&c);
+    let plain: String = strip_colors(text).chars().filter(|c| !icon(*c)).map(|c| if c.is_control() { ' ' } else { c }).collect();
+    let plain = plain.split_whitespace().collect::<Vec<_>>().join(" ");
+    let (low, name) = (plain.to_lowercase(), real.to_lowercase());
+    let part = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || c == '_');
+    let decorated = low
+        .match_indices(&name)
+        .any(|(at, _)| !part(low[..at].chars().next_back()) && !part(low[at + name.len()..].chars().next()));
+    if plain.is_empty() || decorated { real.to_string() } else { plain }
+}
+
 /// The words of a command; the name of a player may be in quotes, with spaces.
 fn arguments(line: &str, is_player: impl Fn(&str) -> bool) -> Vec<&str> {
     let mut out = Vec::new();
@@ -1367,7 +1381,7 @@ fn replace_name(line: &str, look: &str, real: &str) -> String {
 
 #[cfg(test)]
 mod name_tests {
-    use super::{arguments, replace_name};
+    use super::{arguments, listed_name, replace_name};
 
     #[test]
     fn names_of_the_list_become_real() {
@@ -1378,6 +1392,18 @@ mod name_tests {
         // only a whole argument
         assert_eq!(replace_name("op Anabel", "Ana", "Bia"), "op Anabel");
         assert_eq!(replace_name("w Ana Ana xAna", "Ana", "Bia"), "w Bia Bia xAna");
+    }
+
+    #[test]
+    fn only_a_name_in_the_list() {
+        for text in ["Ana", "ANA", "§cAna", "\u{e101} §dAna§r §7[ABC§r§7]", "[YT] Ana", "\u{e102} §7Nível 3§r\n§vAna", "", " §r", "\u{e101}"] {
+            assert_eq!(listed_name(text, "Ana"), "Ana", "{text:?}");
+        }
+        assert_eq!(listed_name("\u{e101} §dD  Fare§r", "D Fare"), "D Fare");
+        // a disguise, even one that has the real name inside
+        assert_eq!(listed_name("§7Steve", "Ana"), "Steve");
+        assert_eq!(listed_name("Banana_9", "Ana"), "Banana_9");
+        assert_eq!(listed_name("Ana_9", "Ana"), "Ana_9");
     }
 
     #[test]

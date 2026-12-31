@@ -78,7 +78,7 @@ Player::new("Steve").send_message("§eHi from the console!");</code></pre>
   <tr><td><code>remove_effect("speed"), clear_effects()</code></td><td></td></tr>
   <tr><td><code>show(&amp;target, false)</code></td><td>this player stops seeing <code>target</code>, in the world and in the list</td></tr>
   <tr><td><code>set_compass(Some(pos))</code></td><td>where their compass points; <code>None</code>: the spawn of the world</td></tr>
-  <tr><td><code>set_list_name(Some("Steve"))</code></td><td>the name others see in the player list; commands and plugins keep using the real one</td></tr>
+  <tr><td><code>set_list_name(Some("Steve"))</code></td><td>another name in the player list, such as a disguise; commands and plugins keep using the real one. The game completes commands (<code>@</code>) with it, so only a name goes there: colors, icons, and a rank or clan around the real name are left out. Those belong in <code>set_nametag</code></td></tr>
   <tr><td><code>kick("..."), run_command("/spawn")</code></td><td>takes them out; runs a command as them</td></tr>
 </table>
 

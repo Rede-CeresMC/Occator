@@ -78,7 +78,7 @@ Player::new("Steve").send_message("§eOi do console!");</code></pre>
   <tr><td><code>remove_effect("speed"), clear_effects()</code></td><td></td></tr>
   <tr><td><code>show(&amp;target, false)</code></td><td>este jogador deixa de ver <code>target</code>, no mundo e na lista</td></tr>
   <tr><td><code>set_compass(Some(pos))</code></td><td>para onde a bússola dele aponta; <code>None</code>: o spawn do mundo</td></tr>
-  <tr><td><code>set_list_name(Some("Steve"))</code></td><td>o nome que os outros veem na lista de jogadores; comandos e plugins continuam usando o verdadeiro</td></tr>
+  <tr><td><code>set_list_name(Some("Steve"))</code></td><td>outro nome na lista de jogadores, como um disfarce; comandos e plugins continuam usando o verdadeiro. O jogo completa os comandos (<code>@</code>) com ele, por isso ali vai só um nome: cores, ícones e um cargo ou clã em volta do nome verdadeiro ficam de fora. O lugar deles é o <code>set_nametag</code></td></tr>
   <tr><td><code>kick("..."), run_command("/spawn")</code></td><td>tira do servidor; roda um comando como ele</td></tr>
 </table>
 

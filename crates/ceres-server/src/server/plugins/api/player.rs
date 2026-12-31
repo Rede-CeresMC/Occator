@@ -293,10 +293,10 @@ impl Server {
                 };
                 self.players.get_mut(&sid).unwrap().out.push(protocol::set_world_spawn(to));
             }
-            // the name others see in the player list (null: their own)
+            // another name in the player list (null: their own)
             "player.list_name" => {
                 let p = self.players.get_mut(&sid).unwrap();
-                let name = a["name"].as_str().map_or_else(|| p.name.clone(), String::from);
+                let name = commands::listed_name(a["name"].as_str().unwrap_or_default(), &p.name);
                 if p.info.as_ref().is_some_and(|i| i.name != name) {
                     self.change_info(sid, |info| info.name = name);
                     self.list_again(sid);

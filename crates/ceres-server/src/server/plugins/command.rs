@@ -8,7 +8,7 @@ use ceres_protocol::{CommandSpec, Param, ParamType};
 pub(crate) enum Kind {
     Int,
     Float,
-    /// someone online: arrives with the exact name
+    /// someone online, by the name in the list too: arrives with the exact name
     Player,
     /// arrives as three arguments, already absolute
     Position,
@@ -162,6 +162,8 @@ fn words(line: &str) -> Vec<Word> {
 /// What the checks need from the server.
 struct Around<'a> {
     online: &'a [String],
+    /// name in the player list and real name of who has another there (a disguise)
+    listed: &'a [(String, String)],
     /// name and feet of who typed it (None: console)
     who: Option<(&'a str, [f64; 3])>,
     line: &'a str,
@@ -189,7 +191,9 @@ fn fit(form: &[Arg], typed: &[Word], around: &Around) -> Result<Vec<String>, (us
             Kind::Player => {
                 let found = match word.as_str() {
                     "@s" => around.who.map(|(n, _)| n.to_string()),
-                    w => around.online.iter().find(|n| n.eq_ignore_ascii_case(w)).cloned(),
+                    w => around.online.iter().find(|n| n.eq_ignore_ascii_case(w)).cloned().or_else(|| {
+                        around.listed.iter().find(|(shown, _)| shown.eq_ignore_ascii_case(w)).map(|(_, real)| real.clone())
+                    }),
                 };
                 match found {
                     Some(name) => out.push(name),
@@ -327,6 +331,9 @@ impl Server {
             return self.reply(sender, "§cVocê não tem permissão para usar este comando.");
         }
         let online: Vec<String> = self.players.values().filter(|p| p.state == State::Spawned).map(|p| p.name.clone()).collect();
+        let listed: Vec<(String, String)> = (self.players.values().filter(|p| p.state == State::Spawned))
+            .filter_map(|p| p.info.as_ref().filter(|i| i.name != p.name).map(|i| (i.name.clone(), p.name.clone())))
+            .collect();
         let who = match sender {
             commands::Sender::Player(sid) => match self.players.get(&sid) {
                 Some(p) => Some((p.name.clone(), [p.pos[0] as f64, (p.pos[1] - 1.62) as f64, p.pos[2] as f64])),
@@ -334,7 +341,7 @@ impl Server {
             },
             commands::Sender::Console => None,
         };
-        let around = Around { online: &online, who: who.as_ref().map(|(n, p)| (n.as_str(), *p)), line };
+        let around = Around { online: &online, listed: &listed, who: who.as_ref().map(|(n, p)| (n.as_str(), *p)), line };
         match arguments(&command, name, &around) {
             Ok(args) => {
                 let player = who.map(|(n, _)| n);
@@ -377,7 +384,8 @@ mod tests {
 
     fn run(line: &str) -> Result<Vec<String>, String> {
         let online = ["Ana Lua".to_string(), "Beto".to_string()];
-        arguments(&clan(), "clan", &Around { online: &online, who: Some(("Beto", [10.0, 64.0, -3.5])), line })
+        let listed = [("Zezinho".to_string(), "Ana Lua".to_string()), ("Beto".to_string(), "Ana Lua".to_string())];
+        arguments(&clan(), "clan", &Around { online: &online, listed: &listed, who: Some(("Beto", [10.0, 64.0, -3.5])), line })
     }
 
     #[test]
@@ -386,6 +394,10 @@ mod tests {
         assert_eq!(run("CRIAR Bons").unwrap(), ["criar", "Bons"]);
         assert_eq!(run("convidar \"ana lua\"").unwrap(), ["convidar", "Ana Lua"]);
         assert_eq!(run("convidar @s").unwrap(), ["convidar", "Beto"]);
+        // a disguise is of who wears it, except where it is someone's real name; a text stays as typed
+        assert_eq!(run("convidar zezinho").unwrap(), ["convidar", "Ana Lua"]);
+        assert_eq!(run("convidar beto").unwrap(), ["convidar", "Beto"]);
+        assert_eq!(run("criar Zezinho").unwrap(), ["criar", "Zezinho"]);
         assert_eq!(run("base ~ ~1 5 olha  \"isto\" ").unwrap(), ["base", "10", "65", "5", "olha  \"isto\""]);
         assert_eq!(run("base ~~2~").unwrap(), ["base", "10", "66", "-3.5"]);
         assert!(run("criar Bons muitos").unwrap_err().contains("número inteiro"));
