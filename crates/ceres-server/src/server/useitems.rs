@@ -237,7 +237,8 @@ impl Server {
                 true
             }
             "minecraft:wind_charge" => {
-                if ready(self) && self.player_throw(sid, "minecraft:wind_charge_projectile") {
+                if ready(self) && self.may_launch(sid, "wind_charge") {
+                    self.launch_rot(sid, projectiles::Kind::WindCharge, wind::SPEED, 0.0, 0, 0, false, 0, None);
                     self.start_cooldown(sid, &name, "wind_charge", 10);
                     if gm != 1 {
                         self.consume_held(sid, gm);

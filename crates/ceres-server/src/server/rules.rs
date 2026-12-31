@@ -19,6 +19,7 @@ pub(crate) enum Pusher {
     Mace,
     /// the bounce of the enchantment Wind Burst
     WindBurst,
+    /// up for everyone within reach of the burst; sideways, more at the edge of it
     WindCharge,
     /// in the middle of it: the push gets weaker further away
     Explosion,
@@ -102,6 +103,8 @@ pub(crate) struct WorldRules {
     pub rod_stays: bool,
     /// everything a player deals is multiplied by this
     pub damage_factor: f32,
+    /// what each block fallen beyond the eighth adds to the smash of a mace
+    pub mace_far_damage: f32,
     /// the anti-cheat watches this world (when it is on at all)
     pub anticheat: bool,
 }
@@ -142,6 +145,7 @@ impl WorldRules {
             rod_drag: 0.92,
             rod_stays: true,
             damage_factor: 1.0,
+            mace_far_damage: 1.0,
             anticheat: true,
         }
     }
@@ -206,6 +210,7 @@ impl WorldRules {
                 "rod_drag" => set!(rod_drag, f.map(|f| f.clamp(0.0, 1.0))),
                 "rod_stays" => set!(rod_stays, b),
                 "damage_factor" => set!(damage_factor, f.map(|f| f.max(0.0))),
+                "mace_far_damage" => set!(mace_far_damage, f.map(|f| f.clamp(0.0, 100.0))),
                 "anticheat" => set!(anticheat, b),
                 _ => unknown.push(k.clone()),
             }
@@ -248,7 +253,7 @@ impl WorldRules {
             "knockback": pushes,
             "hit_delay": self.hit_delay, "reach": self.reach, "criticals": self.criticals, "classic_combat": self.classic_combat, "loose_hits": self.loose_hits,
             "rod_speed": self.rod_speed, "rod_gravity": self.rod_gravity, "rod_drag": self.rod_drag, "rod_stays": self.rod_stays,
-            "damage_factor": self.damage_factor, "anticheat": self.anticheat,
+            "damage_factor": self.damage_factor, "mace_far_damage": self.mace_far_damage, "anticheat": self.anticheat,
         })
     }
 }

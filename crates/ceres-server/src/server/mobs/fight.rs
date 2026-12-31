@@ -1299,29 +1299,9 @@ fn held_name_entity(egg: &str) -> String {
 }
 
 impl Server {
-    /// A player throws a projectile defined in the behaviour pack (wind charge...) along their look.
-    pub(crate) fn player_throw(&mut self, sid: SessionId, id: &str) -> bool {
-        let Some(def) = self.mobsys.reg.entity(id).cloned() else { return false };
-        let Some(p) = self.players.get(&sid) else { return false };
-        let (world, pos, rot, eid, name) = (p.world, p.pos, p.rot, p.entity_id, p.name.clone());
-        let data = Rc::new(parse_proj(&def));
-        let (pitch, yaw) = (rot[0].to_radians(), rot[1].to_radians());
-        let dir = [-yaw.sin() * pitch.cos(), -pitch.sin(), yaw.cos() * pitch.cos()];
-        let motion = [dir[0] * data.speed, dir[1] * data.speed, dir[2] * data.speed];
-        let start = [pos[0] + dir[0] * 0.6, pos[1] - 0.1 + dir[1] * 0.6, pos[2] + dir[2] * 0.6];
-        let peid = self.next_entity_id;
-        self.next_entity_id += 1;
-        self.thing_flies(peid, world, start, protocol::add_projectile(peid, id, start, motion, eid, None), sid);
-        self.tell_world(world, &protocol::level_sound_event("throw", start, -1));
-        self.mob_projectiles.push(MobProjectile { entity_id: peid, world, data, owner: eid, owner_name: name, pos: start, motion, age: 0, target: None, aux: None, stuck: 0 });
-        true
-    }
-}
-
-impl Server {
-    /// A wind charge bursts (as PowerNukkitX's EntityWindCharge, LGPL-3.0): wind explosion
-    /// particles (LevelEvent 3614) and sound; whatever stands within 2 blocks, the thrower too
-    /// (wind charge jumps), is thrown away from it and up, and its fall is forgiven.
+    /// The wind charge of a breeze bursts (as PowerNukkitX's EntityWindCharge, LGPL-3.0): wind
+    /// explosion particles (LevelEvent 3614) and sound; whatever stands within 2 blocks is thrown
+    /// away from it and up, and its fall is forgiven. (The one of a player: wind.rs.)
     pub(crate) fn wind_burst(&mut self, world: usize, at: [f32; 3]) {
         self.tell_world(world, &protocol::level_event(3614, at, 0));
         self.tell_world(world, &protocol::level_sound_event("wind_charge.burst", [at[0], at[1] + 1.0, at[2]], -1));

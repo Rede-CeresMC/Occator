@@ -70,6 +70,8 @@ pub(crate) struct PlayerExt {
     pub refused_hit: Option<u64>,
     /// fall damage is skipped until this tick (a plugin launched the player)
     pub no_fall_until: u64,
+    /// thrown up by the wind from this height, and when: the fall is forgiven down to there
+    pub soft_fall: Option<(f32, u64)>,
     /// the player's own skin, while a plugin has them wearing another
     pub own_skin: Option<std::rc::Rc<Vec<u8>>>,
     /// spinning with a riptide trident until this tick
@@ -192,6 +194,7 @@ impl Default for PlayerExt {
             saved: Default::default(),
             refused_hit: None,
             no_fall_until: 0,
+            soft_fall: None,
             own_skin: None,
             spin_until: 0,
             lock_inventory: false,

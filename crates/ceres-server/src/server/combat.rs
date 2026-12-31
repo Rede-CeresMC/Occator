@@ -22,7 +22,7 @@ fn item_attack_damage(name: &str) -> f32 {
         "diamond_sword" => 8.0,
         "netherite_sword" => 9.0,
         "trident" => 9.0,
-        "mace" => 7.0,
+        "mace" => 6.0,
         "wooden_axe" | "golden_axe" => 4.0,
         "stone_axe" | "copper_axe" => 5.0,
         "iron_axe" => 6.0,
@@ -69,11 +69,13 @@ pub(crate) struct Source {
     pub spare: bool,
     /// pushes inside the delay too, in worlds of `loose_hits`
     pub loose: bool,
+    /// level of Breach: how much of the armor it goes through
+    pub breach: u8,
 }
 
 impl Source {
     pub(crate) fn of(cause: &'static str) -> Source {
-        Source { cause, attacker: None, projectile: None, entity: None, base: None, spare: false, loose: false }
+        Source { cause, attacker: None, projectile: None, entity: None, base: None, spare: false, loose: false, breach: 0 }
     }
     pub(crate) fn by(cause: &'static str, attacker: SessionId) -> Source {
         Source { attacker: Some(attacker), ..Source::of(cause) }
@@ -100,6 +102,7 @@ struct Blow {
     up: f32,
     /// level of Fire Aspect
     fire: u32,
+    breach: u8,
 }
 
 /// [x, y, z] of a JSON array.
@@ -112,6 +115,8 @@ pub(crate) fn json_vec3(v: &serde_json::Value) -> Option<[f32; 3]> {
     Some(out)
 }
 
+/// ticks somebody thrown up by the wind has to leave the ground
+const SOFT_FALL_WAIT: u64 = 20;
 const ENCHANT_PROTECTION: i16 = 0;
 const ENCHANT_FIRE_PROTECTION: i16 = 1;
 const ENCHANT_BLAST_PROTECTION: i16 = 3;
@@ -120,6 +125,8 @@ const ENCHANT_FIRE_ASPECT: i16 = 13;
 const ENCHANT_FEATHER_FALLING: i16 = 2;
 const ENCHANT_SHARPNESS: i16 = 9;
 const ENCHANT_KNOCKBACK: i16 = 12;
+/// the part of the armor each level of Breach goes through
+const BREACH: f32 = 0.15;
 
 /// The enchantment made against this kind of damage, if there is one: it counts twice what Protection does.
 fn special_protection(src: &Source) -> Option<i16> {
@@ -127,6 +134,7 @@ fn special_protection(src: &Source) -> Option<i16> {
         "projectile" => Some(ENCHANT_PROJECTILE_PROTECTION),
         "explosion" => Some(ENCHANT_BLAST_PROTECTION),
         "fire" | "lava" => Some(ENCHANT_FIRE_PROTECTION),
+        "fall" => Some(ENCHANT_FEATHER_FALLING),
         _ => None,
     }
 }
@@ -135,7 +143,14 @@ fn special_protection(src: &Source) -> Option<i16> {
 /// the square of its level, and a throw of dice on the total.
 fn classic_protection(armor: &[ItemDesc; 4], src: &Source) -> f32 {
     // the weight of each one, in twelfths of (6 + level squared)
-    let special = special_protection(src).map(|e| (e, if e == ENCHANT_FIRE_PROTECTION { 5 } else { 6 }));
+    let special = special_protection(src).map(|e| {
+        let weight = match e {
+            ENCHANT_FIRE_PROTECTION => 5,
+            ENCHANT_FEATHER_FALLING => 10,
+            _ => 6,
+        };
+        (e, weight)
+    });
     let mut points = 0;
     for piece in armor.iter().filter(|a| !a.is_empty()) {
         for (enchant, weight) in [Some((ENCHANT_PROTECTION, 3)), special].into_iter().flatten() {
@@ -358,15 +373,17 @@ impl Server {
 
     /// What is left of `raw` after this armor.
     fn worn_damage(&self, armor: &[ItemDesc; 4], classic: bool, raw: f32, bypass_armor: bool, src: &Source) -> f32 {
-        let reduction = if bypass_armor { 0.0 } else { self.armor_reduction(armor) };
-        // Protection enchantments: 1 point per level (2 for the one made against this), 4% each, at
-        // most 20 points. Armor does nothing against burning, but its enchantments do
-        let enchants = if bypass_armor && src.cause != "fire" {
+        let breach = src.breach as f32 * BREACH;
+        let reduction = if bypass_armor { 0.0 } else { (self.armor_reduction(armor) - breach).max(0.0) };
+        // Protection enchantments: 1 point per level (2 for the one made against this, 3 for Feather
+        // Falling), 4% each, at most 20 points. Armor does nothing against burning and falls, but its
+        // enchantments do
+        let enchants = if bypass_armor && !matches!(src.cause, "fire" | "fall") {
             0.0
         } else if classic {
             classic_protection(armor, src)
         } else {
-            let special = special_protection(src).map_or((ENCHANT_PROTECTION, 0), |e| (e, 2));
+            let special = special_protection(src).map_or((ENCHANT_PROTECTION, 0), |e| (e, if e == ENCHANT_FEATHER_FALLING { 3 } else { 2 }));
             armor_enchant_points(armor, &[(ENCHANT_PROTECTION, 1), special]) as f32 * 0.04
         };
         // a snowball hurts nothing, anything else at least half a heart
@@ -374,7 +391,7 @@ impl Server {
     }
 
     /// What a hit of this player does with what they hold, before the armor of who takes it.
-    fn blow(&self, att: &Player, smash: Option<(f32, u8)>) -> Blow {
+    fn blow(&self, att: &Player, smash: Option<(f32, f32)>) -> Blow {
         let rules = self.rules(att.world);
         let held = att.inventory.held_item();
         let base = if held.is_empty() {
@@ -384,9 +401,7 @@ impl Server {
         };
         let sharpness = blocks::enchant_level(held, ENCHANT_SHARPNESS);
         let mut damage = (base + att.attack_bonus()).max(0.0) + rules.sharpness(sharpness);
-        if let Some((fall, density)) = smash {
-            damage += weapons::mace_bonus(fall, density);
-        }
+        damage += smash.map_or(0.0, |s| s.1);
         let critical = rules.criticals && att.falling_hit() && !(rules.classic_combat && att.actor_state.sprinting);
         if critical {
             damage *= 1.5;
@@ -402,6 +417,7 @@ impl Server {
             extra: rules.kb_enchant * level,
             up: rules.kb_vertical,
             fire: blocks::enchant_level(held, ENCHANT_FIRE_ASPECT) as u32,
+            breach: blocks::enchant_level(held, weapons::ENCHANT_BREACH),
         }
     }
 
@@ -414,10 +430,10 @@ impl Server {
         let (dx, dz) = (pup.pos[0] - att.pos[0], pup.pos[2] - att.pos[2]);
         let len = dx.hypot(dz).max(0.01);
         let (at, fall) = (pup.pos, att.fall_start_y.map_or(0.0, |y| (y - (att.pos[1] - EYE_HEIGHT)).max(0.0)));
-        let src = Source::by("attack", sid);
+        let src = Source { breach: b.breach, ..Source::by("attack", sid) };
         self.tell_puppet_hit(eid, &src, b.damage, [dx / len * b.push, b.up, dz / len * b.push], serde_json::json!({"critical": b.critical, "magic": b.magic, "fall": fall, "fire": b.fire}));
         if let Some((fall, _)) = smash {
-            self.mace_smash_effects(sid, at, Some(eid), fall);
+            self.mace_smash_effects(sid, eid, at, fall);
         }
     }
 
@@ -616,9 +632,7 @@ impl Server {
         };
         dmg = (dmg + att.attack_bonus()).max(0.0);
         dmg += 1.25 * blocks::enchant_level(held, ENCHANT_SHARPNESS) as f32;
-        if let Some((fall, density)) = self.mace_fall(sid) {
-            dmg += weapons::mace_bonus(fall, density);
-        }
+        dmg += self.mace_fall(sid).map_or(0.0, |s| s.1);
         if att.falling_hit() {
             dmg *= 1.5; // critical hit
         }
@@ -674,7 +688,7 @@ impl Server {
                 }
             }
             if let (Some((fall, _)), Some(pos)) = (smash, self.mobs.iter().find(|m| m.entity_id == target_eid).map(|m| m.pos)) {
-                self.mace_smash_effects(attacker_sid, pos, Some(target_eid), fall);
+                self.mace_smash_effects(attacker_sid, target_eid, pos, fall);
             }
             return;
         }
@@ -714,7 +728,7 @@ impl Server {
         }
         let (Some(att), Some(vic)) = (self.players.get(&attacker_sid), self.players.get(&victim_sid)) else { return };
         let smash = self.mace_fall(attacker_sid);
-        let Blow { base, damage: dmg, critical, magic, push, extra, up, fire } = self.blow(att, smash);
+        let Blow { base, damage: dmg, critical, magic, push, extra, up, fire, breach } = self.blow(att, smash);
         // inside the delay only Knockback is left of it, where the world lets it
         let push = if vic.hurt_cooldown > 0 { extra } else { push };
         let dx = vic.pos[0] - att.pos[0];
@@ -728,7 +742,9 @@ impl Server {
         if self.shield_blocks(victim_sid, attacker_pos, dmg, axe) {
             return;
         }
-        let src = Source { base: Some(base), loose: extra > 0.0, ..Source::by("attack", attacker_sid) };
+        // (inside the delay a smash counts for what it is worth, not for the weapon alone)
+        let base = base + smash.map_or(0.0, |s| s.1);
+        let src = Source { base: Some(base), loose: extra > 0.0, breach, ..Source::by("attack", attacker_sid) };
         if self.damage_player(victim_sid, dmg, &msg, false, Some(kb), src) {
             // only hits that count make the hit sound
             self.tell_world(world, &protocol::level_sound_event("attack.strong", victim_pos, -1));
@@ -738,10 +754,18 @@ impl Server {
             }
             if let Some((fall, _)) = smash {
                 let feet = [victim_pos[0], victim_pos[1] - EYE_HEIGHT, victim_pos[2]];
-                self.mace_smash_effects(attacker_sid, feet, None, fall);
+                self.mace_smash_effects(attacker_sid, target_eid, feet, fall);
             }
             self.wear_held_item(attacker_sid, true);
             self.exhaust(attacker_sid, food::exhaustion::ATTACK);
+        }
+    }
+
+    /// A player thrown up by the wind: their fall is forgiven down to where it threw them.
+    pub(crate) fn soften_fall(&mut self, sid: SessionId, from: f32) {
+        let tick = self.ticks;
+        if let Some(p) = self.players.get_mut(&sid) {
+            (p.fall_start_y, p.ext.soft_fall) = (None, Some((from, tick)));
         }
     }
 
@@ -811,21 +835,20 @@ impl Server {
                         p.fall_start_y = None;
                     }
                 } else if on_ground {
-                    let fall = self.players.get_mut(&sid).and_then(|p| p.fall_start_y.take());
-                    if let Some(start_y) = fall {
-                        let dist = start_y - feet_y;
+                    let fall = self.players.get_mut(&sid).and_then(|p| {
+                        let start = p.fall_start_y.take();
+                        // (whom the wind did not take up after all may still fall another day)
+                        let late = p.ext.soft_fall.is_some_and(|(_, since)| tick > since + SOFT_FALL_WAIT);
+                        let soft = if start.is_some() || late { p.ext.soft_fall.take() } else { None };
+                        Some((start?, soft))
+                    });
+                    if let Some((start_y, soft)) = fall {
+                        // thrown by the wind: only what they fall below the place of the burst counts
+                        let dist = soft.map_or(start_y, |(y, _)| start_y.min(y)) - feet_y;
                         if dist > 3.5 && (gm == 0 || gm == 2) {
-                            let mut dmg = (dist - 3.0).floor();
-                            // Feather Falling (3 per level) and Protection soften falls
-                            if let Some(p) = self.players.get(&sid) {
-                                let epf = armor_enchant_points(&p.inventory.armor, &[(ENCHANT_PROTECTION, 1), (ENCHANT_FEATHER_FALLING, 3)]);
-                                dmg = (dmg * (1.0 - epf as f32 * 0.04)).floor();
-                            }
-                            if dmg >= 1.0 {
-                                let msg = format!("§c{name} caiu de um lugar alto");
-                                // armor does not soften falls
-                                self.damage_player(sid, dmg, &msg, true, None, Source::of("fall"));
-                            }
+                            let msg = format!("§c{name} caiu de um lugar alto");
+                            // armor does not soften falls (Feather Falling and Protection do)
+                            self.damage_player(sid, (dist - 3.0).floor(), &msg, true, None, Source::of("fall"));
                         }
                     }
                 } else if let Some(p) = self.players.get_mut(&sid) {

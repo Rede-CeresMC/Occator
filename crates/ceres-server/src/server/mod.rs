@@ -54,6 +54,7 @@ mod trees;
 mod twopart;
 mod useitems;
 mod weapons;
+mod wind;
 mod grindstone;
 mod handler;
 mod login;

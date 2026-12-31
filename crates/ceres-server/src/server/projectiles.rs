@@ -27,6 +27,8 @@ pub(crate) enum Kind {
     XpBottle,
     /// only plugins shoot it: flies straight and explodes. A player who hits it sends it back.
     Fireball,
+    /// flies straight and bursts (wind.rs); it can be sent back too
+    WindCharge,
     /// the hook of a rod held by an entity of a plugin (players have fishing.rs)
     Hook,
 }
@@ -42,6 +44,7 @@ impl Kind {
             Kind::Trident => "minecraft:thrown_trident",
             Kind::XpBottle => "minecraft:xp_bottle",
             Kind::Fireball => "minecraft:fireball",
+            Kind::WindCharge => "minecraft:wind_charge_projectile",
             Kind::Hook => "minecraft:fishing_hook",
         }
     }
@@ -56,20 +59,25 @@ impl Kind {
             Kind::Trident => "trident",
             Kind::XpBottle => "xp_bottle",
             Kind::Fireball => "fireball",
+            Kind::WindCharge => "wind_charge",
             Kind::Hook => "fishing_rod",
         }
     }
     pub(crate) fn from_name(name: &str) -> Option<Kind> {
-        let all = [Kind::Snowball, Kind::Egg, Kind::EnderPearl, Kind::Arrow, Kind::SplashPotion, Kind::XpBottle, Kind::Fireball, Kind::Hook];
+        let all = [Kind::Snowball, Kind::Egg, Kind::EnderPearl, Kind::Arrow, Kind::SplashPotion, Kind::XpBottle, Kind::Fireball, Kind::WindCharge, Kind::Hook];
         all.into_iter().find(|k| k.name() == name)
     }
     fn gravity(self) -> f32 {
         match self {
             Kind::Arrow | Kind::SplashPotion | Kind::LingeringPotion | Kind::Trident => 0.05,
             Kind::XpBottle | Kind::Hook => 0.1,
-            Kind::Fireball => 0.0,
+            Kind::Fireball | Kind::WindCharge => 0.0,
             _ => 0.03,
         }
+    }
+    /// Where exactly it touches a block counts: it stops at the face, not somewhere inside.
+    fn stops_at_the_face(self) -> bool {
+        matches!(self, Kind::Fireball | Kind::WindCharge | Kind::EnderPearl)
     }
 }
 
@@ -108,6 +116,8 @@ pub(crate) struct Projectile {
     speed: f32,
     /// it passes through its owner until this age
     spares_owner: u32,
+    /// the face of the block it stopped at, as a direction (zero: none)
+    face: [f32; 3],
     /// fireballs: stopped against this player, exploding at this age if nobody hits it before
     waiting: Option<(u32, SessionId)>,
 }
@@ -125,6 +135,10 @@ impl Projectile {
     }
     pub(crate) fn at(&self) -> [f32; 3] {
         self.pos
+    }
+    /// World, owner, motion and the face of the block it stopped at.
+    pub(crate) fn flight(&self) -> (usize, SessionId, [f32; 3], [f32; 3]) {
+        (self.world, self.owner, self.motion, self.face)
     }
 }
 
@@ -178,7 +192,12 @@ impl Server {
         let dir = look_vector(rot[0], rot[1] + yaw_offset);
         let motion = [dir[0] * speed, dir[1] * speed, dir[2] * speed];
         // a fireball leaves from the eyes themselves, so that it bursts where they look
-        let (ahead, below) = if kind == Kind::Fireball { (0.0, 0.0) } else { (0.5, 0.1) };
+        let (ahead, below) = match kind {
+            // (and a pearl never leaves from inside a wall)
+            Kind::Fireball | Kind::EnderPearl => (0.0, 0.0),
+            Kind::WindCharge => (0.0, 0.1),
+            _ => (0.5, 0.1),
+        };
         let start = [pos[0] + dir[0] * ahead, pos[1] - below + dir[1] * ahead, pos[2] + dir[2] * ahead];
         let eid = self.next_entity_id;
         self.next_entity_id += 1;
@@ -197,7 +216,7 @@ impl Server {
         };
         let item = if kind == Kind::Trident { item } else { None };
         self.tell_world(world, &protocol::level_sound_event(sound, center, -1));
-        self.projectiles.push(Projectile { entity_id: eid, world, kind, owner: sid, from: None, pos: start, motion, age: 0, gravity: kind.gravity(), power, punch, pickup, potion, critical: false, flame: false, stuck: 0, item, dealt: false, pierce: 0, pierced: Vec::new(), speed, spares_owner: 5, waiting: None });
+        self.projectiles.push(Projectile { entity_id: eid, world, kind, owner: sid, from: None, pos: start, motion, age: 0, gravity: kind.gravity(), power, punch, pickup, potion, critical: false, flame: false, stuck: 0, item, dealt: false, pierce: 0, pierced: Vec::new(), speed, spares_owner: if kind == Kind::WindCharge { u32::MAX } else { 5 }, face: [0.0; 3], waiting: None });
     }
 
     /// Click in the air with a throwable: throw it. Returns true when the held item was one.
@@ -414,15 +433,16 @@ impl Server {
                 }
                 let b = self.worlds.worlds[world].get_block(bpos, &self.gd);
                 if self.gd.is_solid(b) {
-                    // a fireball bursts at the face of the block, not inside it: what it throws depends on it
                     let (mut free, mut inside) = ((s - 1) as f32 / steps as f32, t);
-                    for _ in 0..if kind == Kind::Fireball { 10 } else { 0 } {
+                    let cell = |t: f32| -> [i32; 3] { std::array::from_fn(|k| (from[k] + motion[k] * t).floor() as i32) };
+                    for _ in 0..if kind.stops_at_the_face() { 10 } else { 0 } {
                         let half = (free + inside) / 2.0;
-                        let c: [i32; 3] = std::array::from_fn(|k| (from[k] + motion[k] * half).floor() as i32);
-                        let there = self.worlds.worlds[world].get_block(c, &self.gd);
+                        let there = self.worlds.worlds[world].get_block(cell(half), &self.gd);
                         if self.gd.is_solid(there) { inside = half } else { free = half }
                     }
-                    let t = if kind == Kind::Fireball { free } else { t };
+                    let (out, block) = (cell(free), cell(inside));
+                    self.projectiles[i].face = std::array::from_fn(|k| (out[k] - block[k]) as f32);
+                    let t = if kind.stops_at_the_face() { free } else { t };
                     hit = Some((std::array::from_fn(|k| from[k] + motion[k] * t), None));
                     break;
                 }
@@ -497,7 +517,11 @@ impl Server {
                 done.push((i, Some(h)));
                 continue;
             }
-            let drag = if kind == Kind::Hook { self.rules(world).rod_drag } else { 0.99 };
+            let drag = match kind {
+                Kind::Hook => self.rules(world).rod_drag,
+                Kind::WindCharge => 1.0,
+                _ => 0.99,
+            };
             let pr = &mut self.projectiles[i];
             pr.pos = to;
             let g = pr.gravity;
@@ -530,10 +554,10 @@ impl Server {
         }
     }
 
-    /// A player hit a fireball: it goes where they look, and is theirs from now on. False when the
-    /// entity is not one.
+    /// A player hit a fireball or a wind charge: it goes where they look, and is theirs from now on.
+    /// False when the entity is neither.
     pub(crate) fn return_fireball(&mut self, sid: SessionId, eid: i64) -> bool {
-        let Some(i) = self.projectiles.iter().position(|p| p.entity_id == eid && p.kind == Kind::Fireball) else { return false };
+        let Some(i) = self.projectiles.iter().position(|p| p.entity_id == eid && matches!(p.kind, Kind::Fireball | Kind::WindCharge)) else { return false };
         let Some(p) = self.players.get(&sid) else { return true };
         let pr = &mut self.projectiles[i];
         let d2: f32 = (0..3).map(|k| (p.pos[k] - pr.pos[k]).powi(2)).sum();
@@ -543,7 +567,8 @@ impl Server {
             return true;
         }
         pr.motion = look_vector(p.rot[0], p.rot[1]).map(|c| c * pr.speed);
-        (pr.owner, pr.spares_owner, pr.waiting) = (sid, pr.age + 20, None);
+        (pr.owner, pr.waiting) = (sid, None);
+        pr.spares_owner = if pr.kind == Kind::WindCharge { u32::MAX } else { pr.age + 20 };
         let (world, at, motion) = (pr.world, pr.pos, pr.motion);
         self.tell_thing(eid, &protocol::set_actor_motion(eid, motion));
         self.tell_world(world, &protocol::level_sound_event("attack.strong", at, -1));
@@ -577,7 +602,7 @@ impl Server {
         self.thing_flies(eid, world, start, protocol::add_projectile(eid, kind.entity(), start, motion, shooter, None), NO_OWNER);
         self.tell_world(world, &protocol::level_sound_event(if kind == Kind::Arrow { "bow" } else { "throw" }, start, -1));
         let gravity = if kind == Kind::Hook { self.rules(world).rod_gravity } else { kind.gravity() };
-        self.projectiles.push(Projectile { entity_id: eid, world, kind, owner: NO_OWNER, from: Some(shooter), pos: start, motion, age: 0, gravity, power: 0, punch: 0, pickup: false, potion: 0, critical: false, flame: false, stuck: 0, item: None, dealt: false, pierce: 0, pierced: Vec::new(), speed, spares_owner: 5, waiting: None });
+        self.projectiles.push(Projectile { entity_id: eid, world, kind, owner: NO_OWNER, from: Some(shooter), pos: start, motion, age: 0, gravity, power: 0, punch: 0, pickup: false, potion: 0, critical: false, flame: false, stuck: 0, item: None, dealt: false, pierce: 0, pierced: Vec::new(), speed, spares_owner: 5, face: [0.0; 3], waiting: None });
         self.projectiles.last_mut()
     }
 
@@ -648,17 +673,9 @@ impl Server {
                     let victim_name = self.players.get(&victim).map(|p| p.name.clone()).unwrap_or_default();
                     self.damage_player(victim, 0.0, &victim_name, false, Some(kb), combat::Source::shot("ender_pearl", pr.owner));
                 }
-                // the thrower lands where the pearl did, and the landing hurts
-                if self.players.get(&pr.owner).is_some_and(|p| p.world == pr.world && !p.dead) {
-                    let to = [at[0], at[1].floor() + 0.1, at[2]];
-                    if !self.teleport_allowed(pr.owner, pr.world, to, "pearl") {
-                        return;
-                    }
-                    self.teleport(pr.owner, to);
-                    let name = owner_name.clone();
-                    self.damage_player(pr.owner, 5.0, &format!("§c{name} caiu"), true, None, combat::Source::of("fall"));
-                }
+                self.land_pearl(&pr, at);
             }
+            Kind::WindCharge => self.burst_wind_charge(&pr, at, target.map(mobs::Ent::Player), body),
             Kind::Arrow => {
                 if let Some(victim) = target {
                     let dmg = Self::arrow_damage(&pr);
@@ -762,18 +779,67 @@ impl Server {
             Kind::Trident | Kind::Hook => {}
             Kind::Fireball => self.explode_with(pr.world, at, &mobs::fight::Blast { power: 1.0, attacker: Some(pr.owner), ..Default::default() }),
             Kind::XpBottle => self.burst_xp_bottle(pr.world, at),
-            Kind::EnderPearl => {
-                if self.players.get(&pr.owner).is_some_and(|p| p.world == pr.world && !p.dead) {
-                    let to = [at[0], at[1].floor() + 0.1, at[2]];
-                    if self.teleport_allowed(pr.owner, pr.world, to, "pearl") {
-                        self.teleport(pr.owner, to);
-                    }
-                }
-            }
+            Kind::EnderPearl => self.land_pearl(pr, at),
+            Kind::WindCharge => self.burst_wind_charge(pr, at, Some(mobs::Ent::Mob(eid)), None),
         }
     }
 }
 
+impl Server {
+    /// The thrower of a pearl goes to where it stopped, and the landing hurts like a fall: armor
+    /// does nothing against it, its Protection and Feather Falling do.
+    fn land_pearl(&mut self, pr: &Projectile, at: [f32; 3]) {
+        let Some(p) = self.players.get(&pr.owner).filter(|p| p.world == pr.world && !p.dead) else { return };
+        let (from, name, mortal) = (p.feet(), p.name.clone(), p.gamemode == 0 || p.gamemode == 2);
+        let Some(to) = self.room_for_body(pr.world, at, pr.motion) else { return };
+        if !self.teleport_allowed(pr.owner, pr.world, to, "pearl") {
+            return;
+        }
+        self.tell_world(pr.world, &protocol::level_event(2013, from, 0)); // ParticlesTeleport
+        self.tell_world(pr.world, &protocol::level_sound_event("teleport", from, -1));
+        self.teleport(pr.owner, to);
+        self.tell_world(pr.world, &protocol::level_sound_event("teleport", to, -1));
+        if mortal {
+            self.damage_player(pr.owner, PEARL_DAMAGE, &format!("§c{name} caiu"), true, None, combat::Source::of("fall"));
+        }
+    }
+
+    /// The closest place to `at` (a free point, reached with this motion) where a body fits without
+    /// touching a block: beside the wall, under the ceiling, on the floor. None: nowhere near.
+    fn room_for_body(&mut self, world: usize, at: [f32; 3], motion: [f32; 3]) -> Option<[f32; 3]> {
+        let len = motion.iter().map(|m| m * m).sum::<f32>().sqrt().max(1e-3);
+        // in a hole too small for a body, the last place before it
+        for back in 0..=12 {
+            let p: [f32; 3] = std::array::from_fn(|k| at[k] - motion[k] / len * back as f32 * 0.25);
+            let mut places = body_places(p);
+            places.sort_by(|a, b| mobs::filters_dist(*a, p).total_cmp(&mobs::filters_dist(*b, p)));
+            if let Some(to) = places.into_iter().find(|to| self.fits(world, *to)) {
+                return Some(to);
+            }
+        }
+        None
+    }
+}
+
+/// Feet of the bodies that could stand around a free point: right there, off the walls of its cell,
+/// lower for what is above the head, one step up.
+fn body_places(p: [f32; 3]) -> Vec<[f32; 3]> {
+    const SIDE: f32 = 0.31;
+    const TALL: f32 = 1.81;
+    let beside = |v: f32| [v, v.floor() + SIDE, v.floor() + 1.0 - SIDE];
+    let top = (p[1] + TALL).floor();
+    let heights = [p[1], top - TALL, top - 1.0 - TALL, p[1].floor() + 1.0];
+    let mut out = Vec::with_capacity(36);
+    for y in heights {
+        for x in beside(p[0]) {
+            out.extend(beside(p[2]).map(|z| [x, y, z]));
+        }
+    }
+    out
+}
+
+/// what landing with a pearl takes
+const PEARL_DAMAGE: f32 = 5.0;
 const ENCHANT_IMPALING: i16 = 29;
 const ENCHANT_LOYALTY: i16 = 31;
 const ENCHANT_CHANNELING: i16 = 32;
@@ -951,6 +1017,7 @@ impl Server {
             pierced: Vec::new(),
             speed,
             spares_owner: 5,
+            face: [0.0; 3],
             waiting: None,
         });
         true

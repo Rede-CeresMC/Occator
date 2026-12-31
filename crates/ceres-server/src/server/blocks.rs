@@ -139,7 +139,7 @@ impl Server {
     }
 
     /// Whether a player with the feet here touches no solid block.
-    fn fits(&mut self, world: usize, feet: [f32; 3]) -> bool {
+    pub(crate) fn fits(&mut self, world: usize, feet: [f32; 3]) -> bool {
         let range = |lo: f32, hi: f32| (lo + 0.001).floor() as i32..=(hi - 0.001).floor() as i32;
         for x in range(feet[0] - 0.3, feet[0] + 0.3) {
             for y in range(feet[1], feet[1] + 1.8) {
@@ -393,34 +393,7 @@ impl Server {
             return;
         }
         if !sneaking {
-            // iron doors and trapdoors only open with redstone
-            let iron = self.gd.block_name(clicked_id).starts_with("minecraft:iron_");
-            if let Some(toggled) = self.gd.toggle_interactive(clicked_id).filter(|_| !iron) {
-                self.change_block(world, clicked, toggled);
-                self.toggle_partner(world, clicked, toggled);
-                let center = [clicked[0] as f32 + 0.5, clicked[1] as f32 + 0.5, clicked[2] as f32 + 0.5];
-                let name = self.gd.block_name(clicked_id).to_string();
-                let opened = self
-                    .gd
-                    .block_states
-                    .get(&toggled)
-                    .and_then(|s| s.states.get("open_bit"))
-                    .and_then(|t| t.as_i64())
-                    == Some(1);
-                let sound = if name.ends_with("trapdoor") {
-                    Some(if opened { "trapdoor.open" } else { "trapdoor.close" })
-                } else if name.ends_with("door") {
-                    Some(if opened { "door.open" } else { "door.close" })
-                } else {
-                    None
-                };
-                match sound {
-                    Some(s) => self.tell_world(world, &protocol::level_sound_event(s, center, toggled)),
-                    None => {
-                        let ev = if name.ends_with("lever") { level_event::SOUND_CLICK } else { level_event::SOUND_DOOR };
-                        self.tell_world(world, &protocol::level_event(ev, center, 0));
-                    }
-                }
+            if self.open_by_hand(world, clicked, clicked_id) {
                 self.swing_arm(sid);
                 if let Some(t) = side(clicked, face) {
                     self.resync(sid, t);
@@ -656,6 +629,37 @@ impl Server {
             self.set_water_layer(world, target, true);
         }
         self.finish_placement(sid, world, target, final_block, survival_slot);
+    }
+
+    /// What a door, trapdoor, gate or lever becomes when a hand (or the wind) moves it. Iron ones
+    /// only open with redstone.
+    pub(crate) fn opened(&self, id: i32) -> Option<i32> {
+        let iron = self.gd.block_name(id).starts_with("minecraft:iron_");
+        self.gd.toggle_interactive(id).filter(|_| !iron)
+    }
+
+    pub(crate) fn open_by_hand(&mut self, world: usize, pos: [i32; 3], id: i32) -> bool {
+        let Some(toggled) = self.opened(id) else { return false };
+        self.change_block(world, pos, toggled);
+        self.toggle_partner(world, pos, toggled);
+        let center = [pos[0] as f32 + 0.5, pos[1] as f32 + 0.5, pos[2] as f32 + 0.5];
+        let name = self.gd.block_name(id).to_string();
+        let open = self.gd.block_states.get(&toggled).and_then(|s| s.states.get("open_bit")).and_then(|t| t.as_i64()) == Some(1);
+        let sound = if name.ends_with("trapdoor") {
+            Some(if open { "trapdoor.open" } else { "trapdoor.close" })
+        } else if name.ends_with("door") {
+            Some(if open { "door.open" } else { "door.close" })
+        } else {
+            None
+        };
+        match sound {
+            Some(s) => self.tell_world(world, &protocol::level_sound_event(s, center, toggled)),
+            None => {
+                let ev = if name.ends_with("lever") { level_event::SOUND_CLICK } else { level_event::SOUND_DOOR };
+                self.tell_world(world, &protocol::level_event(ev, center, 0));
+            }
+        }
+        true
     }
 
     /// JSON of a block event for plugins.

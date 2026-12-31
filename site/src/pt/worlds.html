@@ -49,7 +49,7 @@ map.set_rules(json!({"keep_inventory": true, "instant_respawn": true, "void_y": 
 map.reset()?;                               // limpo, pronto para a próxima</code></pre>
 
 <h2 id="ray">O que está na mira</h2>
-<p><code>world.ray(...)</code> e <code>player.target(max, solid)</code> (a partir dos olhos do jogador) devolvem um <code>Ray</code>: <code>pos</code>, <code>distance</code> e <code>target</code>, que é um bloco, um jogador, uma entidade ou <code>None</code>. Com <code>solid</code>, plantas e água não contam.</p>
+<p><code>world.ray(...)</code> e <code>player.target(max, solid)</code> (a partir dos olhos do jogador, mais baixos quando ele agacha) devolvem um <code>Ray</code>: <code>pos</code>, <code>distance</code> e <code>target</code>, que é um bloco, um jogador, uma entidade ou <code>None</code>. Com <code>solid</code>, plantas e água não contam.</p>
 <pre><code class="language-rust">match player.target(30.0, true).and_then(|r| r.target) {
     Some(Target::Block { at, face, block }) =&gt; player.send_message(&amp;format!("{block} em {at:?}, lado {face}")),
     Some(Target::Player(other)) =&gt; player.send_message(&amp;format!("olhando para {}", other.name)),
@@ -92,7 +92,7 @@ World::new("Lobby").hang_picture("season", &amp;image, [10, 75, 20], Facing::Sou
   <tr><td><code>item_seconds</code></td><td>300</td><td>quanto tempo um item fica no chão</td></tr>
   <tr><td><code>void_y, void_damage</code></td><td>-80, 4</td><td>abaixo dessa altura é o void, e quanto ele tira a cada meio segundo</td></tr>
   <tr><td><code>kb_horizontal, kb_vertical, kb_enchant</code></td><td>0.4, 0.4, 0.5</td><td>empurrão de um golpe, como no PocketMine; com Repulsão ele cai à metade e cada nível soma <code>kb_enchant</code></td></tr>
-  <tr><td><code>knockback</code></td><td>o do jogo</td><td>empurrão de cada coisa que não é o golpe da mão, [para o lado, para cima]: <code>{"arrow": [0.32, 0.4], "snowball": [0.3, 0.4]}</code>. Vale para <code>arrow, snowball, egg, ender_pearl, trident, fishing_rod, spear, mace, wind_burst, wind_charge, explosion, mob</code>; <code>null</code> volta ao do jogo e o que não for citado fica como está. O valor é exato (Impacto não soma); a pérola só empurra se for posta aqui. Com <code>fishing_rod</code>, a boia acerta como no PvP antigo: pisca e empurra, sem tirar vida</td></tr>
+  <tr><td><code>knockback</code></td><td>o do jogo</td><td>empurrão de cada coisa que não é o golpe da mão, [para o lado, para cima]: <code>{"arrow": [0.32, 0.4], "snowball": [0.3, 0.4]}</code>. Vale para <code>arrow, snowball, egg, ender_pearl, trident, fishing_rod, spear, mace, wind_burst, wind_charge, explosion, mob</code>; <code>null</code> volta ao do jogo e o que não for citado fica como está. O valor é exato (Impacto não soma); a pérola só empurra se for posta aqui. <code>mace</code> vale para quem está em volta do golpe, <code>wind_burst</code> para quem segura a maça, e <code>wind_charge</code> troca o empurrão do jogo (mais forte quanto mais perto estoura) por um igual para todos que ele alcança. Com <code>fishing_rod</code>, a boia acerta como no PvP antigo: pisca e empurra, sem tirar vida</td></tr>
   <tr><td><code>hit_delay</code></td><td>10</td><td>ticks até o mesmo jogador poder ser ferido de novo</td></tr>
   <tr><td><code>reach</code></td><td>6</td><td>maior golpe aceito, de olho a olho</td></tr>
   <tr><td><code>criticals</code></td><td>true</td><td>golpes caindo dão 50% a mais</td></tr>
@@ -101,6 +101,7 @@ World::new("Lobby").hang_picture("season", &amp;image, [10, 75, 20], Facing::Sou
   <tr><td><code>classic_combat</code></td><td>false</td><td>golpes como no Java 1.8 e no PocketMine: a bola de neve conta para o <code>hit_delay</code>, um golpe mais forte dentro dele tira só a diferença e não empurra, Afiação e Proteção usam a conta daquela época, flecha com o arco todo puxado pode dar crítico e quem corre não dá crítico; a vida volta só aos poucos (1 a cada 4 segundos, com 9 de fome), sem a cura rápida da saturação</td></tr>
   <tr><td><code>loose_hits</code></td><td>false</td><td>dentro do <code>hit_delay</code>, com <code>classic_combat</code>, um projétil empurra do mesmo jeito, e o encantamento Repulsão também, sozinho e sem dano</td></tr>
   <tr><td><code>damage_factor</code></td><td>1</td><td>multiplica o dano dos jogadores</td></tr>
+  <tr><td><code>mace_far_damage</code></td><td>1</td><td>o que cada bloco de queda depois do oitavo soma ao golpe da maça (os 3 primeiros somam 4 cada, os 5 seguintes somam 2)</td></tr>
   <tr><td><code>anticheat</code></td><td>true</td><td>o <a href="anticheat.html">anti-cheat</a> observa aqui</td></tr>
 </table>
 

@@ -49,7 +49,7 @@ map.set_rules(json!({"keep_inventory": true, "instant_respawn": true, "void_y": 
 map.reset()?;                               // clean, ready for the next one</code></pre>
 
 <h2 id="ray">What is in sight</h2>
-<p><code>world.ray(...)</code> and <code>player.target(max, solid)</code> (from the player's eyes) return a <code>Ray</code>: <code>pos</code>, <code>distance</code> and <code>target</code>, which is a block, a player, an entity or <code>None</code>. With <code>solid</code>, plants and water do not count.</p>
+<p><code>world.ray(...)</code> and <code>player.target(max, solid)</code> (from the player's eyes, lower when they sneak) return a <code>Ray</code>: <code>pos</code>, <code>distance</code> and <code>target</code>, which is a block, a player, an entity or <code>None</code>. With <code>solid</code>, plants and water do not count.</p>
 <pre><code class="language-rust">match player.target(30.0, true).and_then(|r| r.target) {
     Some(Target::Block { at, face, block }) =&gt; player.send_message(&amp;format!("{block} at {at:?}, side {face}")),
     Some(Target::Player(other)) =&gt; player.send_message(&amp;format!("looking at {}", other.name)),
@@ -92,7 +92,7 @@ World::new("Lobby").hang_picture("season", &amp;image, [10, 75, 20], Facing::Sou
   <tr><td><code>item_seconds</code></td><td>300</td><td>how long an item stays on the ground</td></tr>
   <tr><td><code>void_y, void_damage</code></td><td>-80, 4</td><td>below this height is the void, and what it takes every half second</td></tr>
   <tr><td><code>kb_horizontal, kb_vertical, kb_enchant</code></td><td>0.4, 0.4, 0.5</td><td>push of a hit, as in PocketMine; with Knockback it is halved and each level adds <code>kb_enchant</code></td></tr>
-  <tr><td><code>knockback</code></td><td>the game's</td><td>push of each thing that is not a hit of the hand, [sideways, up]: <code>{"arrow": [0.32, 0.4], "snowball": [0.3, 0.4]}</code>. For <code>arrow, snowball, egg, ender_pearl, trident, fishing_rod, spear, mace, wind_burst, wind_charge, explosion, mob</code>; <code>null</code> goes back to the game's, and what is not named stays as it is. The value is exact (Punch adds nothing); a pearl only pushes when it is set here. With <code>fishing_rod</code> the bobber hits as in old PvP: a flash and a push, no health taken</td></tr>
+  <tr><td><code>knockback</code></td><td>the game's</td><td>push of each thing that is not a hit of the hand, [sideways, up]: <code>{"arrow": [0.32, 0.4], "snowball": [0.3, 0.4]}</code>. For <code>arrow, snowball, egg, ender_pearl, trident, fishing_rod, spear, mace, wind_burst, wind_charge, explosion, mob</code>; <code>null</code> goes back to the game's, and what is not named stays as it is. The value is exact (Punch adds nothing); a pearl only pushes when it is set here. <code>mace</code> is for who stands around the smash, <code>wind_burst</code> for who holds the mace, and <code>wind_charge</code> replaces the push of the game (stronger the closer it bursts) by the same one for everyone it reaches. With <code>fishing_rod</code> the bobber hits as in old PvP: a flash and a push, no health taken</td></tr>
   <tr><td><code>hit_delay</code></td><td>10</td><td>ticks before the same player can be hurt again</td></tr>
   <tr><td><code>reach</code></td><td>6</td><td>longest hit accepted, eyes to eyes</td></tr>
   <tr><td><code>criticals</code></td><td>true</td><td>falling hits do 50% more</td></tr>
@@ -101,6 +101,7 @@ World::new("Lobby").hang_picture("season", &amp;image, [10, 75, 20], Facing::Sou
   <tr><td><code>classic_combat</code></td><td>false</td><td>hits as in Java 1.8 and PocketMine: a snowball counts for the <code>hit_delay</code>, a stronger hit inside it takes only the difference and does not push, Sharpness and Protection use the sums of then, an arrow of a fully drawn bow may be critical, and who runs deals no critical hits; health only comes back slowly (1 every 4 seconds, with 9 of food), without the quick healing of saturation</td></tr>
   <tr><td><code>loose_hits</code></td><td>false</td><td>inside the <code>hit_delay</code>, with <code>classic_combat</code>, a projectile pushes all the same, and so does the enchantment Knockback, by itself and without damage</td></tr>
   <tr><td><code>damage_factor</code></td><td>1</td><td>multiplies what players deal</td></tr>
+  <tr><td><code>mace_far_damage</code></td><td>1</td><td>what each block fallen beyond the eighth adds to the smash of a mace (the first 3 add 4 each, the next 5 add 2)</td></tr>
   <tr><td><code>anticheat</code></td><td>true</td><td>the <a href="anticheat.html">anti-cheat</a> watches here</td></tr>
 </table>
 

@@ -4,9 +4,9 @@
 //!   fires three arrows.
 //! - trident: hold and let go to throw it (it sticks, can be picked up, comes back with Loyalty);
 //!   with Riptide in water or rain the player is launched instead.
-//! - mace: a hit while falling more than 1.5 blocks is a smash: extra damage by the height
-//!   (Density adds more), no fall damage, nearby entities pushed away, Wind Burst bounces the
-//!   attacker up.
+//! - mace: a hit after falling 1.5 blocks or more is a smash: extra damage by the height (Density
+//!   adds more), no fall damage, whoever stands around is pushed away, Wind Burst throws the
+//!   attacker up. Breach goes through part of the armor in any hit.
 
 use super::*;
 use ceres_codec::nbt::Tag;
@@ -19,6 +19,14 @@ const ENCHANT_PIERCING: i16 = 34;
 const ENCHANT_QUICK_CHARGE: i16 = 35;
 const ENCHANT_WIND_BURST: i16 = 38;
 const ENCHANT_DENSITY: i16 = 39;
+pub(crate) const ENCHANT_BREACH: i16 = 40;
+/// a mace smashes from this fall on, and heavily above the second
+const SMASH_FALL: f32 = 1.5;
+const HEAVY_FALL: f32 = 5.0;
+/// how far around who took the smash the others are pushed
+const SMASH_RADIUS: f32 = 2.5;
+/// blocks each level of Wind Burst throws the attacker up
+const WIND_BURST_HEIGHT: f32 = 8.0;
 
 /// Ticks to load a crossbow.
 fn crossbow_charge_ticks(item: &ItemDesc) -> u64 {
@@ -26,15 +34,34 @@ fn crossbow_charge_ticks(item: &ItemDesc) -> u64 {
     25u64.saturating_sub(5 * qc).max(1)
 }
 
-/// Extra damage of a mace hit after falling `fall` blocks (vanilla curve), plus Density.
-pub(crate) fn mace_bonus(fall: f32, density: u8) -> f32 {
-    if fall <= 1.5 {
+/// Extra damage of a mace hit after falling `fall` blocks, plus Density. `far`: what each block
+/// beyond the eighth is worth.
+fn mace_bonus(fall: f32, density: u8, far: f32) -> f32 {
+    if fall < SMASH_FALL {
         return 0.0;
     }
     let first = fall.min(3.0) * 4.0;
     let second = (fall - 3.0).clamp(0.0, 5.0) * 2.0;
-    let rest = (fall - 8.0).max(0.0);
+    let rest = (fall - 8.0).max(0.0) * far;
     first + second + rest + 0.5 * density as f32 * fall
+}
+
+/// The speed upwards that takes a player `height` blocks up.
+fn rise_speed(height: f32) -> f32 {
+    let peak = |mut v: f32| {
+        let mut y = 0.0;
+        while v > 0.0 {
+            y += v;
+            v = (v - 0.08) * 0.98;
+        }
+        y
+    };
+    let (mut low, mut high) = (0.0, 10.0);
+    for _ in 0..24 {
+        let middle = (low + high) / 2.0;
+        if peak(middle) < height { low = middle } else { high = middle }
+    }
+    high
 }
 
 impl Server {
@@ -295,66 +322,73 @@ impl Server {
         self.launch_rot(sid, projectiles::Kind::Trident, force, 0.0, 0, 0, !creative, 0, Some(thrown));
     }
 
-    /// Mace smash after a hit landed: the fall is used up, nearby entities are pushed away,
-    /// Wind Burst bounces the attacker up. `fall` is how far the attacker had fallen.
-    pub(crate) fn mace_smash_effects(&mut self, sid: SessionId, victim_pos: [f32; 3], victim: Option<i64>, fall: f32) {
-        let Some(p) = self.players.get(&sid) else { return };
-        let held = p.inventory.held_item().clone();
-        let (world, eid, feet_y) = (p.world, p.entity_id, p.pos[1] - EYE_HEIGHT);
-        let wind = blocks::enchant_level(&held, ENCHANT_WIND_BURST);
-        if let Some(p) = self.players.get_mut(&sid) {
-            p.fall_start_y = Some(feet_y); // the fall that made the smash does not hurt
+    /// Mace smash after a hit landed on the entity `victim`, with the feet at `at`: the fall is used
+    /// up, who stands around is pushed away, Wind Burst throws the attacker up. `fall` is how far
+    /// the attacker had fallen.
+    pub(crate) fn mace_smash_effects(&mut self, sid: SessionId, victim: i64, at: [f32; 3], fall: f32) {
+        let Some(p) = self.players.get_mut(&sid) else { return };
+        let (world, eid, feet_y) = (p.world, p.entity_id, p.feet()[1]);
+        let wind = blocks::enchant_level(p.inventory.held_item(), ENCHANT_WIND_BURST);
+        p.fall_start_y = Some(feet_y); // the fall that made the smash does not hurt
+        let under = [at[0], at[1] - 0.05, at[2]].map(|v| v.floor() as i32);
+        let grounded = self.worlds.worlds[world].is_loaded(under) && {
+            let id = self.worlds.worlds[world].get_block(under, &self.gd);
+            self.gd.is_solid(id)
+        };
+        let heavy = fall > HEAVY_FALL;
+        let sound = match (grounded, heavy) {
+            (false, _) => "mace.smash_air",
+            (true, true) => "mace.heavy_smash_ground",
+            (true, false) => "mace.smash_ground",
+        };
+        self.tell_world(world, &protocol::level_sound_event(sound, at, -1));
+        // the wind of it, and the dust only when there is ground
+        let middle = [at[0], at[1] + 1.0, at[2]];
+        self.tell_world(world, &protocol::spawn_particle("minecraft:smash_ground_particle_center", middle, None, None));
+        if grounded {
+            self.tell_world(world, &protocol::spawn_particle("minecraft:smash_ground_particle", middle, None, None));
         }
-        // as PowerNukkitX's ItemMace.onPostAttack: ground dust, and the heavy sound for big smashes
-        let sound = if weapons_smash_damage(fall) >= 16.0 { "mace.heavy_smash_ground" } else { "mace.smash_ground" };
-        self.tell_world(world, &protocol::level_sound_event(sound, victim_pos, -1));
-        self.tell_world(world, &protocol::level_event(9815, victim_pos, 0)); // ParticleSmashAttackGroundDust
-        // push away what stands around the victim
-        let near = self.entities_near(world, victim_pos, 3.5, victim);
-        for e in near {
+        // (who took the hit keeps the push of the hit)
+        let [side, up] = self.rules(world).push_of(Pusher::Mace).unwrap_or([if heavy { 0.6 } else { 0.4 }, 0.4]);
+        for e in self.entities_near(world, at, SMASH_RADIUS, Some(victim)) {
+            let Some(feet) = self.subj(e).map(|s| s.feet()) else { continue };
+            let d = [feet[0] - at[0], feet[1] - at[1], feet[2] - at[2]];
+            if d.iter().map(|v| v * v).sum::<f32>() > SMASH_RADIUS * SMASH_RADIUS {
+                continue;
+            }
+            let flat = d[0].hypot(d[2]);
+            let (x, z) = if flat > 1e-3 { (d[0] / flat, d[2] / flat) } else { (1.0, 0.0) };
+            let push = [x * side, up, z * side];
             match e {
-                mobs::Ent::Player(o) if o != sid => {
-                    let Some(q) = self.players.get(&o) else { continue };
-                    let (dx, dz) = (q.pos[0] - victim_pos[0], q.pos[2] - victim_pos[2]);
-                    let d = (dx * dx + dz * dz).sqrt().max(0.3);
-                    let [side, up] = self.rules(world).push_of(Pusher::Mace).unwrap_or([0.7, 0.5]);
-                    let pk = protocol::set_actor_motion(q.entity_id, [dx / d * side, up, dz / d * side]);
-                    if let Some(q) = self.players.get_mut(&o) {
-                        q.out.push(pk.clone());
-                    }
-                    self.tell_watchers(o, &pk);
+                mobs::Ent::Player(o) => {
+                    let Some(q) = self.players.get_mut(&o).filter(|q| o != sid && q.entity_id != victim) else { continue };
+                    let pk = protocol::set_actor_motion(q.entity_id, push);
+                    self.tell_both(o, &pk);
                 }
                 mobs::Ent::Mob(m) => {
-                    if let Some(mm) = self.mobs.iter_mut().find(|x| x.entity_id == m) {
-                        let (dx, dz) = (mm.pos[0] - victim_pos[0], mm.pos[2] - victim_pos[2]);
-                        let d = (dx * dx + dz * dz).sqrt().max(0.3);
-                        mm.motion = [dx / d * 0.7, 0.5, dz / d * 0.7];
-                    }
+                    self.with_mob(m, |_, m| m.motion = push);
                 }
-                _ => {}
             }
         }
         if wind > 0 {
             // it only goes up: the sideways part of the rule is not used
-            let up = self.rules(world).push_of(Pusher::WindBurst).map_or(0.6 + 0.35 * wind as f32, |p| p[1]);
-            let pk = protocol::set_actor_motion(eid, [0.0, up, 0.0]);
-            if let Some(p) = self.players.get_mut(&sid) {
-                p.out.push(pk.clone());
-            }
-            self.tell_watchers(sid, &pk);
-            self.tell_world(world, &protocol::level_sound_event("wind_charge.burst", victim_pos, -1));
+            let up = self.rules(world).push_of(Pusher::WindBurst).map_or_else(|| rise_speed(WIND_BURST_HEIGHT * wind as f32), |p| p[1]);
+            self.soften_fall(sid, feet_y);
+            self.tell_both(sid, &protocol::set_actor_motion(eid, [0.0, up, 0.0]));
+            self.tell_world(world, &protocol::level_sound_event("wind_charge.burst", at, -1));
         }
     }
 
-    /// How far the player has fallen and the mace's Density level, when holding a mace.
-    pub(crate) fn mace_fall(&self, sid: SessionId) -> Option<(f32, u8)> {
+    /// Holding a mace after a fall that makes a smash: how far, and the damage it adds.
+    pub(crate) fn mace_fall(&self, sid: SessionId) -> Option<(f32, f32)> {
         let p = self.players.get(&sid)?;
         let held = p.inventory.held_item();
         if self.gd.items_by_id.get(&held.id)?.name != "minecraft:mace" || p.flying {
             return None;
         }
-        let fall = p.fall_start_y? - (p.pos[1] - EYE_HEIGHT);
-        (fall > 1.5).then_some((fall, blocks::enchant_level(held, ENCHANT_DENSITY)))
+        let fall = p.fall_start_y? - p.feet()[1];
+        let far = self.rules(p.world).mace_far_damage;
+        (fall >= SMASH_FALL).then(|| (fall, mace_bonus(fall, blocks::enchant_level(held, ENCHANT_DENSITY), far)))
     }
 }
 
@@ -364,11 +398,19 @@ mod tests {
 
     #[test]
     fn mace_curve() {
-        assert_eq!(mace_bonus(1.0, 0), 0.0);
-        assert_eq!(mace_bonus(3.0, 0), 12.0);
-        assert_eq!(mace_bonus(8.0, 0), 22.0);
-        assert_eq!(mace_bonus(10.0, 0), 24.0);
-        assert_eq!(mace_bonus(4.0, 2), 14.0 + 4.0);
+        assert_eq!(mace_bonus(1.0, 0, 1.0), 0.0);
+        assert_eq!(mace_bonus(3.0, 0, 1.0), 12.0);
+        assert_eq!(mace_bonus(8.0, 0, 1.0), 22.0);
+        assert_eq!(mace_bonus(10.0, 0, 1.0), 24.0);
+        assert_eq!(mace_bonus(10.0, 0, 0.5), 23.0);
+        assert_eq!(mace_bonus(4.0, 2, 1.0), 14.0 + 4.0);
+    }
+
+    #[test]
+    fn a_jump_reaches_the_height_asked() {
+        // 0.42 is the jump of the game: 1.25 blocks
+        assert!((rise_speed(1.2522) - 0.42).abs() < 0.001, "{}", rise_speed(1.2522));
+        assert!(rise_speed(16.0) > rise_speed(8.0) && rise_speed(8.0) > 1.0);
     }
 }
 
@@ -414,10 +456,6 @@ impl Server {
             self.tell_world(world, &protocol::level_sound_event(&snd, pos, -1));
         }
     }
-}
-
-fn weapons_smash_damage(fall: f32) -> f32 {
-    7.0 + mace_bonus(fall, 0)
 }
 
 /// Lunge enchantment id (minecraft:lunge).
