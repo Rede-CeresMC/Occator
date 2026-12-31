@@ -22,7 +22,7 @@ Cada arena tem `name`, `mode` (`solo`, `dupla`, `squad`), `world`, `teams`, `gen
 
 `plugin_data/BedWars/config.json`: `min_players`, `countdown`, `lobby_items`, `rules` (regras de mundo, como `kb_horizontal`) e
 `board` (placar: `title`, `footer`, `bed` e `no_bed` para os sinais da cama, `utc_offset` da data). `menu_command`: comando que roda no lugar do menu de baú dos modos e mapas, para quem tem uma tela própria (o pedido
-`rooms` dá as arenas e o que acontece em cada uma).
+`rooms` dá as arenas e o que acontece em cada uma). `icons` troca o item de cada botão da barra (`play`, `stats`, `team`, `leave`, `watch`, `again`, `quit`), por exemplo `{"leave": "meumod:porta"}`.
 
 ## Comandos
 

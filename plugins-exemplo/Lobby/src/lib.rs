@@ -298,7 +298,7 @@ impl Lobby {
         let s = &self.config["spawn"];
         player.teleport_to(&self.world(), point(s), s[3].as_f64().unwrap_or(0.0) as f32, 0.0);
         player.set_gamemode(GameMode::Adventure);
-        let mut compass = Item::new("minecraft:compass").name("§r§aEscolher Jogo");
+        let mut compass = Item::new(self.config["play_item"].as_str().unwrap_or("minecraft:compass")).name("§r§aEscolher Jogo");
         compass.tag = json!({"lobby": "play"});
         player.set_items(&[(Slot::Main(4), Some(&compass))]);
         for v in self.config["items"].as_array().into_iter().flatten() {

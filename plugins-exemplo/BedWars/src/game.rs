@@ -3,6 +3,7 @@
 use crate::arena::{Arena, Color, Mode, Resource, Spot, cell, dist};
 use crate::shop::{self, Buyer, Click, Favorites, Goods, Product, Tool};
 use ceres_plugin::*;
+use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 /// Server ticks between two calls of [`Game::tick`].
@@ -2292,9 +2293,15 @@ fn haunt(player: &Player) {
     player.set(json!({"ghost": true, "may_fly": true, "flying": true, "invisible": true, "immobile": false}));
 }
 
+thread_local! {
+    /// `icons` of the config: another item for each of these ({"leave": "mymod:door"})
+    pub static ICONS: RefCell<Value> = const { RefCell::new(Value::Null) };
+}
+
 /// An item that does something instead of being an item.
 pub fn control(key: &str, id: &str, name: &str) -> Item {
-    Item::new(id).name(&format!("§r{name}")).lore(&["§7Use para escolher"]).lock(ItemLock::Slot).tag(json!({"bw": key}))
+    let id = ICONS.with_borrow(|v| v[key].as_str().unwrap_or(id).to_string());
+    Item::new(&id).name(&format!("§r{name}")).lore(&["§7Use para escolher"]).lock(ItemLock::Slot).tag(json!({"bw": key}))
 }
 
 /// Takes one of the item in hand.

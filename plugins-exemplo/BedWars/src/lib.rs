@@ -92,6 +92,7 @@ impl BedWars {
         if c.is_null() {
             let _ = Storage::write_json("config.json", &json!({"min_players": 2, "countdown": 20, "lobby_items": true, "rules": {}}));
         } else {
+            game::ICONS.replace(c["icons"].clone());
             self.config = Config {
                 min_players: c["min_players"].as_u64().map(|n| n as usize),
                 countdown: c["countdown"].as_u64().unwrap_or(20).max(1) as u32,
