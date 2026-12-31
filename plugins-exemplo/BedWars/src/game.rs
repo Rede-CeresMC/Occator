@@ -1127,7 +1127,7 @@ impl Game {
                     _ => (String::new(), String::new(), 0.0),
                 };
                 ("jogo", json!({
-                    "team_list": teams, "team_key": own.key, "bed": if self.teams[m.team].bed { "§aInteira" } else { "§cQuebrada" }, "next": next, "next_time": time, "next_part": format!("{part:.2}"),
+                    "team_list": teams, "team_size": self.arena.mode.team_size(), "team_key": own.key, "bed": if self.teams[m.team].bed { "§aInteira" } else { "§cQuebrada" }, "next": next, "next_time": time, "next_part": format!("{part:.2}"),
                     "kills": m.kills, "finals": m.finals, "beds": m.beds, "map": self.arena.name,
                 }))
             }
