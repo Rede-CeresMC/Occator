@@ -211,8 +211,18 @@ impl Server {
             return Ok(());
         }
         let tail = self.read_tail(sid, r);
+        let now = self.ticks;
         if let Some(p) = self.players.get_mut(&sid) {
             p.move_forward = move_z.clamp(-1.0, 1.0);
+            // a teleport turns the camera too, and that is not the player
+            if p.teleport_to.is_some() {
+                p.ext.turned_until = now + 20;
+            }
+            let turned = now > p.ext.turned_until && (p.rot[0] - pitch).abs().max((p.rot[1] - yaw).abs()) > 0.01;
+            let keys = move_x != 0.0 || move_z != 0.0 || tail.as_ref().is_ok_and(|t| t.raw_move.is_some_and(|m| m != [0.0; 2]) || t.has_flag(input_flag::JUMP_DOWN) || t.use_item.is_some() || !t.block_actions.is_empty());
+            if turned || keys || p.ext.active_at == 0 {
+                p.ext.active_at = now;
+            }
         }
         // the world border: nothing beyond 30 million blocks (or far above/below the world)
         if pos[0].abs() > 30_000_000.0 || pos[2].abs() > 30_000_000.0 || pos[1].abs() > 20_000.0 {

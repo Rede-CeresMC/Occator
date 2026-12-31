@@ -332,6 +332,7 @@ impl Server {
         v["held_slot"] = json!(p.inventory.held_slot);
         v["ghost"] = json!(p.ext.ghost);
         v["landings"] = json!(p.ext.landings);
+        v["idle"] = json!(if p.ext.active_at == 0 { 0.0 } else { self.ticks.saturating_sub(p.ext.active_at) as f64 / 20.0 });
         v["riding"] = json!(p.riding);
         v["device"] = p.ext.device.to_json();
         v["view_distance"] = json!(p.radius);

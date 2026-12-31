@@ -34,6 +34,9 @@ struct Config {
     min_players: Option<usize>,
     countdown: u32,
     lobby_items: bool,
+    /// seconds without moving or turning the camera after which nobody goes on to another match by
+    /// themselves; 0: every match ends in the lobby
+    idle: f32,
     rules: Value,
     board: Value,
     /// a plugin that takes care of the players: asked for `party`, `chat` and `display`
@@ -44,7 +47,7 @@ struct Config {
 
 impl Default for Config {
     fn default() -> Self {
-        Config { min_players: Some(2), countdown: 20, lobby_items: true, rules: Value::Null, board: Value::Null, core: String::new(), menu_command: None }
+        Config { min_players: Some(2), countdown: 20, lobby_items: true, idle: 30.0, rules: Value::Null, board: Value::Null, core: String::new(), menu_command: None }
     }
 }
 
@@ -97,6 +100,7 @@ impl BedWars {
                 min_players: c["min_players"].as_u64().map(|n| n as usize),
                 countdown: c["countdown"].as_u64().unwrap_or(20).max(1) as u32,
                 lobby_items: c["lobby_items"] != false,
+                idle: c["idle"].as_f64().unwrap_or(30.0) as f32,
                 rules: c["rules"].clone(),
                 board: c["board"].clone(),
                 core: c["core"].as_str().unwrap_or_default().to_string(),
@@ -183,6 +187,7 @@ impl BedWars {
                 match Game::open(arena, min, self.config.countdown, &self.config.rules) {
                     Ok(mut g) => {
                         g.board = Board::read(&self.config.board);
+                        g.idle = self.config.idle;
                         // the work of each second of the matches falls on different ticks
                         let taken = |slot: &u64| self.games.iter().filter(|g| (g.now - self.ticks) % SECOND == slot * STEP).count();
                         g.now = self.ticks + (0..SECOND / STEP).min_by_key(taken).unwrap_or(0) * STEP;
@@ -305,6 +310,26 @@ impl BedWars {
                     g.use_special(player, key);
                 }
             }
+        }
+    }
+
+    /// The match is over for the player: whoever is active goes straight to another one of the same
+    /// mode (a leader takes the party along), and the others go back to the lobby.
+    fn follow(&mut self, player: &Player, game: usize) {
+        if !self.games[game].contains(player) {
+            return;
+        }
+        let party = self.ask_core("party", json!({"player": player.name})).unwrap_or_default();
+        let many = party["members"].as_array().is_some_and(|m| m.len() > 1);
+        if many && self.games[game].phase == Phase::Running {
+            return; // watches the friends until the end
+        }
+        let leads = !many || party["leader"] == player.name.as_str();
+        if leads && player.info().is_some_and(|i| i.idle < self.config.idle) {
+            self.play(player, self.games[game].arena.mode, None);
+        }
+        if self.games[game].contains(player) {
+            self.go(player);
         }
     }
 
@@ -692,7 +717,7 @@ impl Plugin for BedWars {
                 self.stats_changed = true;
             }
             for p in std::mem::take(&mut self.games[i].leaving) {
-                self.lobby(&p);
+                self.follow(&p, i);
             }
         }
         for g in self.games.extract_if(.., |g| g.phase == Phase::Over) {

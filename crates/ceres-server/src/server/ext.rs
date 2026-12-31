@@ -53,6 +53,10 @@ pub(crate) struct PlayerExt {
     pub landings: u32,
     /// the last landing, until the tick has seen it: the block and the height of the feet
     pub landed: Option<([i32; 3], f32)>,
+    /// the tick they last walked, turned the camera, jumped or used something; 0: not yet known
+    pub active_at: u64,
+    /// until this tick the camera may turn because of a teleport
+    pub turned_until: u64,
     /// movement in the last input (blocks per tick)
     pub velocity: [f32; 3],
     /// ticks of the last clicks (arm swings), for the clicks per second
@@ -192,6 +196,8 @@ impl Default for PlayerExt {
             on_ground: true,
             tells_ground: false,
             landings: 0,
+            active_at: 0,
+            turned_until: 0,
             landed: None,
             velocity: [0.0; 3],
             clicks: VecDeque::new(),

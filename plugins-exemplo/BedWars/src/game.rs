@@ -16,7 +16,9 @@ const LEVEL: i32 = 0x1000_0000;
 /// to come back after the connection fell
 const AWAY_SECONDS: u32 = 60;
 const SAFE_SECONDS: u64 = 5;
-const ENDING_SECONDS: u32 = 12;
+const ENDING_SECONDS: u32 = 8;
+/// how long an eliminated team watches before going on to another match
+const WATCH_SECONDS: u32 = 10;
 /// a hit still counts as the cause of a death for this long
 const HIT_MEMORY: u64 = 10 * SECOND;
 const TRAP_RADIUS: f64 = 12.0;
@@ -136,6 +138,8 @@ struct Member {
     favorites: Favorites,
     warned_at: u64,
     hearts: i32,
+    /// seconds since the whole team is out
+    out: u32,
 }
 
 struct Team {
@@ -216,7 +220,10 @@ pub struct Game {
     cages: Vec<(Spot, String, Option<Entity>)>,
     /// smaller deeds, for missions of other plugins: (player, what)
     pub deeds: Vec<(String, String)>,
-    /// who must go back to the lobby
+    /// seconds without moving or turning the camera after which nobody goes on to another match by
+    /// themselves; 0: everyone goes back to the lobby
+    pub idle: f32,
+    /// whose match is over: to another one, or back to the lobby
     pub leaving: Vec<Player>,
 }
 
@@ -263,6 +270,7 @@ impl Game {
             cage_blocks: BTreeMap::new(),
             cages: Vec::new(),
             deeds: Vec::new(),
+            idle: 0.0,
             leaving: Vec::new(),
             arena: arena.clone(),
         };
@@ -414,6 +422,7 @@ impl Game {
             favorites: Favorites::load(&player.name),
             warned_at: 0,
             hearts: 0,
+            out: 0,
         });
         if moved {
             self.say(&format!("{}{shown} §eagora é do time {}{}§e.", color.code, color.code, color.name));
@@ -635,6 +644,7 @@ impl Game {
                     }
                 } else {
                     self.phase = Phase::Ending(left - 1);
+                    self.members.iter().filter(|_| left > 1).for_each(|m| self.tell_next(&m.player, left - 1));
                 }
             }
             _ => {}
@@ -799,6 +809,7 @@ impl Game {
         }
         self.tick_respawns();
         self.tick_dead();
+        self.tick_out();
         if self.phase != Phase::Running {
             return;
         }
@@ -1575,6 +1586,31 @@ impl Game {
         }
     }
 
+    /// The seconds left: whoever is standing still is told they are going back to the lobby.
+    fn tell_next(&self, player: &Player, left: u32) {
+        let here = player.info().is_some_and(|i| i.idle < self.idle);
+        player.send_actionbar(&match (self.idle > 0.0, here) {
+            (false, _) => format!("§fVoltando ao lobby em §e{left}s"),
+            (_, true) => format!("§fPróxima partida em §a{left}s"),
+            _ => format!("§cMexa-se para jogar a próxima: §e{left}s"),
+        });
+    }
+
+    /// An eliminated team does not wait for the end of the match.
+    fn tick_out(&mut self) {
+        for i in 0..self.members.len() {
+            if self.idle == 0.0 || self.members[i].life != Life::Out || self.members[i].out > WATCH_SECONDS || self.standing(self.members[i].team) > 0 {
+                continue;
+            }
+            self.members[i].out += 1;
+            match WATCH_SECONDS - self.members[i].out.min(WATCH_SECONDS) {
+                0 if self.members[i].out == WATCH_SECONDS => self.leaving.push(self.members[i].player.clone()),
+                0 => {}
+                left => self.tell_next(&self.members[i].player, left),
+            }
+        }
+    }
+
     fn finish(&mut self, winner: Option<usize>) {
         if self.phase != Phase::Running {
             return;
@@ -1599,19 +1635,14 @@ impl Game {
                 self.results.push((m.player.name.clone(), "wins"));
             }
             let title = match winner {
-                Some(_) if won => "§6§lVITÓRIA!",
+                Some(_) if won => "§a§lVITÓRIA",
                 Some(_) => "§c§lDERROTA",
                 None => "§e§lEMPATE",
             };
             m.player.close_menu();
-            m.player.send_title_timed(title, "§7Voltando ao lobby em instantes...", 5, 80, 20);
-            if won {
-                m.player.sound_event("levelup", LEVEL * 4);
-                m.player.sound_event("launch", -1);
-                m.player.sound_event("blast", -1);
-            } else {
-                m.player.play_sound(if winner.is_some() { "beacon.deactivate" } else { "random.levelup" }, 1.0, 1.0);
-            }
+            let about = winner.map_or("§7Ninguém venceu desta vez".into(), |t| format!("§fTime {}{}", self.arena.teams[t].color.code, self.arena.teams[t].color.name));
+            m.player.send_title_timed(title, &about, 5, 80, 20);
+            m.player.play_sound(if won { "random.levelup" } else { "beacon.deactivate" }, if won { 0.92 } else { 0.7 }, 1.0);
             m.player.clear_inventory();
             if let Life::Respawning(_) = m.life {
                 let spot = self.arena.teams[m.team].respawn;

@@ -62,6 +62,8 @@ pub struct PlayerInfo {
     pub on_ground: bool,
     /// times they came down on a block: it changes at each landing, even one too short to be seen
     pub landings: u32,
+    /// seconds since they last walked, turned the camera, jumped or used something
+    pub idle: f32,
     pub health: f32,
     pub max_health: f32,
     pub absorption: f32,
@@ -139,6 +141,7 @@ impl Player {
             velocity: vec3(&v["velocity"]),
             on_ground: b("on_ground"),
             landings: v["landings"].as_u64().unwrap_or(0) as u32,
+            idle: f("idle") as f32,
             health: f("health") as f32,
             max_health: f("max_health") as f32,
             absorption: f("absorption") as f32,
