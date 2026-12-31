@@ -177,7 +177,7 @@
   <tr><td><code>on_death</code></td><td>about to die; <code>killer</code> also counts who pushed them into the void</td><td><code>message</code>, <code>keep_inventory</code>, <code>instant_respawn</code>, cancel (stays alive)</td></tr>
   <tr><td><code>on_respawn</code></td><td>coming back from death</td><td><code>world</code>, <code>pos</code>, <code>yaw</code></td></tr>
   <tr><td><code>on_explode</code></td><td>an explosion is about to break blocks</td><td><code>blocks</code> (take out the ones to keep), cancel</td></tr>
-  <tr><td><code id="on_projectile_hit">on_projectile_hit</code></td><td>a projectile hit a player (<code>target</code>), a <a href="entities.html#fighters">fighter</a> (<code>target_entity</code>) or a block; <code>shooter</code> is the entity that shot it, if it was one; <code>motion</code> is how it was moving</td><td>cancel (it disappears with no effect)</td></tr>
+  <tr><td><code id="on_projectile_hit">on_projectile_hit</code></td><td>a projectile hit a player (<code>target</code>), a <a href="entities.html#fighters">fighter</a> (<code>target_entity</code>) or a block; <code>shooter</code> is the entity that shot it, if it was one; <code>motion</code> is how it was moving. Also a <code>fishing_rod</code> whose hook is about to hold a player</td><td>cancel (it disappears with no effect)</td></tr>
   <tr><td><code>on_sign</code></td><td>a sign was written; <code>back</code> says which side</td><td><code>text</code>, cancel</td></tr>
 </table>
 <pre><code class="language-rust">fn on_damage_event(&amp;mut self, event: &amp;mut DamageEvent) {
@@ -198,7 +198,7 @@
   <tr><td><code>on_gamemode(player, from, to)</code></td><td>the game mode is about to change</td></tr>
   <tr><td><code>on_container_open(player, block)</code></td><td>a chest, furnace, crafting table… is about to open</td></tr>
   <tr><td><code>on_container_close(player, block)</code></td><td>news: it was closed</td></tr>
-  <tr><td><code>on_launch(player, projectile)</code></td><td>about to shoot or throw (<code>arrow</code>, <code>snowball</code>, <code>ender_pearl</code>, <code>trident</code>, <code>firework_rocket</code>…). Refused: the item is not spent</td></tr>
+  <tr><td><code>on_launch(player, projectile)</code></td><td>about to shoot or throw (<code>arrow</code>, <code>snowball</code>, <code>ender_pearl</code>, <code>trident</code>, <code>fishing_rod</code>, <code>firework_rocket</code>…). Refused: the item is not spent</td></tr>
   <tr><td><code>on_enchant(player, item, level)</code></td><td>picked an option of the enchanting table; <code>item</code> is how it will come out</td></tr>
   <tr><td><code>on_bed(player, block)</code></td><td>is about to lie on a bed</td></tr>
   <tr><td><code>on_emote(player, emote)</code></td><td>someone does an emote (its UUID). Refused: the others do not see it</td></tr>

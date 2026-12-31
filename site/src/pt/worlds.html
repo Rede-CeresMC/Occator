@@ -96,7 +96,8 @@ World::new("Lobby").hang_picture("season", &amp;image, [10, 75, 20], Facing::Sou
   <tr><td><code>hit_delay</code></td><td>10</td><td>ticks até o mesmo jogador poder ser ferido de novo</td></tr>
   <tr><td><code>reach</code></td><td>6</td><td>maior golpe aceito, de olho a olho</td></tr>
   <tr><td><code>criticals</code></td><td>true</td><td>golpes caindo dão 50% a mais</td></tr>
-  <tr><td><code>rod_speed, rod_gravity, rod_drag</code></td><td>1.1, 0.03, 0.92</td><td>boia da vara de pesca: velocidade ao lançar (blocos por tick), quanto cai por tick e quanto sobra da velocidade a cada tick</td></tr>
+  <tr><td><code>rod_speed, rod_gravity, rod_drag</code></td><td>2.39, 0.166, 0.91</td><td>boia da vara de pesca: velocidade ao lançar (blocos por tick), quanto cai por tick e quanto sobra da velocidade a cada tick</td></tr>
+  <tr><td><code>rod_length</code></td><td>32</td><td>a linha arrebenta quando a boia fica mais longe do que isto (em blocos) de quem segura a vara</td></tr>
   <tr><td><code>rod_stays</code></td><td>true</td><td>a boia fica onde tocou o chão até ser puxada; <code>false</code> faz ela sumir na hora, e a vara já pode ser lançada de novo (PvP antigo)</td></tr>
   <tr><td><code>classic_combat</code></td><td>false</td><td>golpes como no Java 1.8 e no PocketMine: a bola de neve conta para o <code>hit_delay</code>, um golpe mais forte dentro dele tira só a diferença e não empurra, Afiação e Proteção usam a conta daquela época, flecha com o arco todo puxado pode dar crítico e quem corre não dá crítico; a vida volta só aos poucos (1 a cada 4 segundos, com 9 de fome), sem a cura rápida da saturação</td></tr>
   <tr><td><code>loose_hits</code></td><td>false</td><td>dentro do <code>hit_delay</code>, com <code>classic_combat</code>, um projétil empurra do mesmo jeito, e o encantamento Repulsão também, sozinho e sem dano</td></tr>

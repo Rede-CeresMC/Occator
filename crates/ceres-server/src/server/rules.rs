@@ -99,6 +99,8 @@ pub(crate) struct WorldRules {
     pub rod_speed: f32,
     pub rod_gravity: f32,
     pub rod_drag: f32,
+    /// the line breaks when the bobber is further than this from who holds the rod
+    pub rod_length: f32,
     /// a bobber that touches the ground stays there until it is reeled in; without it, it goes at once
     pub rod_stays: bool,
     /// everything a player deals is multiplied by this
@@ -140,9 +142,10 @@ impl WorldRules {
             criticals: true,
             classic_combat: false,
             loose_hits: false,
-            rod_speed: 1.1,
-            rod_gravity: 0.03,
-            rod_drag: 0.92,
+            rod_speed: 2.39,
+            rod_gravity: 0.166,
+            rod_drag: 0.91,
+            rod_length: 32.0,
             rod_stays: true,
             damage_factor: 1.0,
             mace_far_damage: 1.0,
@@ -208,6 +211,7 @@ impl WorldRules {
                 "rod_speed" => set!(rod_speed, f.map(|f| f.clamp(0.0, 10.0))),
                 "rod_gravity" => set!(rod_gravity, f.map(|f| f.clamp(0.0, 2.0))),
                 "rod_drag" => set!(rod_drag, f.map(|f| f.clamp(0.0, 1.0))),
+                "rod_length" => set!(rod_length, f.map(|f| f.clamp(1.0, 256.0))),
                 "rod_stays" => set!(rod_stays, b),
                 "damage_factor" => set!(damage_factor, f.map(|f| f.max(0.0))),
                 "mace_far_damage" => set!(mace_far_damage, f.map(|f| f.clamp(0.0, 100.0))),
@@ -252,7 +256,7 @@ impl WorldRules {
             "kb_horizontal": self.kb_horizontal, "kb_vertical": self.kb_vertical, "kb_enchant": self.kb_enchant,
             "knockback": pushes,
             "hit_delay": self.hit_delay, "reach": self.reach, "criticals": self.criticals, "classic_combat": self.classic_combat, "loose_hits": self.loose_hits,
-            "rod_speed": self.rod_speed, "rod_gravity": self.rod_gravity, "rod_drag": self.rod_drag, "rod_stays": self.rod_stays,
+            "rod_speed": self.rod_speed, "rod_gravity": self.rod_gravity, "rod_drag": self.rod_drag, "rod_length": self.rod_length, "rod_stays": self.rod_stays,
             "damage_factor": self.damage_factor, "mace_far_damage": self.mace_far_damage, "anticheat": self.anticheat,
         })
     }

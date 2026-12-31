@@ -600,7 +600,16 @@ pub fn add_projectile(entity_id: i64, kind: &str, pos: [f32; 3], motion: [f32; 3
         w.f32_le(yaw); // head yaw
         w.f32_le(yaw); // body yaw
         w.uvarint(0); // attributes
-        w.uvarint(if potion.is_some() { 2 } else { 1 }); // metadata
+        let hook = kind == "minecraft:fishing_hook";
+        w.uvarint(1 + potion.is_some() as u32 + hook as u32); // metadata
+        if hook {
+            // FLAGS: has collision and gravity. The game moves a hook by itself between what the server
+            // says, and without them it would fall through the ground
+            w.uvarint(0);
+            w.uvarint(7);
+            w.u8(7);
+            w.varlong((1 << 48) | (1 << 49));
+        }
         w.uvarint(5); // OWNER_EID (long)
         w.uvarint(7);
         w.u8(7);

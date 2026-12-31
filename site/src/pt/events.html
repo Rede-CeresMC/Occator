@@ -177,7 +177,7 @@
   <tr><td><code>on_death</code></td><td>prestes a morrer; <code>killer</code> também conta quem empurrou no void</td><td><code>message</code>, <code>keep_inventory</code>, <code>instant_respawn</code>, cancelar (continua vivo)</td></tr>
   <tr><td><code>on_respawn</code></td><td>voltando da morte</td><td><code>world</code>, <code>pos</code>, <code>yaw</code></td></tr>
   <tr><td><code>on_explode</code></td><td>uma explosão vai quebrar blocos</td><td><code>blocks</code> (tire os que devem ficar), cancelar</td></tr>
-  <tr><td><code id="on_projectile_hit">on_projectile_hit</code></td><td>um projétil acertou um jogador (<code>target</code>), um <a href="entities.html#fighters">lutador</a> (<code>target_entity</code>) ou um bloco; <code>shooter</code> é a entidade que atirou, quando foi uma; <code>motion</code> é o movimento que ele tinha</td><td>cancelar (some sem efeito)</td></tr>
+  <tr><td><code id="on_projectile_hit">on_projectile_hit</code></td><td>um projétil acertou um jogador (<code>target</code>), um <a href="entities.html#fighters">lutador</a> (<code>target_entity</code>) ou um bloco; <code>shooter</code> é a entidade que atirou, quando foi uma; <code>motion</code> é o movimento que ele tinha. Também a <code>fishing_rod</code>, quando o anzol vai prender um jogador</td><td>cancelar (some sem efeito)</td></tr>
   <tr><td><code>on_sign</code></td><td>uma placa foi escrita; <code>back</code> diz qual lado</td><td><code>text</code>, cancelar</td></tr>
 </table>
 <pre><code class="language-rust">fn on_damage_event(&amp;mut self, event: &amp;mut DamageEvent) {
@@ -198,7 +198,7 @@
   <tr><td><code>on_gamemode(player, from, to)</code></td><td>o modo de jogo vai mudar</td></tr>
   <tr><td><code>on_container_open(player, block)</code></td><td>um baú, fornalha, bancada… vai abrir</td></tr>
   <tr><td><code>on_container_close(player, block)</code></td><td>aviso: foi fechado</td></tr>
-  <tr><td><code>on_launch(player, projectile)</code></td><td>vai atirar ou jogar (<code>arrow</code>, <code>snowball</code>, <code>ender_pearl</code>, <code>trident</code>, <code>firework_rocket</code>…). Recusado: o item não é gasto</td></tr>
+  <tr><td><code>on_launch(player, projectile)</code></td><td>vai atirar ou jogar (<code>arrow</code>, <code>snowball</code>, <code>ender_pearl</code>, <code>trident</code>, <code>fishing_rod</code>, <code>firework_rocket</code>…). Recusado: o item não é gasto</td></tr>
   <tr><td><code>on_enchant(player, item, level)</code></td><td>escolheu uma opção da mesa de encantar; <code>item</code> já vem como vai ficar</td></tr>
   <tr><td><code>on_bed(player, block)</code></td><td>vai deitar na cama</td></tr>
   <tr><td><code>on_emote(player, emote)</code></td><td>alguém faz um emote (o UUID dele). Recusado: os outros não veem</td></tr>
