@@ -252,12 +252,17 @@ impl Server {
                 p.exhaustion = (p.exhaustion + d * food::exhaustion::SPRINT_PER_BLOCK).min(40.0);
             }
         }
+        let from = p.feet();
         p.ext.velocity = std::array::from_fn(|i| pos[i] - p.pos[i]);
         let was = [p.rot[0], p.rot[1]];
         p.pos = pos;
         p.rot = [pitch, yaw, head_yaw];
         p.ext.trail.put(self.lot, [pos[0], pos[1] - EYE_HEIGHT, pos[2]]);
         let spawned = p.state == State::Spawned;
+        if spawned && (moved || !p.ext.on_ground) {
+            let stopped = tail.as_ref().ok().filter(|t| !t.flags.is_empty()).map(|t| t.has_flag(input_flag::VERTICAL_COLLISION));
+            self.feel_ground(sid, from, stopped);
+        }
         if moved && spawned {
             // as their own game says; one that says nothing (a bot) counts as standing
             let on_ground = tail.as_ref().map_or(true, |t| t.flags.is_empty() || t.has_flag(input_flag::VERTICAL_COLLISION));

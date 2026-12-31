@@ -112,7 +112,10 @@ pub struct Body {
     pub pos: [f64; 3],
     pub yaw: f32,
     pub pitch: f32,
+    /// the feet rest on the top of a block (not a wall touched on the side, not a ceiling)
     pub on_ground: bool,
+    /// times they came down on a block: it changes at each landing, even one too short to be seen
+    pub landings: u32,
     pub sneaking: bool,
     /// drawing a bow or holding up a shield, a trident or a spear
     pub using: bool,
@@ -281,6 +284,7 @@ impl World {
                 yaw: f("yaw") as f32,
                 pitch: f("pitch") as f32,
                 on_ground: b["on_ground"] == true,
+                landings: b["landings"].as_u64().unwrap_or(0) as u32,
                 sneaking: b["sneaking"] == true,
                 using: b["using"] == true,
                 health: f("health") as f32,

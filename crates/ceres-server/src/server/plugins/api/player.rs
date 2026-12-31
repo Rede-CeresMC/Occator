@@ -335,6 +335,7 @@ impl Server {
         });
         v["held_slot"] = json!(p.inventory.held_slot);
         v["ghost"] = json!(p.ext.ghost);
+        v["landings"] = json!(p.ext.landings);
         v["riding"] = json!(p.riding);
         v["device"] = p.ext.device.to_json();
         v["view_distance"] = json!(p.radius);

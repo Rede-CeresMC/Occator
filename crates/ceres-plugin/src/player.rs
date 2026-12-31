@@ -58,7 +58,10 @@ pub struct PlayerInfo {
     pub yaw: f32,
     pub pitch: f32,
     pub velocity: [f64; 3],
+    /// the feet rest on the top of a block (not a wall touched on the side, not a ceiling)
     pub on_ground: bool,
+    /// times they came down on a block: it changes at each landing, even one too short to be seen
+    pub landings: u32,
     pub health: f32,
     pub max_health: f32,
     pub absorption: f32,
@@ -135,6 +138,7 @@ impl Player {
             pitch: f("pitch") as f32,
             velocity: vec3(&v["velocity"]),
             on_ground: b("on_ground"),
+            landings: v["landings"].as_u64().unwrap_or(0) as u32,
             health: f("health") as f32,
             max_health: f("max_health") as f32,
             absorption: f("absorption") as f32,

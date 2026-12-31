@@ -45,8 +45,14 @@ pub(crate) struct PlayerExt {
     pub device: Device,
     /// chunks sent without their small plants
     pub bare: FastSet<(i32, i32)>,
-    /// on the ground, as the server sees it
+    /// the feet rest on a block ([`footing`])
     pub on_ground: bool,
+    /// their game says when something stops them
+    pub tells_ground: bool,
+    /// times they came down on a block
+    pub landings: u32,
+    /// the last landing, until the tick has seen it: the block and the height of the feet
+    pub landed: Option<([i32; 3], f32)>,
     /// movement in the last input (blocks per tick)
     pub velocity: [f32; 3],
     /// ticks of the last clicks (arm swings), for the clicks per second
@@ -184,6 +190,9 @@ impl Default for PlayerExt {
             device: Device::default(),
             bare: FastSet::default(),
             on_ground: true,
+            tells_ground: false,
+            landings: 0,
+            landed: None,
             velocity: [0.0; 3],
             clicks: VecDeque::new(),
             last_attacker: None,

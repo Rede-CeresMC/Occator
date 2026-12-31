@@ -849,10 +849,14 @@ impl Server {
             // Fall tracking in every mode but spectator (the mace smash needs it in creative too);
             // fall damage only in survival / adventure
             if gm != 6 && there {
-                let on_ground = self.gd.is_solid(self.worlds.worlds[world].get_block(feet_block, &self.gd));
                 let tick = self.ticks;
+                // (one who touched the ground and jumped again since the last tick landed too)
+                let (mut on_ground, mut under, mut ground_y) = (false, feet_block, feet_y);
                 if let Some(p) = self.players.get_mut(&sid) {
-                    p.ext.on_ground = on_ground;
+                    on_ground = p.ext.on_ground;
+                    if let Some((block, y)) = p.ext.landed.take() {
+                        (on_ground, under, ground_y) = (true, block, y);
+                    }
                     if tick < p.ext.no_fall_until {
                         p.fall_start_y = None;
                     }
@@ -876,8 +880,9 @@ impl Server {
                     });
                     if let Some((start_y, soft)) = fall {
                         // thrown by the wind: only what they fall below the place of the burst counts
-                        let dist = soft.map_or(start_y, |(y, _)| start_y.min(y)) - feet_y;
-                        self.landing_sound(sid, feet_block, dist);
+                        // (heights come with a rounding: 7 blocks must not count as 6.99)
+                        let dist = ((soft.map_or(start_y, |(y, _)| start_y.min(y)) - ground_y) * 100.0).round() / 100.0;
+                        self.landing_sound(sid, under, dist);
                         if dist > 3.5 && (gm == 0 || gm == 2) {
                             let msg = format!("§c{name} caiu de um lugar alto");
                             // armor does not soften falls (Feather Falling and Protection do)

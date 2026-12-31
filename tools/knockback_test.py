@@ -55,9 +55,9 @@ def pushes(n):
     out = []
     for p, d in b.received[n:]:
         if p == 0x28:
-            _, i = read_uvarint(d, 0)
+            eid, i = read_uvarint(d, 0)
             x, y, z = struct.unpack("<fff", d[i:i + 12])
-            out.append((round(math.hypot(x, z), 3), round(y, 3)))
+            if eid == bid: out.append((round(math.hypot(x, z), 3), round(y, 3)))
     return out
 
 def flashes(n): return sum(1 for p, d in b.received[n:] if p == 0x1b and d[read_uvarint(d, 0)[1]] == 2)
@@ -99,7 +99,7 @@ print("fishing rod")
 stand(b, X + 0.5, Y + 1, Z + 4.5); pump(0.6)
 hp = info(b)["health"]
 n = shot({"id": "fishing_rod"})
-check(pushes(n) == [] and flashes(n) == 0, "with nothing set, it only hooks")
+check(pushes(n) == [] and flashes(n) == 0, f"with nothing set, it only hooks ({pushes(n)}, {flashes(n)})")
 click_air(a); pump(0.3)
 rules(knockback={"fishing_rod": [0.35, 0.4]}, rod_speed=1.6)
 n = shot({"id": "fishing_rod"})

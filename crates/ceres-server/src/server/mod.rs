@@ -49,6 +49,7 @@ mod fishing;
 mod farming;
 mod fireworks;
 mod food;
+mod footing;
 mod frames;
 mod furnace;
 mod trees;
@@ -255,6 +256,7 @@ pub struct Server {
     anticheat: anticheat::Mode,
     /// what the anti-cheat thinks of each block id
     block_kinds: anticheat::Kinds,
+    tops: footing::Tops,
     /// chat messages when someone joins or leaves ("{player}" = the name; None = silent)
     join_message: Option<String>,
     quit_message: Option<String>,
@@ -379,6 +381,7 @@ impl Server {
             default_rules: rules::WorldRules::from_config(&cfg),
             anticheat: anticheat::Mode::parse(&cfg.anticheat).unwrap_or(anticheat::Mode::Alert),
             block_kinds: Default::default(),
+            tops: Default::default(),
             join_message: Some("§e{player} entrou no jogo".into()),
             quit_message: Some("§e{player} saiu do jogo".into()),
             auth_keys,

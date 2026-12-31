@@ -407,7 +407,7 @@ impl Server {
                         let feet = p.feet();
                         let body = json!({
                             "player": p.name, "x": feet[0], "y": feet[1], "z": feet[2], "pitch": p.rot[0], "yaw": p.rot[1],
-                            "on_ground": p.ext.on_ground, "health": p.health, "using": p.bow_since.is_some(), "sneaking": p.actor_state.sneaking,
+                            "on_ground": p.ext.on_ground, "landings": p.ext.landings, "health": p.health, "using": p.bow_since.is_some(), "sneaking": p.actor_state.sneaking,
                             "cps": p.cps(self.ticks), "ping": p.ping(),
                         });
                         (body, feet)
