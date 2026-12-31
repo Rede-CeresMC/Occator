@@ -216,4 +216,4 @@ player.camera_at([0.5, 120.0, 40.5], CameraLook::At([0.5, 70.0, 0.5]), 5.0);</co
   <tr><td><code>player_distance</code></td><td>blocks, for the other players (without it, everyone in the world). Not for fights</td></tr>
   <tr><td><code>particle_distance</code></td><td>blocks, for the particles of plugins</td></tr>
 </table>
-<p><code>player.info()?.raw["device"]</code> tells the device: <code>os</code> (1 Android, 2 iOS, 7 Windows), <code>memory</code> (0 not told, 1 very little to 5 a lot), <code>max_view</code> and <code>graphics</code>.</p>
+<p><code>player.info()?.raw["device"]</code> tells the device: <code>os</code> (1 Android, 2 iOS, 7 Windows), <code>memory</code> (0 not told, 1 very little to 5 a lot), <code>max_view</code>, <code>graphics</code> and <code>gui_scale</code> (0 the largest interface that fits, -1 and -2 smaller).</p>
