@@ -15,6 +15,8 @@ const RESPAWN_SECONDS: u32 = 5;
 const LEVEL: i32 = 0x1000_0000;
 /// to come back after the connection fell
 const AWAY_SECONDS: u32 = 60;
+/// The same when only one team is still here: it does not wait a whole minute for its victory.
+const AWAY_ALONE_SECONDS: u32 = 15;
 const SAFE_SECONDS: u64 = 5;
 const ENDING_SECONDS: u32 = 8;
 /// how long an eliminated team watches before going on to another match
@@ -453,7 +455,9 @@ impl Game {
         m.life = Life::Away(AWAY_SECONDS);
         m.last_hit = None;
         m.shop = None;
-        self.say(&format!("{} §7caiu do servidor e tem §e{AWAY_SECONDS}s §7para voltar.", self.label(i)));
+        self.hurry_away();
+        let Life::Away(left) = self.members[i].life else { return };
+        self.say(&format!("{} §7caiu do servidor e tem §e{left}s §7para voltar.", self.label(i)));
         self.draw_board();
     }
 
@@ -477,6 +481,19 @@ impl Game {
         self.say(&format!("{} §avoltou para a partida.", self.label(i)));
         self.draw_board();
         true
+    }
+
+    /// One team left on the server: those who fell have less time to come back.
+    fn hurry_away(&mut self) {
+        let here = |t: usize| self.members.iter().any(|m| m.team == t && !matches!(m.life, Life::Out | Life::Away(_)));
+        if (0..self.teams.len()).filter(|t| here(*t)).count() != 1 {
+            return;
+        }
+        for m in &mut self.members {
+            if let Life::Away(left) = &mut m.life {
+                *left = (*left).min(AWAY_ALONE_SECONDS);
+            }
+        }
     }
 
     /// Without a bed there is nothing to come back to.
@@ -514,6 +531,7 @@ impl Game {
                 self.members.remove(i);
                 if was_in {
                     self.after_loss(team);
+                    self.hurry_away();
                 }
             }
             _ => {

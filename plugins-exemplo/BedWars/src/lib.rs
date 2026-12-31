@@ -22,6 +22,8 @@ struct BedWars {
     ticks: u64,
     /// so that the maps take turns
     turn: usize,
+    /// world of the next match of each mode, opened ahead
+    ready: BTreeMap<Mode, String>,
     /// mode each player is choosing a map of
     choosing: BTreeMap<String, Mode>,
     /// who is choosing favorites out of a match: the page and what is on it
@@ -161,6 +163,16 @@ impl BedWars {
     }
 
     /// Puts the player in the fullest match still waiting (or the one of `with`), or opens a new one.
+    /// The arena of the next match of this mode, opened in the background while this one is played.
+    fn open_ahead(&mut self, mode: Mode) {
+        let busy = |a: &Arena| self.games.iter().any(|g| g.arena.world == a.world) || self.ready.values().any(|w| *w == a.world);
+        let free: Vec<&Arena> = self.arenas.iter().filter(|a| a.mode == mode && !busy(a)).collect();
+        let Some(next) = free.get((self.turn + 1) % free.len().max(1)) else { return };
+        if World::prepare(&next.world).is_ok() {
+            self.ready.insert(mode, next.world.clone());
+        }
+    }
+
     fn play_alone(&mut self, player: &Player, mode: Mode, map: Option<&str>, with: Option<&Player>) {
         if let Some(g) = self.game_of(player) {
             if !g.is_out(player) {
@@ -182,7 +194,12 @@ impl BedWars {
                     return self.lobby(player);
                 }
                 self.turn += 1;
-                let arena = &free[self.turn % free.len()];
+                // the one that was opened ahead, if it was for this
+                let ready = free.iter().find(|a| self.ready.get(&mode) == Some(&a.world));
+                if ready.is_some() {
+                    self.ready.remove(&mode);
+                }
+                let arena = ready.unwrap_or(&free[self.turn % free.len()]);
                 let min = self.config.min_players.unwrap_or(arena.max_players() / 2);
                 match Game::open(arena, min, self.config.countdown, &self.config.rules) {
                     Ok(mut g) => {
@@ -192,6 +209,7 @@ impl BedWars {
                         let taken = |slot: &u64| self.games.iter().filter(|g| (g.now - self.ticks) % SECOND == slot * STEP).count();
                         g.now = self.ticks + (0..SECOND / STEP).min_by_key(taken).unwrap_or(0) * STEP;
                         self.games.push(g);
+                        self.open_ahead(mode);
                     }
                     Err(e) => {
                         log(&format!("{}: {e}", arena.name));
@@ -406,6 +424,9 @@ impl Plugin for BedWars {
         for p in online_players() {
             self.lobby(&p);
         }
+        for mode in [Mode::Solo, Mode::Duos, Mode::Squads] {
+            self.open_ahead(mode);
+        }
     }
 
     fn on_disable(&mut self) {
@@ -580,7 +601,9 @@ impl Plugin for BedWars {
     }
 
     fn on_item_use(&mut self, player: &Player, item: &str) -> bool {
-        if !OURS.contains(&item) && !item.ends_with("_wool") {
+        // `icons` of the config can turn a control into any other item
+        let ours = OURS.contains(&item) || item.ends_with("_wool") || game::ICONS.with_borrow(|v| v.as_object().is_some_and(|m| m.values().any(|id| id == item)));
+        if !ours {
             return true;
         }
         let Some(key) = player.held_item().and_then(|it| it.tag["bw"].as_str().map(String::from)) else { return true };
