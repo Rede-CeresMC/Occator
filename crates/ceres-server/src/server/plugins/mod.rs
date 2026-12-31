@@ -401,13 +401,28 @@ impl Server {
         // took it is not asked again
         let (id, now) = (held.id, self.ticks);
         if p.ext.refused_use.is_some_and(|(it, at)| it == id && now < at + SAME_TOUCH) {
+            self.give_back_thrown(sid, &item);
             return false;
         }
         let allowed = self.plugins_allow(json!({"event": "item_use", "player": name, "item": item}));
         if let Some(p) = self.players.get_mut(&sid) {
             p.ext.refused_use = (!allowed).then_some((id, now));
         }
+        if !allowed {
+            self.give_back_thrown(sid, &item);
+        }
         allowed
+    }
+
+    /// The game takes what is thrown out of the hand before asking: it is told what is really there.
+    fn give_back_thrown(&mut self, sid: SessionId, item: &str) {
+        if !projectiles::leaves_the_hand(item) {
+            return;
+        }
+        if let Some(p) = self.players.get_mut(&sid) {
+            let slot = (p.inventory.held_slot as usize).min(8);
+            p.out.push(protocol::inventory_slot(protocol::window::INVENTORY as u32, slot as u32, &p.inventory.main[slot]));
+        }
     }
 
     /// "item_drop": the player throws item `id` on the ground. False if a plugin cancelled it.

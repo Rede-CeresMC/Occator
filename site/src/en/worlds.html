@@ -39,6 +39,7 @@
   <tr><td><code>.play_sound(...), .sound_event(...), .sound_of(...), .block_sound(...), .sound_effect(...), .particle(...), .lightning(pos)</code></td><td>for everyone near</td></tr>
   <tr><td><code>.particles(&amp;list)</code></td><td>many particles at once, for whoever is up to 48 blocks away: <code>Particle::new("flame", pos)</code>, <code>Particle::new("minecraft:totem_particle", pos)</code>, <code>Particle::dust(0xff8800, pos)</code> (colored dust), <code>Particle::block("stone", pos)</code> (pieces). <code>.particles_for(&amp;list, Some(&amp;players))</code>: only for these</td></tr>
   <tr><td><code>.clear_entities()</code></td><td>removes items, mobs and projectiles</td></tr>
+  <tr><td><code>.clear_loose(from, to)</code></td><td>removes only what is loose in a box (items, arrows, pearls, experience): one match ends without touching the others in the same world</td></tr>
 </table>
 <h3 id="match">A map for each match</h3>
 <pre><code class="language-rust">// "castle" is the model, never played on

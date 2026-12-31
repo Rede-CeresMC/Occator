@@ -129,6 +129,8 @@ pub(crate) struct Projectile {
     face: [f32; 3],
     /// fireballs: stopped against this player, exploding at this age if nobody hits it before
     waiting: Option<(u32, SessionId)>,
+    /// wind charges: the pearl it burst on
+    pub(crate) met: Option<i64>,
 }
 
 /// ticks a fireball stays against who it hit, to be sent back
@@ -137,6 +139,17 @@ const FIREBALL_WAIT: u32 = 5;
 const FIREBALL_REACH: f32 = 0.6;
 /// side of the box a client can click on a fireball
 const FIREBALL_TARGET: f32 = 1.0;
+/// how close a wind charge passes to a pearl to burst on it
+const PEARL_REACH: f32 = 0.8;
+
+/// How far along this tick (0 to 1) two things that move are closest, and how far from each other.
+fn closest(a: [f32; 3], a_moves: [f32; 3], b: [f32; 3], b_moves: [f32; 3]) -> (f32, f32) {
+    let apart: [f32; 3] = std::array::from_fn(|i| a[i] - b[i]);
+    let closing: [f32; 3] = std::array::from_fn(|i| a_moves[i] - b_moves[i]);
+    let speed = closing.iter().map(|v| v * v).sum::<f32>();
+    let t = if speed < 1e-6 { 0.0 } else { (-(0..3).map(|i| apart[i] * closing[i]).sum::<f32>() / speed).clamp(0.0, 1.0) };
+    (t, (0..3).map(|i| (apart[i] + closing[i] * t).powi(2)).sum::<f32>().sqrt())
+}
 
 impl Projectile {
     pub(crate) fn eid(&self) -> i64 {
@@ -144,6 +157,14 @@ impl Projectile {
     }
     pub(crate) fn at(&self) -> [f32; 3] {
         self.pos
+    }
+    /// The wind of a burst takes a pearl along, on top of where it was going.
+    pub(crate) fn blown(&mut self, by: [f32; 3]) -> Option<(i64, [f32; 3])> {
+        if self.kind != Kind::EnderPearl {
+            return None;
+        }
+        self.motion = std::array::from_fn(|i| self.motion[i] + by[i]);
+        Some((self.entity_id, self.motion))
     }
     /// World, owner, motion and the face of the block it stopped at.
     pub(crate) fn flight(&self) -> (usize, SessionId, [f32; 3], [f32; 3]) {
@@ -164,6 +185,11 @@ fn throwable(name: &str) -> Option<Kind> {
         "minecraft:experience_bottle" => Some(Kind::XpBottle),
         _ => None,
     }
+}
+
+/// Items the game spends by itself as soon as they are thrown.
+pub(crate) fn leaves_the_hand(item: &str) -> bool {
+    item == "minecraft:wind_charge" || throwable(item).is_some()
 }
 
 /// Unit vector of where a player looks.
@@ -219,7 +245,7 @@ impl Server {
         }
         let item = if kind == Kind::Trident { item } else { None };
         self.tell_world(world, &kind.launch_sound(start));
-        self.projectiles.push(Projectile { entity_id: eid, world, kind, owner: sid, from: None, pos: start, motion, age: 0, gravity: kind.gravity(), power, punch, pickup, potion, critical: false, flame: false, stuck: 0, item, dealt: false, pierce: 0, pierced: Vec::new(), speed, spares_owner: if kind == Kind::WindCharge { u32::MAX } else { 5 }, face: [0.0; 3], waiting: None });
+        self.projectiles.push(Projectile { entity_id: eid, world, kind, owner: sid, from: None, pos: start, motion, age: 0, gravity: kind.gravity(), power, punch, pickup, potion, critical: false, flame: false, stuck: 0, item, dealt: false, pierce: 0, pierced: Vec::new(), speed, spares_owner: if kind == Kind::WindCharge { u32::MAX } else { 5 }, face: [0.0; 3], waiting: None, met: None });
     }
 
     /// Click in the air with a throwable: throw it. Returns true when the held item was one.
@@ -396,12 +422,19 @@ impl Server {
             let mut hit: Option<([f32; 3], Option<SessionId>)> = None;
             let mut mob_hit: Option<i64> = None;
             let targets = self.puppet_targets(world, owner, self.projectiles[i].from);
+            // a wind charge also bursts on a pearl in the air (either of them may have moved first this tick)
+            let pearl = if kind == Kind::WindCharge { self.pearl_ahead(i) } else { None };
             // whoever its path could touch this tick
             let half = (0..3).map(|k| motion[k].abs()).fold(0.0, f32::max) / 2.0;
             let near = self.bodies_around(world, std::array::from_fn(|k| from[k] + motion[k] / 2.0), half + 1.0);
             for s in 1..=steps {
                 let t = s as f32 / steps as f32;
                 let at = [from[0] + motion[0] * t, from[1] + motion[1] * t, from[2] + motion[2] * t];
+                if let Some((_, eid)) = pearl.filter(|p| t >= p.0) {
+                    self.projectiles[i].met = Some(eid);
+                    hit = Some((at, None));
+                    break;
+                }
                 // players (not the shooter during the first ticks); a trident that already hit only falls
                 let dealt = self.projectiles[i].dealt;
                 let spares = self.projectiles[i].spares_owner;
@@ -563,6 +596,19 @@ impl Server {
         }
     }
 
+    /// How far along this tick (0 to 1) projectile `i` meets a pearl, and which.
+    fn pearl_ahead(&self, i: usize) -> Option<(f32, i64)> {
+        let me = &self.projectiles[i];
+        let pearls = self.projectiles.iter().enumerate().filter(|(_, p)| p.kind == Kind::EnderPearl && p.world == me.world);
+        let meets = pearls.filter_map(|(n, p)| {
+            // those before it in the list already moved this tick
+            let start = if n < i { std::array::from_fn(|k| p.pos[k] - p.motion[k]) } else { p.pos };
+            let (t, far) = closest(me.pos, me.motion, start, p.motion);
+            (far <= PEARL_REACH).then_some((t, p.entity_id))
+        });
+        meets.min_by(|a, b| a.0.total_cmp(&b.0))
+    }
+
     /// A player hit a fireball or a wind charge: it goes where they look, and is theirs from now on.
     /// False when the entity is neither.
     pub(crate) fn return_fireball(&mut self, sid: SessionId, eid: i64) -> bool {
@@ -611,7 +657,7 @@ impl Server {
         self.thing_flies(eid, world, start, protocol::add_projectile(eid, kind.entity(), start, motion, shooter, None), NO_OWNER);
         self.tell_world(world, &kind.launch_sound(start));
         let gravity = if kind == Kind::Hook { self.rules(world).rod_gravity } else { kind.gravity() };
-        self.projectiles.push(Projectile { entity_id: eid, world, kind, owner: NO_OWNER, from: Some(shooter), pos: start, motion, age: 0, gravity, power: 0, punch: 0, pickup: false, potion: 0, critical: false, flame: false, stuck: 0, item: None, dealt: false, pierce: 0, pierced: Vec::new(), speed, spares_owner: 5, face: [0.0; 3], waiting: None });
+        self.projectiles.push(Projectile { entity_id: eid, world, kind, owner: NO_OWNER, from: Some(shooter), pos: start, motion, age: 0, gravity, power: 0, punch: 0, pickup: false, potion: 0, critical: false, flame: false, stuck: 0, item: None, dealt: false, pierce: 0, pierced: Vec::new(), speed, spares_owner: 5, face: [0.0; 3], waiting: None, met: None });
         self.projectiles.last_mut()
     }
 
@@ -1027,8 +1073,26 @@ impl Server {
             speed,
             spares_owner: 5,
             face: [0.0; 3],
-            waiting: None,
+            waiting: None, met: None,
         });
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::closest;
+
+    #[test]
+    fn a_wind_charge_meets_the_pearl_it_chases() {
+        // two blocks behind, 0.75 faster: not in this tick
+        let (t, far) = closest([0.0; 3], [2.25, 0.0, 0.0], [2.0, 0.0, 0.0], [1.5, 0.0, 0.0]);
+        assert!(t == 1.0 && (far - 1.25).abs() < 1e-5, "{t} {far}");
+        // half a block behind: it passes through it
+        let (t, far) = closest([0.0; 3], [2.25, 0.0, 0.0], [0.5, 0.3, 0.0], [1.5, 0.0, 0.0]);
+        assert!((t - 0.6667).abs() < 1e-3 && (far - 0.3).abs() < 1e-5, "{t} {far}");
+        // crossing: both at the same place half way
+        let (t, far) = closest([-1.0, 0.0, 0.0], [2.0, 0.0, 0.0], [0.0, -1.0, 0.0], [0.0, 2.0, 0.0]);
+        assert!((t - 0.5).abs() < 1e-5 && far < 1e-5, "{t} {far}");
     }
 }

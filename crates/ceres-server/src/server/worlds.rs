@@ -37,6 +37,22 @@ impl Server {
         self.falling.retain(|e| e.world != world);
     }
 
+    /// Removes what is loose in a box (items, experience, arrows, pearls, falling blocks), both corners
+    /// included, and what its liquids were about to do. Mobs and what plugins put there stay. For a map with
+    /// many matches: one ends without touching the others.
+    pub(crate) fn clear_loose(&mut self, world: usize, lo: [i32; 3], hi: [i32; 3]) -> usize {
+        let within = |w: usize, p: [f32; 3]| w == world && (0..3).all(|i| p[i] >= lo[i] as f32 && p[i] < hi[i] as f32 + 1.0);
+        let mut gone = Vec::new();
+        self.items.retain(|e| !within(e.world, e.pos) || { gone.push(e.entity_id); false });
+        self.xp_orbs.retain(|e| !within(e.world, e.at()) || { gone.push(e.entity_id); false });
+        self.projectiles.retain(|e| !within(e.world, e.at()) || { gone.push(e.eid()); false });
+        self.mob_projectiles.retain(|e| !within(e.world, e.pos) || { gone.push(e.entity_id); false });
+        self.falling.retain(|e| !within(e.world, e.at()) || { gone.push(e.eid()); false });
+        self.liquid_queue.retain(|(w, p), _| !within(*w, p.map(|v| v as f32)));
+        gone.iter().for_each(|eid| self.thing_goes(*eid));
+        gone.len()
+    }
+
     /// Forgets what the server was about to do in a world (liquids, redstone, furnaces...).
     fn forget_world_work(&mut self, world: usize) {
         self.liquid_queue.retain(|k, _| k.0 != world);

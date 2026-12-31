@@ -326,6 +326,14 @@ impl World {
         let _ = self.ask("world.clear_entities", json!({}));
     }
 
+    /// Removes what is loose in a box, both corners included: items, experience, arrows, pearls and falling
+    /// blocks, and what its liquids were about to do. Mobs, players and the entities of plugins stay. For a
+    /// world with many matches at once: one ends without touching the others. Returns how many went.
+    pub fn clear_loose(&self, from: [i32; 3], to: [i32; 3]) -> u32 {
+        let p = |p: [i32; 3]| json!({"x": p[0], "y": p[1], "z": p[2]});
+        self.ask("world.clear_entities", json!({"from": p(from), "to": p(to)})).ok().and_then(|v| v["cleared"].as_u64()).unwrap_or(0) as u32
+    }
+
     /// Name of a block ("minecraft:stone"); None when the world is not loaded.
     pub fn block(&self, x: i32, y: i32, z: i32) -> Option<String> {
         self.ask("block.get", json!({"x": x, "y": y, "z": z})).ok()?["block"].as_str().map(String::from)

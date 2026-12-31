@@ -383,7 +383,15 @@ impl Server {
         match op {
             "world.unload" => self.unload_world(world)?,
             "world.reset" => self.reset_world(world)?,
-            "world.clear_entities" => self.clear_entities(world),
+            // all of it, or with {"from": {x,y,z}, "to": {x,y,z}} only what is loose in that box
+            "world.clear_entities" => match (block_pos(&a["from"]), block_pos(&a["to"])) {
+                (Ok(p), Ok(q)) => {
+                    let cleared = self.clear_loose(world, std::array::from_fn(|i| p[i].min(q[i])), std::array::from_fn(|i| p[i].max(q[i])));
+                    return Ok(json!({"cleared": cleared}));
+                }
+                _ if a["from"].is_null() && a["to"].is_null() => self.clear_entities(world),
+                _ => return Err("bad box".into()),
+            },
             "world.get" => {
                 let w = &self.worlds.worlds[world];
                 let players: Vec<&str> = self

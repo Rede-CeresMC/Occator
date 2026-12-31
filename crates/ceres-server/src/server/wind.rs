@@ -60,6 +60,7 @@ impl Server {
                 self.tell_puppet_hit(eid, &src, DAMAGE, plus(push, gust), serde_json::json!({}));
             }
         }
+        self.blow_pearls(pr, at);
         // a world that says how it pushes: up for everyone, sideways more at the edge
         let set = rules.push_of(Pusher::WindCharge);
         let set = |feet: [f32; 3]| set.map(|[side, up]| [(feet[0] - at[0]) * side / 2.0, up, (feet[2] - at[2]) * side / 2.0]);
@@ -107,6 +108,27 @@ impl Server {
                     });
                 }
             }
+        }
+    }
+
+    /// Pearls in the air fly on with the wind: one hit from below goes up, and takes its thrower there.
+    fn blow_pearls(&mut self, pr: &Projectile, at: [f32; 3]) {
+        let (world, _, motion, _) = pr.flight();
+        let speed = motion.iter().map(|v| v * v).sum::<f32>().sqrt().max(0.01);
+        let mut told = Vec::new();
+        for p in self.projectiles.iter_mut().filter(|p| p.world == world) {
+            let away: [f32; 3] = std::array::from_fn(|i| p.at()[i] - at[i]);
+            let far = away.iter().map(|v| v * v).sum::<f32>().sqrt();
+            // hit in full it goes where the charge was going; beside a burst, away from it
+            let by = match pr.met == Some(p.eid()) {
+                true => motion.map(|v| v / speed * STRENGTH),
+                false if far < REACH => away.map(|v| v / far.max(0.01) * STRENGTH * (1.0 - far / REACH)),
+                false => continue,
+            };
+            told.extend(p.blown(by));
+        }
+        for (eid, motion) in told {
+            self.tell_thing(eid, &protocol::set_actor_motion(eid, motion));
         }
     }
 

@@ -79,7 +79,7 @@ impl Server {
             "world.set" => list(a.get_mut("fields").and_then(|f| f.get_mut("spawn")), o),
             "world.particles" => each(a.get_mut("particles")).for_each(|p| fields(p, o)),
             "player.show_blocks" | "block.set_many" => each(a.get_mut("blocks")).for_each(|b| list(Some(b), o)),
-            "block.fill" | "block.save_area" | "block.read" => {
+            "block.fill" | "block.save_area" | "block.read" | "world.clear_entities" => {
                 for k in ["from", "to"] {
                     a.get_mut(k).into_iter().for_each(|c| fields(c, o));
                 }

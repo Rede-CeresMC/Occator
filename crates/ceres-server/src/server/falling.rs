@@ -17,6 +17,15 @@ pub(crate) struct FallingBlock {
     age: u32,
 }
 
+impl FallingBlock {
+    pub(crate) fn eid(&self) -> i64 {
+        self.entity_id
+    }
+    pub(crate) fn at(&self) -> [f32; 3] {
+        self.pos
+    }
+}
+
 pub(crate) fn has_gravity(name: &str) -> bool {
     matches!(
         name,

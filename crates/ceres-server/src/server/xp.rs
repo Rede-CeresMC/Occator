@@ -17,6 +17,12 @@ pub(crate) struct XpOrb {
     age: u32,
 }
 
+impl XpOrb {
+    pub(crate) fn at(&self) -> [f32; 3] {
+        self.pos
+    }
+}
+
 /// Points needed to go from `level` to the next one.
 pub(crate) fn points_for_level(level: u32) -> u32 {
     match level {
