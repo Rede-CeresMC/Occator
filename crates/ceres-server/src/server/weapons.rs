@@ -28,6 +28,16 @@ const SMASH_RADIUS: f32 = 2.5;
 /// blocks each level of Wind Burst throws the attacker up
 const WIND_BURST_HEIGHT: f32 = 8.0;
 
+/// The sound of a crossbow being pulled or done loading: Quick Charge has its own.
+fn crossbow_sound(item: &ItemDesc, loaded: bool) -> &'static str {
+    match (blocks::enchant_level(item, ENCHANT_QUICK_CHARGE) > 0, loaded) {
+        (false, false) => "crossbow.loading.start",
+        (false, true) => "crossbow.loading.end",
+        (true, false) => "crossbow.quick_charge.start",
+        (true, true) => "crossbow.quick_charge.end",
+    }
+}
+
 /// Ticks to load a crossbow.
 fn crossbow_charge_ticks(item: &ItemDesc) -> u64 {
     let qc = blocks::enchant_level(item, ENCHANT_QUICK_CHARGE) as u64;
@@ -117,7 +127,7 @@ impl Server {
                         p.bow_since = Some(ticks);
                         let at = p.pos;
                         let world = p.world;
-                        self.tell_world(world, &protocol::level_sound_event("crossbow.loading.start", at, -1));
+                        self.tell_world(world, &protocol::level_sound_event(crossbow_sound(&held, false), at, -1));
                     }
                 }
                 true
@@ -196,8 +206,9 @@ impl Server {
                 self.broadcast_equipment(sid);
             }
             durability::set_item_field(&mut crossbow, "chargedItem", Some(Tag::Compound(fields)));
+            let sound = crossbow_sound(&crossbow, true);
             self.set_held(sid, crossbow);
-            self.tell_world(world, &protocol::level_sound_event("crossbow.loading.end", at, -1));
+            self.tell_world(world, &protocol::level_sound_event(sound, at, -1));
             return;
         }
         let arrow_slot = p.inventory.main.iter().position(|it| !it.is_empty() && self.gd.items_by_id.get(&it.id).is_some_and(|i| i.name == "minecraft:arrow"));
@@ -228,8 +239,9 @@ impl Server {
             ("WasPickedUp".into(), Tag::Byte(0)),
         ]);
         durability::set_item_field(&mut crossbow, "chargedItem", Some(charged));
+        let sound = crossbow_sound(&crossbow, true);
         self.set_held(sid, crossbow);
-        self.tell_world(world, &protocol::level_sound_event("crossbow.loading.end", at, -1));
+        self.tell_world(world, &protocol::level_sound_event(sound, at, -1));
     }
 
     fn fire_crossbow(&mut self, sid: SessionId, mut crossbow: ItemDesc) {
