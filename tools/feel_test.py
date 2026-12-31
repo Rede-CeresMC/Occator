@@ -102,7 +102,7 @@ a.send(uvarint(0x2f) + bytes([1, 1]) + b"\x00"); pump(0.2)
 api("block.set", world=W, x=X + 1, y=Y + 1, z=Z + 2, block="air")
 
 print("ghost")
-api("player.set", player=b.name, fields={"ghost": True})
+api("player.set", player=b.name, fields={"ghost": True, "health": 20})
 stand(a, X + 2.5, Y + 1, Z + 0.5)
 eid = info(b)["entity"]
 touch(a, eid)

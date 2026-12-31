@@ -76,8 +76,7 @@ def hits(c, n, eid):
     return seen.count(4), seen.count(5)
 
 ITEM = struct.pack("<hH", 0, 0) + uvarint(0) + bytes(1) + uvarint(0) + uvarint(0)
-# 1.26.50 writes the action without a sign
-CLICK_AIR = (uvarint if os.environ.get("CERES_PROTOCOL") == "2193" else svarint)(1)
+CLICK_AIR = svarint(1)
 def use(c):
     c.send(uvarint(0x1e) + svarint(0) + bytes(1) + uvarint(2) + uvarint(0) + CLICK_AIR + bytes([1]) + svarint(0) * 3 + bytes([255])
            + svarint(0) + bytes(1) + ITEM + struct.pack("<fff", *c.pos) + bytes(12) + uvarint(0) + bytes([1, 0]))

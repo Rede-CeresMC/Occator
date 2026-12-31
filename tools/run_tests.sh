@@ -154,6 +154,7 @@ TESTS=(
     "knockback_test.py"
     "weapons_test.py"
     "smash_test.py"
+    "sounds_test.py"
     "sleep_test.py"
     "hopper_test.py"
     "potions_test.py"

@@ -41,7 +41,7 @@ def stand(bot, x, y, z, yaw=0.0, pitch=0.0):
 
 def click_air(bot):
     item = struct.pack("<hH", 0, 0) + uvarint(0) + bytes(1) + uvarint(0) + uvarint(0)
-    data = (uvarint if os.environ.get("CERES_PROTOCOL") == "2193" else svarint)(1) + bytes([1]) + svarint(0) * 3 + bytes([255]) + svarint(0) + bytes(1) + item
+    data = svarint(1) + bytes([1]) + svarint(0) * 3 + bytes([255]) + svarint(0) + bytes(1) + item
     data += struct.pack("<fff", *bot.pos) + struct.pack("<fff", 0, 0, 0) + uvarint(0) + bytes([1, 0])
     bot.send(uvarint(0x1e) + svarint(0) + bytes(1) + uvarint(2) + uvarint(0) + data)
 
