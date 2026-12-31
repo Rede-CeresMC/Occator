@@ -10,6 +10,8 @@ pub const STEP: u64 = 2;
 pub const SECOND: u64 = 20;
 
 const RESPAWN_SECONDS: u32 = 5;
+/// How loud a "levelup" is, for each five levels.
+const LEVEL: i32 = 0x1000_0000;
 /// to come back after the connection fell
 const AWAY_SECONDS: u32 = 60;
 const SAFE_SECONDS: u64 = 5;
@@ -653,7 +655,14 @@ impl Game {
                 }
                 if n <= 5 {
                     self.title(&format!("§c{n}"), "§ePrepare-se!");
-                    self.sound("note.pling", 1.0);
+                }
+                if n <= 10 {
+                    // a pling that climbs to the start
+                    let pitch = 0.5 + (10 - n) as f32 * 0.07;
+                    let note = (12.0 + 12.0 * pitch.log2()).round() as i32;
+                    for m in &self.members {
+                        m.player.sound_event("note", 15 << 8 | note);
+                    }
                 }
                 Some(n - 1)
             }
@@ -816,7 +825,9 @@ impl Game {
                 let what = format!("{}Geradores de {}", kind.color(), kind.name(1));
                 self.say(&format!("{what} §eagora são nível §c{}§e!", roman(level)));
                 self.title(&format!("{}§l{} {}", kind.color(), kind.name(1), roman(level)), "§eGeradores melhorados!");
-                self.sound("random.levelup", 1.0);
+                for m in &self.members {
+                    m.player.sound_event("levelup", LEVEL * 3);
+                }
             }
             Event::BedsGone => {
                 for t in 0..self.teams.len() {
@@ -853,6 +864,7 @@ impl Game {
                 self.members[i].player.send_title_timed("§c§lVOCÊ MORREU!", &format!("§fRessurgindo em §e{}§f segundo{}...", left - 1, plural(left - 1)), 0, 25, 0);
             } else {
                 self.enter(i, true);
+                self.world.sound_effect(self.arena.teams[self.members[i].team].respawn.pos, "enderman_teleport");
                 self.members[i].player.send_title_timed("§a§lRESSURGIDO!", "§7Proteja sua cama!", 5, 30, 5);
             }
         }
@@ -1035,10 +1047,14 @@ impl Game {
                 50,
                 10,
             );
-            m.player.play_sound("mob.endermen.portal", 1.0, 1.0);
+        }
+        for m in &self.members {
+            m.player.sound_effect("orb");
         }
         victim.send_message(&format!("§cVocê disparou uma armadilha: §f{}§c!", shop::TRAPS[trap].name));
-        victim.play_sound("mob.blaze.shoot", 1.0, 1.0);
+        if let Some(info) = victim.info() {
+            self.world.sound_effect(info.pos, "blaze_shoot");
+        }
     }
 
     fn tick_border(&mut self, seen: &[Option<PlayerInfo>]) {
@@ -1443,6 +1459,9 @@ impl Game {
         m.shop = None;
         m.tools = lower(m.tools);
         let player = m.player.clone();
+        if let Some(info) = player.info() {
+            self.world.sound_of(info.pos, "player", "fall.big");
+        }
         self.wait_above(i);
         player.add_effect("blindness", 1, Some(2), false);
         if last {
@@ -1534,14 +1553,20 @@ impl Game {
             if won {
                 self.results.push((m.player.name.clone(), "wins"));
             }
-            let (title, sound) = match winner {
-                Some(_) if won => ("§6§lVITÓRIA!", "random.totem"),
-                Some(_) => ("§c§lDERROTA", "beacon.deactivate"),
-                None => ("§e§lEMPATE", "random.levelup"),
+            let title = match winner {
+                Some(_) if won => "§6§lVITÓRIA!",
+                Some(_) => "§c§lDERROTA",
+                None => "§e§lEMPATE",
             };
             m.player.close_menu();
             m.player.send_title_timed(title, "§7Voltando ao lobby em instantes...", 5, 80, 20);
-            m.player.play_sound(sound, 1.0, 1.0);
+            if won {
+                m.player.sound_event("levelup", LEVEL * 4);
+                m.player.sound_event("launch", -1);
+                m.player.sound_event("blast", -1);
+            } else {
+                m.player.play_sound(if winner.is_some() { "beacon.deactivate" } else { "random.levelup" }, 1.0, 1.0);
+            }
             m.player.clear_inventory();
             if let Life::Respawning(_) = m.life {
                 let spot = self.arena.teams[m.team].respawn;
@@ -1599,6 +1624,7 @@ impl Game {
     }
 
     fn open_shop(&mut self, i: usize, category: Option<usize>) {
+        self.members[i].player.sound_effect("click");
         let slots = self.shop_slots(i, category);
         let title = if category.is_some() { "§8Loja de Itens" } else { "§8Upgrades" };
         let mut menu = Menu::new("shop", title, MenuSize::DoubleChest);
@@ -1674,9 +1700,10 @@ impl Game {
         match done {
             Err(why) => {
                 player.send_message(&format!("§c{why}"));
-                player.play_sound("note.bass", 1.0, 0.8);
+                player.sound_effect("door_bump");
             }
-            Ok(()) => player.play_sound("random.orb", 1.0, 1.4),
+            Ok(()) if matches!(click, Click::Upgrade(_)) => player.sound_event("levelup", LEVEL * 2),
+            Ok(()) => player.sound_effect("orb"),
         }
         self.redraw_shop(i, category);
         // teammates looking at the same upgrades see them change
@@ -1845,7 +1872,6 @@ impl Game {
                 player.shoot_with_gravity("fireball", 1.5, 0.002);
                 self.members[i].no_fall_until = self.now + 5 * SECOND;
                 self.members[i].safe_until = 0;
-                player.play_sound("mob.blaze.shoot", 1.0, 1.0);
             }
             "bridge_egg" => {
                 let Some(entity) = player.shoot_with_gravity("egg", 1.5, 0.005) else { return };
@@ -1857,7 +1883,7 @@ impl Game {
                 let len = (dir[0].powi(2) + up * up + dir[2].powi(2)).sqrt();
                 player.launch([dir[0] / len * 1.7, up / len * 1.7, dir[2] / len * 1.7], 100);
                 self.members[i].no_fall_until = self.now + 5 * SECOND;
-                self.world.play_sound(info.pos, "mob.blaze.shoot", 1.0, 1.0);
+                self.world.sound_effect(info.pos, "blaze_shoot");
             }
             "phantom" => {
                 player.set(json!({"may_fly": true, "flying": true}));
@@ -1904,7 +1930,7 @@ impl Game {
             "checkpoint" => {
                 let spot = self.arena.teams[self.members[i].team].respawn;
                 player.teleport_to(&self.world, spot.pos, spot.yaw, spot.pitch);
-                player.play_sound("mob.endermen.portal", 1.0, 1.0);
+                self.world.sound_effect(spot.pos, "enderman_teleport");
             }
             _ => return false,
         }
@@ -1936,7 +1962,7 @@ impl Game {
             self.did(i, "item_launchpad");
             self.members[i].no_fall_until = self.now + 5 * SECOND;
             self.members[i].ready_at.insert("pad", self.now + 30);
-            self.world.play_sound(info.pos, "mob.blaze.shoot", 1.0, 1.2);
+            self.world.sound_effect(info.pos, "blaze_shoot");
         }
     }
 
@@ -1952,7 +1978,7 @@ impl Game {
             let pos = [at[0] as f64 + 0.5, at[1] as f64, at[2] as f64 + 0.5];
             let tnt = Entity::of_type("minecraft:tnt").fuse(TNT_FUSE as u32).name("§c3.0").spawn(&self.world, pos);
             if let Ok(entity) = tnt {
-                self.world.play_sound(pos, "random.fuse", 1.0, 1.0);
+                self.world.sound_effect(pos, "fuse");
                 self.tnts.push(Tnt { entity, pos, fall: 0.0, at: self.now + TNT_FUSE, owner });
             }
         }

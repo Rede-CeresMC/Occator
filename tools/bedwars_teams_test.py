@@ -112,5 +112,16 @@ n = len(a.received)
 other = next(x for x in blue if x is not victim)
 command(other, "/bw sair", 0.6)
 check(said(a, n, "FIM DE JOGO") or other is a, "with nobody left the other team wins")
+def heard(*who):
+    """Every sound of the game the bots heard: names of events, (name, data) and numbers of effects."""
+    out = set()
+    for c in who:
+        for p, d in c.received:
+            if p == 0x7b:
+                ln, i = read_uvarint(d, 0); z, _ = read_uvarint(d, i + ln + 12); name = d[i:i + ln].decode()
+                out |= {name, (name, (z >> 1) ^ -(z & 1))}
+            elif p == 0x19: out.add(read_uvarint(d, 0)[0] >> 1)
+    return out
+check({("levelup", 4 << 28), "launch", "blast"} <= heard(a, other), "and the winners hear fireworks")
 print("PASS" if ok else "FAILED")
 sys.exit(0 if ok else 1)

@@ -126,6 +126,17 @@ def npc(c, text, near):
     if best: spots[best[1]] = best[2]
     return best and best[1]
 
+def heard(*who):
+    """Every sound of the game the bots heard: names of events, (name, data) and numbers of effects."""
+    out = set()
+    for c in who:
+        for p, d in c.received:
+            if p == 0x7b:
+                ln, i = read_uvarint(d, 0); z, _ = read_uvarint(d, i + ln + 12); name = d[i:i + ln].decode()
+                out |= {name, (name, (z >> 1) ^ -(z & 1))}
+            elif p == 0x19: out.add(read_uvarint(d, 0)[0] >> 1)
+    return out
+
 def team_of(c):
     tag = info(c)["nametag"]
     codes = {"red": "§c", "blue": "§9", "green": "§2", "yellow": "§e", "cyan": "§3", "white": "§f", "pink": "§d", "gray": "§8", "orange": "§6",
@@ -418,5 +429,8 @@ if not REAL and not globals().get("TEAMS"):
     api("player.kill", player=b.name); pump(15)
     check(info(b)["world"] == "world", "it ended")
     check((numbers(a), numbers(b)) == before, "and the numbers are the same")
+s = heard(a, b)
+check({("note", 15 << 8 | n) for n in (12, 13, 14)} <= s, f"the countdown climbs, note by note {sorted(x[1] & 255 for x in s if isinstance(x, tuple) and x[0] == 'note')}")
+check({"fall.big", 1000, 1009, 1018, 1051} <= s, f"a death, the shop, a launch, coming back and a purchase sound as in the game ({ {'fall.big', 1000, 1009, 1018, 1051} - s})")
 print("PASS" if ok else "FAILED")
 sys.exit(0 if ok else 1)
