@@ -197,9 +197,12 @@ impl Permissions {
     }
 
     /// `plugin` decides what a player may do, on top of the groups of the file (replaces what it
-    /// gave before; empty takes it back).
-    pub(crate) fn grant(&mut self, plugin: &str, player: &str, nodes: Vec<String>) {
+    /// gave before; empty takes it back). False when it had already given exactly this.
+    pub(crate) fn grant(&mut self, plugin: &str, player: &str, nodes: Vec<String>) -> bool {
         let key = player.to_ascii_lowercase();
+        if self.granted.get(&key).and_then(|g| g.get(plugin)).map_or(nodes.is_empty(), |had| *had == nodes) {
+            return false;
+        }
         self.cache.remove(&key);
         let given = self.granted.entry(key.clone()).or_default();
         if nodes.is_empty() {
@@ -210,6 +213,7 @@ impl Permissions {
         if given.is_empty() {
             self.granted.remove(&key);
         }
+        true
     }
 
     /// The plugin stopped: nothing it gave stays.

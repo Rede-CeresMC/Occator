@@ -8,6 +8,7 @@
   <tr><th>Método</th><th>O que faz</th></tr>
   <tr><td><code>World::create(name, Generator::Void)</code></td><td>cria e abre um mundo: <code>Void</code> (uma pequena plataforma), <code>Flat</code> ou <code>Normal(semente)</code></td></tr>
   <tr><td><code>World::load(name, autosave)</code></td><td>abre uma pasta de <code>worlds/</code>; com <code>autosave</code> falso nada é gravado no disco</td></tr>
+  <tr><td><code>World::prepare(nome)</code></td><td>começa a abrir uma pasta em outra thread: chamado alguns segundos antes do <code>load</code>, quem está nos outros mundos não sente um mapa grande abrindo</td></tr>
   <tr><td><code>World::loaded()</code></td><td>os mundos abertos</td></tr>
   <tr><td><code>.copy_to(name)</code></td><td>copia um mundo <strong>fechado</strong> para outra pasta</td></tr>
   <tr><td><code>.reset()</code></td><td>volta ao que está no disco, com os jogadores dentro</td></tr>

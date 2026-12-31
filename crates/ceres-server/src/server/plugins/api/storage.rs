@@ -1,6 +1,7 @@
 //! `file.*`: files of the plugin, only inside `plugin_data/<Plugin>/`.
 
 use super::*;
+use crate::server::disk::disk;
 
 const ROOT: &str = "plugin_data";
 const MAX_FILE: usize = 4 * 1024 * 1024;
@@ -36,23 +37,28 @@ pub(super) fn file_api(plugin: &str, op: &str, a: &Value) -> Result<Value, Strin
     let file = a["file"].as_str().unwrap_or_default();
     let path = open_path(plugin, file, op == "file.list")?;
     let err = |e: std::io::Error| format!("{file}: {e}");
+    // these look at the folder itself
+    if matches!(op, "file.png" | "file.delete" | "file.list") {
+        disk().flush();
+    }
     match op {
-        "file.read" => match std::fs::read_to_string(&path) {
+        "file.read" => match read_text(&path) {
             Ok(text) => Ok(json!({"text": text})),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(json!({"text": Value::Null})),
             Err(e) => Err(err(e)),
         },
+        // the thread of the files writes it: a save of many players takes nothing from the tick.
+        // When the last one failed (a full disk) it is done here, so that the plugin hears of it.
         "file.write" => {
             let text = a["text"].as_str().ok_or("no text")?;
             if text.len() > MAX_FILE {
                 return Err(format!("{file}: more than {MAX_FILE} bytes"));
             }
-            if let Some(dir) = path.parent() {
-                std::fs::create_dir_all(dir).map_err(err)?;
+            if disk().failing() {
+                disk().write_now(&path, text.as_bytes()).map_err(err)?;
+            } else {
+                disk().write(path, text.into());
             }
-            let mut tmp = path.clone().into_os_string();
-            tmp.push(".tmp");
-            std::fs::write(&tmp, text).and_then(|()| std::fs::rename(&tmp, &path)).map_err(err)?;
             Ok(json!({"ok": true}))
         }
         // a picture of the plugin, as RGBA
@@ -61,6 +67,8 @@ pub(super) fn file_api(plugin: &str, op: &str, a: &Value) -> Result<Value, Strin
             let (w, h, pixels) = crate::server::png::decode(&std::fs::read(&path).map_err(err)?)?;
             Ok(json!({"width": w, "height": h, "pixels": base64::engine::general_purpose::STANDARD.encode(pixels)}))
         }
+        // the plugin may have just written what replaces it
+        "file.delete" if disk().failing() => Err(format!("{file}: the disk is not taking files")),
         "file.delete" => match std::fs::remove_file(&path) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(err(e)),
             _ => Ok(json!({"ok": true})),
@@ -77,5 +85,13 @@ pub(super) fn file_api(plugin: &str, op: &str, a: &Value) -> Result<Value, Strin
             Ok(json!({"files": files}))
         }
         _ => Err(format!("unknown request {op}")),
+    }
+}
+
+/// The newest text of a file, written already or still waiting.
+fn read_text(path: &Path) -> std::io::Result<String> {
+    match disk().waiting(path) {
+        Some(bytes) => String::from_utf8(bytes.to_vec()).map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e)),
+        None => std::fs::read_to_string(path),
     }
 }

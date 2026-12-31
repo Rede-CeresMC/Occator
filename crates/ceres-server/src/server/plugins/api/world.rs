@@ -368,6 +368,8 @@ impl Server {
                 }
                 return Ok(json!({"ok": true}));
             }
+            // another thread opens it: `world.load` then takes no time, or waits for what is left
+            "world.prepare" => return self.worlds.open_aside(&name).map(|()| json!({"ok": true})),
             "world.copy" => {
                 let to = a["to"].as_str().unwrap_or_default();
                 self.disk.flush();

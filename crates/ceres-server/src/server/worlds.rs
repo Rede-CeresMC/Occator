@@ -115,9 +115,17 @@ impl Server {
             match done {
                 Ok(_) => {
                     self.world_news(&folder, true);
-                    self.broadcast_available_commands();
+                    // a folder that was just copied there: its name was in no list yet
+                    if self.awaiting_world.iter().any(|w| w.folder == folder) {
+                        self.broadcast_available_commands();
+                    }
                 }
-                Err(e) => failed.push((folder, e)),
+                Err(e) => {
+                    if !self.awaiting_world.iter().any(|w| w.folder == folder) {
+                        eprintln!("[Worlds] {folder}: {e}");
+                    }
+                    failed.push((folder, e));
+                }
             }
         }
         if self.awaiting_world.is_empty() {

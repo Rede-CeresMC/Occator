@@ -82,23 +82,26 @@ pub struct CommandSpec {
 
 /// AvailableCommandsPacket. `enums` are (name, values) pairs referenced by ParamType::Enum.
 pub fn available_commands(commands: &[CommandSpec], enums: &[(String, Vec<String>)]) -> Vec<u8> {
+    // only the lists of what these commands take: the items alone are thousands of names
+    let used: std::collections::HashSet<&str> = commands
+        .iter()
+        .flat_map(|c| c.overloads.iter().flatten())
+        .filter_map(|p| if let ParamType::Enum(e) = &p.ty { Some(e.as_str()) } else { None })
+        .collect();
     // one shared string table for every enum value
-    let mut values: Vec<String> = Vec::new();
-    let mut enum_indexes: Vec<(String, Vec<u32>)> = Vec::new();
-    for (name, vals) in enums {
-        let idx = vals
-            .iter()
-            .map(|v| match values.iter().position(|x| x == v) {
-                Some(i) => i as u32,
-                None => {
-                    values.push(v.clone());
-                    (values.len() - 1) as u32
-                }
+    let mut values: Vec<&str> = Vec::new();
+    let mut place: std::collections::HashMap<&str, u32> = Default::default();
+    let mut enum_indexes: Vec<(&str, Vec<u32>)> = Vec::new();
+    for (name, vals) in enums.iter().filter(|(n, _)| used.contains(n.as_str())) {
+        let mut index = |v| {
+            *place.entry(v).or_insert_with(|| {
+                values.push(v);
+                values.len() as u32 - 1
             })
-            .collect();
-        enum_indexes.push((name.clone(), idx));
+        };
+        enum_indexes.push((name, vals.iter().map(|v| index(v.as_str())).collect()));
     }
-    let enum_index = |name: &str| enum_indexes.iter().position(|(n, _)| n == name).unwrap_or(0) as u32;
+    let enum_index = |name: &str| enum_indexes.iter().position(|(n, _)| *n == name).unwrap_or(0) as u32;
 
     packet(AVAILABLE_COMMANDS, |w| {
         w.uvarint(values.len() as u32);

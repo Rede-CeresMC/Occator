@@ -236,6 +236,12 @@ impl World {
         w.ask("world.load", json!({"autosave": autosave})).map(|_| w)
     }
 
+    /// Starts opening a world folder in the background. A big map takes a while to open: with this
+    /// called some seconds before, [`World::load`] finds it ready and the game does not stop for it.
+    pub fn prepare(name: &str) -> Result<(), String> {
+        World::new(name).ask("world.prepare", json!({})).map(|_| ())
+    }
+
     /// Copies a world that is not loaded to a new folder.
     pub fn copy_to(&self, name: &str) -> Result<World, String> {
         self.ask("world.copy", json!({"to": name})).map(|_| World::new(name))

@@ -330,7 +330,7 @@ pub struct Server {
     brewers: HashMap<(usize, [i32; 3]), brewing::BrewingState>,
     metrics: metrics::Metrics,
     recorder: Option<recorder::Recorder>,
-    disk: disk::Disk,
+    disk: &'static disk::Disk,
     /// blocks that react to random ticks
     growing: ceres_codec::FastSet<i32>,
     started_at: Instant,
@@ -427,7 +427,7 @@ impl Server {
             brewers: HashMap::new(),
             metrics: metrics::Metrics::new(metrics_file.as_deref()),
             recorder: recorder::Recorder::from_env(),
-            disk: disk::Disk::new(),
+            disk: disk::disk(),
             growing: Default::default(),
             started_at: Instant::now(),
             now: Instant::now(),

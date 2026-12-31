@@ -25,7 +25,7 @@ pub(super) fn skin_of_files(plugin: &str, a: &Value) -> Result<Vec<u8>, String> 
     let b64 = base64::engine::general_purpose::STANDARD;
     let read = |key: &str| -> Result<Vec<u8>, String> {
         let file = a[key].as_str().unwrap_or_default();
-        std::fs::read(storage::path_of(plugin, file, false)?).map_err(|e| format!("{file}: {e}"))
+        crate::server::disk::disk().read(&storage::path_of(plugin, file, false)?).ok_or_else(|| format!("{file}: not found"))
     };
     if a["saved"].is_string() {
         return b64.decode(read("saved")?.trim_ascii()).map_err(|e| format!("not a saved skin: {e}"));

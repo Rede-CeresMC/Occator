@@ -51,7 +51,13 @@ impl Server {
     }
 
     pub(crate) fn is_builtin_command(&self, name: &str) -> bool {
-        matches!(name, "?" | "status" | "anticheat" | "save" | "perms") || self.builtin_commands().0.iter().any(|c| c.name == name)
+        matches!(name, "?" | "status" | "anticheat" | "save" | "perms") || self.builtin_names().contains(name)
+    }
+
+    /// Always the same: asked for each command typed, and for each one of a list sent.
+    fn builtin_names(&self) -> &'static HashSet<String> {
+        static NAMES: std::sync::OnceLock<HashSet<String>> = std::sync::OnceLock::new();
+        NAMES.get_or_init(|| self.builtin_commands().0.into_iter().map(|c| c.name).collect())
     }
 
     fn builtin_commands(&self) -> (Vec<CommandSpec>, Vec<(String, Vec<String>)>) {

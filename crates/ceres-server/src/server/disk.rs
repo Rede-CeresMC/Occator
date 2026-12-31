@@ -10,10 +10,18 @@ use std::sync::{Arc, Condvar, Mutex};
 struct Waiting {
     files: HashMap<PathBuf, Arc<Vec<u8>>>,
     order: VecDeque<PathBuf>,
+    /// the last one could not be written (a full disk)
+    failing: bool,
 }
 
 pub(crate) struct Disk {
     waiting: Arc<(Mutex<Waiting>, Condvar)>,
+}
+
+/// The one of the server: files of players, maps, mobs and plugins go through the same thread.
+pub(crate) fn disk() -> &'static Disk {
+    static DISK: std::sync::OnceLock<Disk> = std::sync::OnceLock::new();
+    DISK.get_or_init(Disk::new)
 }
 
 impl Disk {
@@ -34,14 +42,30 @@ impl Disk {
     }
 
     pub(crate) fn read(&self, path: &Path) -> Option<Vec<u8>> {
-        let waiting = self.waiting.0.lock().unwrap().files.get(path).cloned();
-        waiting.map(|b| b.to_vec()).or_else(|| std::fs::read(path).ok())
+        self.waiting(path).map(|b| b.to_vec()).or_else(|| std::fs::read(path).ok())
     }
 
     /// Waits until everything is written.
     pub(crate) fn flush(&self) {
         let w = self.waiting.0.lock().unwrap();
         drop(self.waiting.1.wait_while(w, |w| !w.files.is_empty()));
+    }
+
+    /// The bytes of a file still waiting to be written.
+    pub(crate) fn waiting(&self, path: &Path) -> Option<Arc<Vec<u8>>> {
+        self.waiting.0.lock().unwrap().files.get(path).cloned()
+    }
+
+    /// Writes it here and now: the only way to know whether it worked.
+    pub(crate) fn write_now(&self, path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+        self.flush();
+        let done = put(path, bytes);
+        self.waiting.0.lock().unwrap().failing = done.is_err();
+        done
+    }
+
+    pub(crate) fn failing(&self) -> bool {
+        self.waiting.0.lock().unwrap().failing
     }
 }
 
@@ -54,10 +78,12 @@ fn work((waiting, changed): &(Mutex<Waiting>, Condvar)) {
         };
         let Some(bytes) = w.files.get(&path).cloned() else { continue };
         drop(w);
-        if let Err(e) = put(&path, &bytes) {
+        let done = put(&path, &bytes);
+        if let Err(e) = &done {
             eprintln!("[Server] could not write {}: {e}", path.display());
         }
         w = waiting.lock().unwrap();
+        w.failing = done.is_err();
         // changed while it was being written: once more, with the new bytes
         if w.files.get(&path).is_some_and(|b| Arc::ptr_eq(b, &bytes)) {
             w.files.remove(&path);

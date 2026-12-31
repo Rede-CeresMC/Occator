@@ -8,6 +8,7 @@
   <tr><th>Method</th><th>What it does</th></tr>
   <tr><td><code>World::create(name, Generator::Void)</code></td><td>makes and opens a world: <code>Void</code> (a small platform), <code>Flat</code> or <code>Normal(seed)</code></td></tr>
   <tr><td><code>World::load(name, autosave)</code></td><td>opens a folder of <code>worlds/</code>; with <code>autosave</code> false nothing is written to disk</td></tr>
+  <tr><td><code>World::prepare(name)</code></td><td>starts opening a folder in another thread: called some seconds before <code>load</code>, the players of the other worlds do not feel a big map opening</td></tr>
   <tr><td><code>World::loaded()</code></td><td>the open worlds</td></tr>
   <tr><td><code>.copy_to(name)</code></td><td>copies a <strong>closed</strong> world to a new folder</td></tr>
   <tr><td><code>.reset()</code></td><td>back to what is on disk, players still inside</td></tr>

@@ -40,8 +40,9 @@ impl Server {
                 if let Some(bad) = nodes.iter().find(|n| !crate::server::permissions::valid_node(n)) {
                     return Err(format!("bad permission {bad:?}"));
                 }
-                self.perms.grant(plugin, &player, nodes);
-                self.refresh_commands_of(&player);
+                if self.perms.grant(plugin, &player, nodes) {
+                    self.refresh_commands_of(&player);
+                }
                 Ok(json!({"ok": true}))
             }
             _ => Err(format!("unknown request {op}")),
