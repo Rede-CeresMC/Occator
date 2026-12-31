@@ -7,6 +7,9 @@
 //! backups are kept.
 
 use super::*;
+use std::collections::BTreeSet;
+use std::ffi::OsString;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 const BACKUP_DIR: &str = "backups";
@@ -34,9 +37,31 @@ fn immutable(path: &Path) -> bool {
     matches!(path.extension().and_then(|e| e.to_str()), Some("ldb" | "sst"))
 }
 
+/// How many times a folder is copied again because its files changed meanwhile.
+const TRIES: u32 = 5;
+
+/// The names in a folder.
+fn names(dir: &Path) -> std::io::Result<BTreeSet<OsString>> {
+    std::fs::read_dir(dir)?.map(|e| e.map(|e| e.file_name())).collect()
+}
+
 /// Copies `from` into `to` (hard links for LevelDB tables). Returns the bytes copied (links cost
-/// nothing) and the bytes linked.
+/// nothing) and the bytes linked. The database tidies itself up in the background: a copy during
+/// which files came or went is made again, for its index would name tables the copy does not have.
 fn copy_tree(from: &Path, to: &Path) -> std::io::Result<(u64, u64)> {
+    for _ in 1..TRIES {
+        let before = names(from)?;
+        match copy_once(from, to) {
+            Ok(done) if names(from)? == before => return Ok(done),
+            Err(e) if e.kind() != ErrorKind::NotFound => return Err(e),
+            _ => std::fs::remove_dir_all(to)?,
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    copy_once(from, to)
+}
+
+fn copy_once(from: &Path, to: &Path) -> std::io::Result<(u64, u64)> {
     std::fs::create_dir_all(to)?;
     let (mut copied, mut linked) = (0, 0);
     for entry in std::fs::read_dir(from)? {
@@ -176,6 +201,45 @@ mod tests {
         let s = stamp();
         assert_eq!(s.len(), 20, "{s}");
         assert!(s.starts_with("20") && s.ends_with('Z'), "{s}");
+    }
+
+    #[test]
+    fn a_copy_has_every_table_its_index_names() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let base = std::env::temp_dir().join(format!("occator-backup-busy-{}", std::process::id()));
+        let src = base.join("src");
+        std::fs::create_dir_all(&src).unwrap();
+        for i in 0..40 {
+            std::fs::write(src.join(format!("{i:03}.log")), b"log").unwrap();
+        }
+        std::fs::write(src.join("1000.ldb"), b"table").unwrap();
+        std::fs::write(src.join("MANIFEST"), "1000.ldb").unwrap();
+        let stop = AtomicBool::new(false);
+        std::thread::scope(|t| {
+            t.spawn(|| {
+                // what a compaction does: a new table, the index naming it, the old one gone
+                let mut n = 1000;
+                while !stop.load(Ordering::Relaxed) {
+                    std::fs::write(src.join(format!("{}.ldb", n + 1)), b"table").unwrap();
+                    std::fs::write(src.join("new"), format!("{}.ldb", n + 1)).unwrap();
+                    std::fs::rename(src.join("new"), src.join("MANIFEST")).unwrap();
+                    std::fs::remove_file(src.join(format!("{n}.ldb"))).unwrap();
+                    n += 1;
+                    std::thread::sleep(Duration::from_millis(12));
+                }
+            });
+            for i in 0..60 {
+                let to = base.join(format!("dst{i}"));
+                let done = copy_tree(&src, &to);
+                let index = std::fs::read_to_string(to.join("MANIFEST")).unwrap_or_default();
+                if done.is_err() || !to.join(&index).exists() {
+                    stop.store(true, Ordering::Relaxed);
+                    panic!("copy {i}: {done:?}, index {index:?}");
+                }
+            }
+            stop.store(true, Ordering::Relaxed);
+        });
+        std::fs::remove_dir_all(&base).unwrap();
     }
 
     #[test]
