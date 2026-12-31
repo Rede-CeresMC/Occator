@@ -225,6 +225,7 @@
   <tr><td><code>pickup</code></td><td><code>on_pickup</code></td><td>vai pegar um item do chão</td></tr>
   <tr><td><code>inventory</code></td><td><code>on_inventory_move</code></td><td>move um item no inventário ou em um recipiente aberto: <code>item</code>, <code>count</code>, <code>from</code>, <code>to</code>, <code>replaced</code>, <code>container</code></td></tr>
   <tr><td><code>heal</code></td><td><code>on_heal</code></td><td>vai recuperar vida: <code>amount</code> pode mudar, <code>cause</code> é <code>food</code>, <code>regeneration</code> ou <code>potion</code>, e <code>event.cancel()</code> recusa</td></tr>
+  <tr><td><code>title</code></td><td><code>on_title</code></td><td>outro plugin ou o <code>/title</code> vai mostrar um title: <code>title</code>, <code>subtitle</code> e <code>times</code> podem mudar, e <code>event.cancel()</code> esconde</td></tr>
   <tr><td><code>mob_spawn</code></td><td><code>on_mob_spawn</code></td><td>um animal ou monstro vai nascer, sozinho, de ovo, gerador ou comando. <code>false</code> recusa</td></tr>
   <tr><td><code>mob_hurt</code></td><td><code>on_mob_hurt</code></td><td>algo vai machucar um deles: <code>mob</code>, <code>cause</code>, <code>attacker</code>, <code>health</code>; <code>amount</code> pode mudar, e <code>event.cancel()</code> recusa</td></tr>
   <tr><td><code>mob_death</code></td><td><code>on_mob_death</code></td><td>um deles morreu: <code>killer</code>, <code>cause</code>; <code>drops</code> e <code>xp</code> podem mudar (moedas por abate, drops próprios)</td></tr>

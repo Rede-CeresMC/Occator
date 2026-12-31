@@ -236,12 +236,8 @@ impl Server {
             }
             "player.title" => {
                 let t = |k: &str, d: i64| a[k].as_i64().unwrap_or(d).clamp(0, 72_000) as i32;
-                let (fade_in, stay, fade_out) = (t("fade_in", 10), t("stay", 70), t("fade_out", 20));
-                let p = self.players.get_mut(&sid).unwrap();
-                if !text("subtitle").is_empty() {
-                    p.out.push(protocol::set_title(protocol::title_type::SUBTITLE, text("subtitle"), fade_in, stay, fade_out));
-                }
-                p.out.push(protocol::set_title(protocol::title_type::TITLE, text("title"), fade_in, stay, fade_out));
+                let times = [t("fade_in", 10), t("stay", 70), t("fade_out", 20)];
+                self.show_title(sid, text("title").to_string(), text("subtitle").to_string(), times);
             }
             "player.tip" => self.players.get_mut(&sid).unwrap().out.push(protocol::tip(text("text"))),
             "player.popup" => self.players.get_mut(&sid).unwrap().out.push(protocol::popup(text("text"))),

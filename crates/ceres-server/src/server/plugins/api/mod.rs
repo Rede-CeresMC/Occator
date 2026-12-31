@@ -133,11 +133,8 @@ impl Server {
                 }
             }
             "title" => {
-                if let Some(p) = target.and_then(|s| self.players.get_mut(&s)) {
-                    if !text("subtitle").is_empty() {
-                        p.out.push(protocol::set_title(protocol::title_type::SUBTITLE, &text("subtitle"), 10, 70, 20));
-                    }
-                    p.out.push(protocol::set_title(protocol::title_type::TITLE, &text("title"), 10, 70, 20));
+                if let Some(sid) = target {
+                    self.show_title(sid, text("title"), text("subtitle"), [10, 70, 20]);
                 }
             }
             "teleport" => {

@@ -1086,14 +1086,15 @@ impl Server {
                 let targets = self.resolve_targets(sender, Some(args[0]));
                 let text = args[2..].join(" ");
                 let pk = match args[1].to_ascii_lowercase().as_str() {
-                    "clear" => protocol::set_title(title_type::CLEAR, "", 0, 0, 0),
-                    "subtitle" => protocol::set_title(title_type::SUBTITLE, &text, 10, 70, 20),
-                    "actionbar" => protocol::set_title(title_type::ACTIONBAR, &text, 10, 70, 20),
-                    _ => protocol::set_title(title_type::TITLE, &text, 10, 70, 20),
+                    "clear" => Some(protocol::set_title(title_type::CLEAR, "", 0, 0, 0)),
+                    "subtitle" => Some(protocol::set_title(title_type::SUBTITLE, &text, 10, 70, 20)),
+                    "actionbar" => Some(protocol::set_title(title_type::ACTIONBAR, &text, 10, 70, 20)),
+                    _ => None,
                 };
                 for t in targets {
-                    if let Some(p) = self.players.get_mut(&t) {
-                        p.out.push(pk.clone());
+                    match (&pk, self.players.get_mut(&t)) {
+                        (Some(pk), Some(p)) => p.out.push(pk.clone()),
+                        _ => self.show_title(t, text.clone(), String::new(), [10, 70, 20]),
                     }
                 }
                 self.reply(sender, "§aTítulo enviado.");

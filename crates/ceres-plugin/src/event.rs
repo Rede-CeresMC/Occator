@@ -41,7 +41,7 @@ macro_rules! cancellable {
         }
     )*};
 }
-cancellable!(BreakEvent, CraftEvent, DamageEvent, AttackEvent, DeathEvent, ExplodeEvent, ProjectileHitEvent, SignEvent, HealEvent, MobHurtEvent, XpEvent);
+cancellable!(BreakEvent, CraftEvent, DamageEvent, AttackEvent, DeathEvent, ExplodeEvent, ProjectileHitEvent, SignEvent, HealEvent, TitleEvent, MobHurtEvent, XpEvent);
 
 /// Someone is logging in: not in the game yet, so nothing can be sent to them.
 #[derive(Debug, Clone)]
@@ -113,6 +113,36 @@ impl HealEvent {
 
     pub(crate) fn finish(self) {
         let changes = if self.amount != self.before { vec![("amount", json!(self.amount))] } else { vec![] };
+        answer(self.cancelled, changes);
+    }
+}
+
+/// A plugin or a command is about to show a title.
+#[derive(Debug, Clone)]
+pub struct TitleEvent {
+    pub player: Player,
+    /// changeable
+    pub title: String,
+    /// the smaller line below it, often empty (changeable)
+    pub subtitle: String,
+    /// fade in, stay and fade out, in ticks (changeable)
+    pub times: [u32; 3],
+    before: (String, String, [u32; 3]),
+    cancelled: bool,
+}
+
+impl TitleEvent {
+    pub(crate) fn read(e: &Value) -> Self {
+        let (title, subtitle) = (text(&e["title"]), text(&e["subtitle"]));
+        let times = std::array::from_fn(|i| e["times"][i].as_u64().unwrap_or(0) as u32);
+        TitleEvent { player: Player::new(text(&e["player"])), before: (title.clone(), subtitle.clone(), times), title, subtitle, times, cancelled: false }
+    }
+
+    pub(crate) fn finish(self) {
+        let mut changes = Vec::new();
+        if self.title != self.before.0 { changes.push(("title", json!(self.title))) }
+        if self.subtitle != self.before.1 { changes.push(("subtitle", json!(self.subtitle))) }
+        if self.times != self.before.2 { changes.push(("times", json!(self.times))) }
         answer(self.cancelled, changes);
     }
 }

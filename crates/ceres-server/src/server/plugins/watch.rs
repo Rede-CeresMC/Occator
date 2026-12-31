@@ -309,6 +309,29 @@ impl Server {
         }))
     }
 
+    /// Shows a title, with what the plugins that listen to it change. `times`: fade in, stay and fade out, in ticks.
+    pub(crate) fn show_title(&mut self, sid: SessionId, mut title: String, mut subtitle: String, mut times: [i32; 3]) {
+        if self.any_listener("title") {
+            let Some(p) = self.players.get(&sid) else { return };
+            let ev = json!({"event": "title", "player": p.name, "title": title, "subtitle": subtitle, "times": times});
+            let Some(mut set) = self.plugins_ask(ev) else { return };
+            for (key, text) in [("title", &mut title), ("subtitle", &mut subtitle)] {
+                if let Some(Value::String(new)) = set.remove(key) {
+                    *text = new;
+                }
+            }
+            for (i, t) in times.iter_mut().enumerate() {
+                *t = set.get("times").and_then(|v| v[i].as_i64()).map_or(*t, |v| v.clamp(0, 72_000) as i32);
+            }
+        }
+        let Some(p) = self.players.get_mut(&sid) else { return };
+        let [fade_in, stay, fade_out] = times;
+        if !subtitle.is_empty() {
+            p.out.push(protocol::set_title(protocol::title_type::SUBTITLE, &subtitle, fade_in, stay, fade_out));
+        }
+        p.out.push(protocol::set_title(protocol::title_type::TITLE, &title, fade_in, stay, fade_out));
+    }
+
     /// Gives health back, unless a plugin refuses. `cause`: "food", "regeneration" or "potion".
     pub(crate) fn heal(&mut self, sid: SessionId, mut amount: f32, cause: &str) -> bool {
         if self.any_listener("heal") {

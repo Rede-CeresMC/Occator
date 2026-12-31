@@ -11,7 +11,7 @@ const MAX_EVENT_CHAIN: usize = 4096;
 /// questions inside questions (plugin A hurts a player, B answers by hurting another...)
 const MAX_DEPTH: usize = 8;
 /// Frequent events: only for the plugins that asked for them (`listen`).
-const OPT_IN: [&str; 17] = ["mob_spawn", "mob_hurt", "mob_death", "xp", "smelt", "brew", "drive", "block_punch", "pickup", "move", "swing", "toggle", "held_item", "inventory", "heal", "effect", "block_change"];
+const OPT_IN: [&str; 18] = ["mob_spawn", "mob_hurt", "mob_death", "xp", "smelt", "brew", "drive", "block_punch", "pickup", "move", "swing", "toggle", "held_item", "inventory", "heal", "effect", "block_change", "title"];
 
 type Fields = serde_json::Map<String, Value>;
 
