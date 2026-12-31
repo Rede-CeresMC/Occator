@@ -1653,7 +1653,7 @@ impl Server {
                 for v in victims {
                     self.mob_hit(m, v, 6.0, None);
                 }
-                self.tell_world(m.world, &protocol::level_sound_event("attack.strong", pos, -1));
+                self.tell_world(m.world, &protocol::actor_sound("fang", pos, "minecraft:evocation_fang", -1));
             }
         }
     }

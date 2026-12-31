@@ -19,6 +19,9 @@ pub const OPEN_SIGN: u32 = 0x12f;
 pub mod level_event {
     pub const SOUND_CLICK: i32 = 1000;
     pub const SOUND_DOOR: i32 = 1003;
+    /// the fuse of a TNT
+    pub const SOUND_IGNITE: i32 = 1005;
+    pub const SOUND_BLAZE_SHOOT: i32 = 1009;
     pub const SOUND_POP: i32 = 1030;
     pub const PARTICLE_DESTROY: i32 = 2001;
     pub const START_RAIN: i32 = 3001;
@@ -160,30 +163,33 @@ pub fn stop_sound_handle(handle: u64) -> Vec<u8> {
 }
 
 /// LevelSoundEventPacket (0x7b, protocol 2225).
+///
+/// Only for the events the game knows by themselves (`individual_event_sounds` of its sounds.json) or
+/// by the block in `extra_data`. Those of a kind of entity ("throw", "attack.strong", "thunder"...)
+/// stay silent without its type: they go through [`actor_sound`].
 pub fn level_sound_event(sound: &str, pos: [f32; 3], extra_data: i32) -> Vec<u8> {
-    packet(LEVEL_SOUND_EVENT, |w| {
-        w.string(sound);
-        for v in pos {
-            w.f32_le(v);
-        }
-        w.varint(extra_data);
-        w.string(":"); // non-actor entity type
-        w.bool(false); // baby mob
-        w.bool(false); // disable relative volume
-        w.i64_le(-1); // actor unique id
-        w.bool(false); // optional fire position
-    })
+    sound_of(sound, pos, extra_data, ":", false)
+}
+
+/// LevelSoundEvent that the game looks up by who makes it: "throw" of a snowball, "attack.strong" of
+/// a player. `data`: the block of a "land", -1 for most.
+pub fn actor_sound(sound: &str, pos: [f32; 3], entity_type: &str, data: i32) -> Vec<u8> {
+    sound_of(sound, pos, data, entity_type, false)
 }
 
 /// LevelSoundEvent of a mob ("ambient", "hurt", "death"...): the client picks the sound of that
 /// entity type.
 pub fn mob_sound(sound: &str, pos: [f32; 3], entity_type: &str, baby: bool) -> Vec<u8> {
+    sound_of(sound, pos, -1, entity_type, baby)
+}
+
+fn sound_of(sound: &str, pos: [f32; 3], data: i32, entity_type: &str, baby: bool) -> Vec<u8> {
     packet(LEVEL_SOUND_EVENT, |w| {
         w.string(sound);
         for v in pos {
             w.f32_le(v);
         }
-        w.varint(-1);
+        w.varint(data);
         w.string(entity_type);
         w.bool(baby);
         w.bool(false); // disable relative volume

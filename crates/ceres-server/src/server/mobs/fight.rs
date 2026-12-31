@@ -631,7 +631,7 @@ impl Server {
         let pot = if data.potion || id == "minecraft:arrow" { aux.map(|a| a as i16) } else { None };
         self.thing_flies(peid, m.world, start, protocol::add_projectile(peid, &id, start, motion, m.entity_id, pot), projectiles::NO_OWNER);
         let snd = string(&shooter, "sound").unwrap_or(if id.contains("arrow") { "bow" } else { "shoot" }).to_string();
-        self.tell_world(m.world, &protocol::level_sound_event(&snd, start, -1));
+        self.tell_world(m.world, &if snd == "bow" { protocol::level_sound_event("bow", start, -1) } else { protocol::mob_sound(&snd, start, m.id(), m.t.baby) });
         self.mob_projectiles.push(MobProjectile {
             entity_id: peid,
             world: m.world,

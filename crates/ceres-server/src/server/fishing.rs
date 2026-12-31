@@ -72,7 +72,7 @@ impl Server {
         let bid = self.next_entity_id;
         self.next_entity_id += 1;
         self.thing_flies(bid, world, start, protocol::add_projectile(bid, "minecraft:fishing_hook", start, motion, eid, None), sid);
-        self.tell_world(world, &protocol::level_sound_event("throw", start, -1));
+        self.tell_world(world, &protocol::actor_sound("throw", start, "minecraft:fishing_hook", -1));
         self.swing_arm(sid);
         let lure = blocks::enchant_level(&rod, ENCHANT_LURE) as u32;
         self.bobbers.push(Bobber { entity_id: bid, owner: sid, world, pos: start, motion, state: State::Flying, wait: Self::bite_wait(lure), bite: 0, fish: None, age: 0 });
@@ -144,7 +144,6 @@ impl Server {
             State::Ground => wear = 2,
             _ => {}
         }
-        self.tell_world(world, &protocol::level_sound_event("throw", eye, -1));
         self.swing_arm(sid);
         if survival && wear > 0 {
             self.wear_held(sid, wear);
@@ -244,7 +243,7 @@ impl Server {
                         let (solid, water) = block_at(self, next);
                         if water {
                             (new_state, new_pos) = (State::Water, next);
-                            self.tell_world(world, &protocol::level_sound_event("splash", next, -1));
+                            self.tell_world(world, &protocol::actor_sound("splash", next, "minecraft:fishing_hook", -1));
                             break;
                         }
                         if solid {
@@ -305,7 +304,7 @@ impl Server {
                             self.bobbers[i].bite = 20 + rand::random::<u32>() % 20;
                             new_pos[1] -= 0.2; // the bobber dips
                             self.tell_thing(eid, &protocol::actor_event(eid, FISHHOOK_HOOKTIME, 0));
-                            self.tell_world(world, &protocol::level_sound_event("splash", pos, -1));
+                            self.tell_world(world, &protocol::actor_sound("splash", pos, "minecraft:fishing_hook", -1));
                         }
                     }
                 }

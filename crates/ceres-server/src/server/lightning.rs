@@ -21,7 +21,9 @@ impl Server {
         let eid = self.next_entity_id;
         self.next_entity_id += 1;
         self.tell_world(world, &protocol::add_entity(eid, "minecraft:lightning_bolt", pos, [0.0; 3], 0.0, 0.0, 0.0, &[], &[]));
-        self.tell_world(world, &protocol::level_sound_event("thunder", pos, -1));
+        for sound in ["thunder", "explode"] {
+            self.tell_world(world, &protocol::actor_sound(sound, pos, "minecraft:lightning_bolt", -1));
+        }
         self.bolts.push(Bolt { entity_id: eid, world, age: 0 });
         for e in self.entities_near(world, pos, 3.0, None) {
             match e {

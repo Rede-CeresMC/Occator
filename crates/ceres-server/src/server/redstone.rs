@@ -746,7 +746,7 @@ impl Server {
         self.rs_set(world, pos, air);
         let at = [pos[0] as f32 + 0.5, pos[1] as f32, pos[2] as f32 + 0.5];
         self.spawn_entity(world, "minecraft:tnt", at, None);
-        self.tell_world(world, &protocol::level_sound_event("fuse", at, -1));
+        self.tell_world(world, &protocol::level_event(level_event::SOUND_IGNITE, at, 0));
         self.redstone.pending.push_back((world, pos));
     }
 
@@ -764,7 +764,7 @@ impl Server {
         if let Some(new) = self.gd.with_states(id, &[("button_pressed_bit", Tag::Byte(1))]) {
             self.rs_set(world, pos, new);
             let center = [pos[0] as f32 + 0.5, pos[1] as f32 + 0.5, pos[2] as f32 + 0.5];
-            self.tell_world(world, &protocol::level_event(level_event::SOUND_CLICK, center, 0));
+            self.tell_world(world, &protocol::level_sound_event("button.click_on", center, new));
             let wooden = !matches!(short(&name), "stone_button" | "polished_blackstone_button");
             self.schedule_redstone(world, pos, if wooden { 30 } else { 20 });
             self.redstone_update(world, pos);
@@ -861,7 +861,7 @@ impl Server {
             self.rs_set(world, pos, n);
             if is_button(&s) {
                 let center = [pos[0] as f32 + 0.5, pos[1] as f32 + 0.5, pos[2] as f32 + 0.5];
-                self.tell_world(world, &protocol::level_event(level_event::SOUND_CLICK, center, 0));
+                self.tell_world(world, &protocol::level_sound_event("button.click_off", center, n));
             }
             self.redstone_update(world, pos);
         }
@@ -914,7 +914,7 @@ impl Server {
                 if let Some(new) = self.gd.with_states(id, &[("redstone_signal", Tag::Int(signal))]) {
                     self.rs_set(w, p, new);
                     let at = [p[0] as f32 + 0.5, p[1] as f32 + 0.1, p[2] as f32 + 0.5];
-                    self.tell_world(w, &protocol::level_event(level_event::SOUND_CLICK, at, 0));
+                    self.tell_world(w, &protocol::level_sound_event(if signal > 0 { "pressure_plate.click_on" } else { "pressure_plate.click_off" }, at, new));
                     self.redstone_update(w, p);
                 }
             }

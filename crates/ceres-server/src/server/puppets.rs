@@ -401,10 +401,14 @@ impl Server {
             return true;
         }
         let (plugin, name) = (pup.plugin.clone(), p.name.clone());
+        let (world, feet) = (pup.world, pup.pos);
         self.players.get_mut(&sid).unwrap().ext.last_puppet_click = tick;
         if hit {
             self.hit_puppet(sid, eid);
             return true;
+        }
+        if attack {
+            self.hit_sound(world, feet, false); // nobody hurts it
         }
         if let Some(idx) = self.plugins.index_of(&plugin) {
             self.plugin_event(idx, json!({"event": "entity_click", "player": name, "entity": eid, "attack": attack}));

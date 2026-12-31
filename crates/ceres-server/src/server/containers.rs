@@ -153,8 +153,8 @@ fn container_sound(name: &str, open: bool) -> Option<&'static str> {
     Some(match (name, open) {
         ("minecraft:chest" | "minecraft:trapped_chest", true) => "chest.open",
         ("minecraft:chest" | "minecraft:trapped_chest", false) => "chest.closed",
-        ("minecraft:ender_chest", true) => "random.enderchestopen",
-        ("minecraft:ender_chest", false) => "random.enderchestclosed",
+        ("minecraft:ender_chest", true) => "enderchest.open",
+        ("minecraft:ender_chest", false) => "enderchest.closed",
         ("minecraft:barrel", true) => "block.barrel.open",
         ("minecraft:barrel", false) => "block.barrel.close",
         (n, true) if n.ends_with("shulker_box") => "shulkerbox.open",

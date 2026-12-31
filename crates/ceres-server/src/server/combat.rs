@@ -650,6 +650,20 @@ impl Server {
         }
     }
 
+    /// The sound of a hit on a body whose feet are at `feet`: strong when it counted, weak when not.
+    pub(crate) fn hit_sound(&mut self, world: usize, feet: [f32; 3], counted: bool) {
+        let at = [feet[0], feet[1] + 0.9, feet[2]];
+        let sound = if counted { "attack.strong" } else { "attack.nodamage" };
+        self.tell_world(world, &protocol::actor_sound(sound, at, "minecraft:player", -1));
+    }
+
+    /// A hit on a player that was not allowed to count.
+    fn weak_hit(&mut self, victim: SessionId) {
+        if let Some((world, feet)) = self.players.get(&victim).filter(|p| !p.dead && !p.bodiless()).map(|p| (p.world, p.feet())) {
+            self.hit_sound(world, feet, false);
+        }
+    }
+
     /// Why a hit on a player did not count goes to server.log, to find PvP problems: one line every
     /// 5 seconds, for a player clicks 15 times in one.
     fn refuse_hit(&mut self, attacker: SessionId, target_eid: i64, why: &str) {
@@ -686,6 +700,9 @@ impl Server {
                 if new < old {
                     self.hit_particles(world, target_eid, critical, magic);
                 }
+                if let Some(feet) = self.mobs.iter().find(|m| m.entity_id == target_eid).map(|m| m.pos) {
+                    self.hit_sound(world, feet, new < old);
+                }
             }
             if let (Some((fall, _)), Some(pos)) = (smash, self.mobs.iter().find(|m| m.entity_id == target_eid).map(|m| m.pos)) {
                 self.mace_smash_effects(attacker_sid, target_eid, pos, fall);
@@ -709,6 +726,7 @@ impl Server {
         }
         let rules = *self.rules(att.world);
         if !rules.pvp {
+            self.weak_hit(victim_sid);
             return self.refuse_hit(attacker_sid, target_eid, "pvp is off");
         }
         if vic.ext.hidden.contains(&att.entity_id) || att.ext.hidden.contains(&vic.entity_id) {
@@ -724,7 +742,7 @@ impl Server {
         }
         let ev = serde_json::json!({"event": "attack", "player": att.name, "target": vic.name, "distance": d2.sqrt()});
         if !self.plugins_allow(ev) {
-            return;
+            return self.weak_hit(victim_sid);
         }
         let (Some(att), Some(vic)) = (self.players.get(&attacker_sid), self.players.get(&victim_sid)) else { return };
         let smash = self.mace_fall(attacker_sid);
@@ -746,8 +764,7 @@ impl Server {
         let base = base + smash.map_or(0.0, |s| s.1);
         let src = Source { base: Some(base), loose: extra > 0.0, breach, ..Source::by("attack", attacker_sid) };
         if self.damage_player(victim_sid, dmg, &msg, false, Some(kb), src) {
-            // only hits that count make the hit sound
-            self.tell_world(world, &protocol::level_sound_event("attack.strong", victim_pos, -1));
+            self.hit_sound(world, [victim_pos[0], victim_pos[1] - EYE_HEIGHT, victim_pos[2]], true);
             self.hit_particles(world, target_eid, critical, magic);
             if fire > 0 {
                 self.ignite_player(victim_sid, 80 * fire);
@@ -758,7 +775,22 @@ impl Server {
             }
             self.wear_held_item(attacker_sid, true);
             self.exhaust(attacker_sid, food::exhaustion::ATTACK);
+        } else {
+            self.weak_hit(victim_sid);
         }
+    }
+
+    /// A player comes down after `dist` blocks: bones when it hurts, else the block under them.
+    fn landing_sound(&mut self, sid: SessionId, under: [i32; 3], dist: f32) {
+        let Some(p) = self.players.get(&sid).filter(|p| !p.bodiless()) else { return };
+        let (world, feet) = (p.world, p.feet());
+        let (sound, block) = match (dist - 3.0).floor() {
+            d if dist > 3.5 && d > 4.0 => ("fall.big", -1),
+            _ if dist > 3.5 => ("fall.small", -1),
+            _ if dist > 0.0 => ("land", self.worlds.worlds[world].get_block(under, &self.gd)),
+            _ => return,
+        };
+        self.tell_hearers(sid, feet, &protocol::actor_sound(sound, feet, "minecraft:player", block));
     }
 
     /// A player thrown up by the wind: their fall is forgiven down to where it threw them.
@@ -845,6 +877,7 @@ impl Server {
                     if let Some((start_y, soft)) = fall {
                         // thrown by the wind: only what they fall below the place of the burst counts
                         let dist = soft.map_or(start_y, |(y, _)| start_y.min(y)) - feet_y;
+                        self.landing_sound(sid, feet_block, dist);
                         if dist > 3.5 && (gm == 0 || gm == 2) {
                             let msg = format!("§c{name} caiu de um lugar alto");
                             // armor does not soften falls (Feather Falling and Protection do)

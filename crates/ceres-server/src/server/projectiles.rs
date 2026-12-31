@@ -63,6 +63,15 @@ impl Kind {
             Kind::Hook => "fishing_rod",
         }
     }
+    /// What is heard when it leaves: a throw sounds like what was thrown.
+    fn launch_sound(self, at: [f32; 3]) -> Vec<u8> {
+        match self {
+            Kind::Arrow => protocol::level_sound_event("bow", at, -1),
+            Kind::Trident => protocol::level_sound_event("item.trident.throw", at, -1),
+            Kind::Fireball => protocol::actor_sound("shoot", at, "minecraft:ghast", -1),
+            _ => protocol::actor_sound("throw", at, self.entity(), -1),
+        }
+    }
     pub(crate) fn from_name(name: &str) -> Option<Kind> {
         let all = [Kind::Snowball, Kind::Egg, Kind::EnderPearl, Kind::Arrow, Kind::SplashPotion, Kind::XpBottle, Kind::Fireball, Kind::WindCharge, Kind::Hook];
         all.into_iter().find(|k| k.name() == name)
@@ -208,14 +217,8 @@ impl Server {
             let size = [Meta::Float(meta_key::BOUNDING_BOX_WIDTH, FIREBALL_TARGET), Meta::Float(meta_key::BOUNDING_BOX_HEIGHT, FIREBALL_TARGET)];
             self.tell_thing(eid, &protocol::set_actor_metadata(eid, &size));
         }
-        let center = start;
-        let sound = match kind {
-            Kind::Arrow => "bow",
-            Kind::Trident => "item.trident.throw",
-            _ => "throw",
-        };
         let item = if kind == Kind::Trident { item } else { None };
-        self.tell_world(world, &protocol::level_sound_event(sound, center, -1));
+        self.tell_world(world, &kind.launch_sound(start));
         self.projectiles.push(Projectile { entity_id: eid, world, kind, owner: sid, from: None, pos: start, motion, age: 0, gravity: kind.gravity(), power, punch, pickup, potion, critical: false, flame: false, stuck: 0, item, dealt: false, pierce: 0, pierced: Vec::new(), speed, spares_owner: if kind == Kind::WindCharge { u32::MAX } else { 5 }, face: [0.0; 3], waiting: None });
     }
 
@@ -533,11 +536,17 @@ impl Server {
             let pr = self.projectiles.swap_remove(i);
             self.thing_goes(pr.entity_id);
             if let Some(&(_, eid, at)) = hit_mobs.iter().find(|h| h.0 == i) {
+                if pr.kind == Kind::Arrow {
+                    self.tell_world(pr.world, &protocol::level_sound_event("bow.hit", at, -1));
+                }
                 self.projectile_hit_mob(&pr, eid, at);
                 continue;
             }
             if let Some((at, target)) = hit {
                 let body = hit_puppets.iter().find(|h| h.0 == i).map(|h| h.1);
+                if pr.kind == Kind::Arrow && (target.is_some() || body.is_some()) {
+                    self.tell_world(pr.world, &protocol::level_sound_event("bow.hit", at, -1));
+                }
                 self.projectile_hit(pr, at, target, body);
             }
         }
@@ -571,7 +580,7 @@ impl Server {
         pr.spares_owner = if pr.kind == Kind::WindCharge { u32::MAX } else { pr.age + 20 };
         let (world, at, motion) = (pr.world, pr.pos, pr.motion);
         self.tell_thing(eid, &protocol::set_actor_motion(eid, motion));
-        self.tell_world(world, &protocol::level_sound_event("attack.strong", at, -1));
+        self.tell_world(world, &protocol::actor_sound("attack.strong", at, "minecraft:player", -1));
         true
     }
 
@@ -600,7 +609,7 @@ impl Server {
         let eid = self.next_entity_id;
         self.next_entity_id += 1;
         self.thing_flies(eid, world, start, protocol::add_projectile(eid, kind.entity(), start, motion, shooter, None), NO_OWNER);
-        self.tell_world(world, &protocol::level_sound_event(if kind == Kind::Arrow { "bow" } else { "throw" }, start, -1));
+        self.tell_world(world, &kind.launch_sound(start));
         let gravity = if kind == Kind::Hook { self.rules(world).rod_gravity } else { kind.gravity() };
         self.projectiles.push(Projectile { entity_id: eid, world, kind, owner: NO_OWNER, from: Some(shooter), pos: start, motion, age: 0, gravity, power: 0, punch: 0, pickup: false, potion: 0, critical: false, flame: false, stuck: 0, item: None, dealt: false, pierce: 0, pierced: Vec::new(), speed, spares_owner: 5, face: [0.0; 3], waiting: None });
         self.projectiles.last_mut()
@@ -796,9 +805,9 @@ impl Server {
             return;
         }
         self.tell_world(pr.world, &protocol::level_event(2013, from, 0)); // ParticlesTeleport
-        self.tell_world(pr.world, &protocol::level_sound_event("teleport", from, -1));
+        self.tell_world(pr.world, &protocol::actor_sound("teleport", from, "minecraft:player", -1));
         self.teleport(pr.owner, to);
-        self.tell_world(pr.world, &protocol::level_sound_event("teleport", to, -1));
+        self.tell_world(pr.world, &protocol::actor_sound("teleport", to, "minecraft:player", -1));
         if mortal {
             self.damage_player(pr.owner, PEARL_DAMAGE, &format!("§c{name} caiu"), true, None, combat::Source::of("fall"));
         }

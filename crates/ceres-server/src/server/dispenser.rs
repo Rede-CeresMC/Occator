@@ -114,7 +114,7 @@ impl Server {
                 "minecraft:tnt" => {
                     let at = [front[0] as f32 + 0.5, front[1] as f32, front[2] as f32 + 0.5];
                     self.spawn_entity(world, "minecraft:tnt", at, None);
-                    self.tell_world(world, &protocol::level_sound_event("fuse", at, -1));
+                    self.tell_world(world, &protocol::level_event(ceres_protocol::level_event::SOUND_IGNITE, at, 0));
                 }
                 "minecraft:bone_meal" => done = self.bone_meal_plant(world, front),
                 "minecraft:flint_and_steel" => {

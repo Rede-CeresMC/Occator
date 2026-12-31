@@ -647,19 +647,19 @@ impl Server {
         let name = self.gd.block_name(id).to_string();
         let open = self.gd.block_states.get(&toggled).and_then(|s| s.states.get("open_bit")).and_then(|t| t.as_i64()) == Some(1);
         let sound = if name.ends_with("trapdoor") {
-            Some(if open { "trapdoor.open" } else { "trapdoor.close" })
+            if open { "trapdoor.open" } else { "trapdoor.close" }
         } else if name.ends_with("door") {
-            Some(if open { "door.open" } else { "door.close" })
+            if open { "door.open" } else { "door.close" }
+        } else if name.ends_with("lever") {
+            let on = self.gd.block_states.get(&toggled).and_then(|s| s.states.get("open_bit")).and_then(|t| t.as_i64()) == Some(1);
+            if on { "power.on" } else { "power.off" }
+        } else if open {
+            "fence_gate.open"
         } else {
-            None
+            "fence_gate.close"
         };
-        match sound {
-            Some(s) => self.tell_world(world, &protocol::level_sound_event(s, center, toggled)),
-            None => {
-                let ev = if name.ends_with("lever") { level_event::SOUND_CLICK } else { level_event::SOUND_DOOR };
-                self.tell_world(world, &protocol::level_event(ev, center, 0));
-            }
-        }
+        // which one of them (wood, iron, bamboo...) comes from the block
+        self.tell_world(world, &protocol::level_sound_event(sound, center, toggled));
         true
     }
 

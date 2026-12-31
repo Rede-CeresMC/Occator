@@ -234,11 +234,14 @@ impl Server {
             self.chorus_teleport(sid);
             self.start_cooldown(sid, &name, "chorusfruit", 20);
         }
-        if name != "minecraft:potion" && name != "minecraft:milk_bucket" && name != "minecraft:honey_bottle" {
-            if let Some(p) = self.players.get(&sid) {
-                let (world, pos) = (p.world, p.pos);
-                self.tell_world(world, &protocol::level_sound_event("burp", pos, -1));
-            }
+        let after = match name.as_str() {
+            "minecraft:potion" => Some("bottle.empty"),
+            "minecraft:milk_bucket" | "minecraft:honey_bottle" => None,
+            _ => Some("burp"),
+        };
+        if let (Some(sound), Some(p)) = (after, self.players.get(&sid)) {
+            let (world, pos) = (p.world, p.pos);
+            self.tell_world(world, &protocol::level_sound_event(sound, pos, -1));
         }
         for &(id, amp, secs, chance) in food_effects(&name) {
             if rand::random::<u32>() % 100 < chance {
@@ -405,9 +408,9 @@ impl Server {
                     if !self.teleport_allowed(sid, world, to, "chorus") {
                         return;
                     }
-                    self.tell_world(world, &protocol::level_sound_event("teleport", from, -1));
+                    self.tell_world(world, &protocol::actor_sound("teleport", from, "minecraft:player", -1));
                     self.teleport(sid, to);
-                    self.tell_world(world, &protocol::level_sound_event("teleport", to, -1));
+                    self.tell_world(world, &protocol::actor_sound("teleport", to, "minecraft:player", -1));
                     return;
                 }
             }

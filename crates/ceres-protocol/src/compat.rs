@@ -150,7 +150,7 @@ pub fn layout(protocol: u32, pk: &[u8]) -> Option<Vec<u8>> {
     match protocol {
         PROTOCOL_2193 => to_2193(pk),
         PROTOCOL_2259 => to_2259(pk),
-        _ => None,
+        _ => throw_before(pk, "minecraft:snowball", |thrown| thrown == "minecraft:wind_charge_projectile"),
     }
 }
 
@@ -178,8 +178,28 @@ pub fn to_2193(pk: &[u8]) -> Option<Vec<u8>> {
         mp::PLAYER_LIST => player_list(pk, body),
         mp::PLAYER_SKIN => player_skin(pk, body),
         id::DIMENSION_DATA => dimension_data_2193(pk, body),
+        crate::LEVEL_SOUND_EVENT => throw_before(pk, "minecraft:player", |_| true),
         _ => None,
     }
+}
+
+/// The sound of throwing something, for a game that does not have it for what was thrown yet: up to
+/// 1.26.50 only players had one, the wind charge got its own in 1.26.70.
+fn throw_before(pk: &[u8], instead: &str, unknown: impl Fn(&str) -> bool) -> Option<Vec<u8>> {
+    let mut r = R::new(pk);
+    if r.uvarint().ok()? & 0x3ff != crate::LEVEL_SOUND_EVENT || r.string().ok()? != "throw" {
+        return None;
+    }
+    r.take(12).ok()?;
+    r.varint().ok()?;
+    let start = r.p;
+    if !unknown(&r.string().ok()?) {
+        return None;
+    }
+    let mut w = W(pk[..start].to_vec());
+    w.string(instead);
+    w.bytes(&pk[r.p..]);
+    Some(w.0)
 }
 
 /// DimensionData without the cloud height and render clouds that 2225 appended to each dimension.

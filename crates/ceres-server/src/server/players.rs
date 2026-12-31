@@ -326,6 +326,9 @@ impl Server {
                 p.ext.guard.clicked();
             }
             self.swing_arm(sid);
+            if let Some(at) = self.players.get(&sid).filter(|p| !p.dead && !p.bodiless()).map(|p| p.feet()) {
+                self.tell_hearers(sid, at, &protocol::actor_sound("attack.nodamage", at, "minecraft:player", -1));
+            }
         }
         if tail.has_flag(input_flag::START_JUMPING) {
             let sprinting = self.players.get(&sid).is_some_and(|p| p.actor_state.sprinting);

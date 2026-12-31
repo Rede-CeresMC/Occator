@@ -264,7 +264,7 @@ impl Server {
             if let Some(fire) = self.gd.default_block("minecraft:fire") {
                 self.change_block(world, target, fire);
                 let at = [target[0] as f32 + 0.5, target[1] as f32 + 0.5, target[2] as f32 + 0.5];
-                self.tell_world(world, &protocol::level_sound_event("ignite", at, -1));
+                self.tell_world(world, &protocol::level_event(ceres_protocol::level_event::SOUND_BLAZE_SHOOT, at, 0));
                 if gm != 1 {
                     self.consume_held(sid, gm);
                 }

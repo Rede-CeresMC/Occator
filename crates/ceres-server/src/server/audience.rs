@@ -74,6 +74,9 @@ impl Crowd {
     }
 }
 
+/// How far the game carries a sound of ordinary volume, in blocks.
+const HEARING: f32 = 16.0;
+
 /// Where a packet takes place: only those with the chunk need it. None: everyone in the world does.
 fn place_of(pk: &[u8]) -> Option<[f32; 2]> {
     let mut r = R::new(pk);
@@ -175,6 +178,22 @@ impl Server {
         let mut pk = Large { pk, made: Vec::new() };
         for w in &watchers {
             if let Some(q) = self.players.get_mut(w) {
+                pk.to(q, &self.gd);
+            }
+        }
+        if let Some(p) = self.players.get_mut(&sid) {
+            p.ext.watchers = watchers;
+        }
+    }
+
+    /// Queues a sound a player makes at `at` for them and for those who see them from near enough to
+    /// hear it.
+    pub(crate) fn tell_hearers(&mut self, sid: SessionId, at: [f32; 3], pk: &[u8]) {
+        let Some(p) = self.players.get_mut(&sid).filter(|p| p.state == State::Spawned) else { return };
+        let watchers = std::mem::take(&mut p.ext.watchers);
+        let mut pk = Large { pk, made: Vec::new() };
+        for who in watchers.iter().chain([&sid]) {
+            if let Some(q) = self.players.get_mut(who).filter(|q| (0..3).all(|i| (q.pos[i] - at[i]).abs() <= HEARING)) {
                 pk.to(q, &self.gd);
             }
         }

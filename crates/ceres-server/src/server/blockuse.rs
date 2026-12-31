@@ -27,6 +27,16 @@ impl Server {
         }
     }
 
+    /// Lit by flint and steel or by a fire charge.
+    fn lit_sound(&mut self, world: usize, pos: [i32; 3], fire_charge: bool) {
+        if fire_charge {
+            let at = [pos[0] as f32 + 0.5, pos[1] as f32 + 0.5, pos[2] as f32 + 0.5];
+            self.tell_world(world, &protocol::level_event(ceres_protocol::level_event::SOUND_BLAZE_SHOOT, at, 0));
+        } else {
+            self.block_sound(world, pos, "ignite", -1);
+        }
+    }
+
     fn block_sound(&mut self, world: usize, pos: [i32; 3], sound: &str, data: i32) {
         let at = [pos[0] as f32 + 0.5, pos[1] as f32 + 0.5, pos[2] as f32 + 0.5];
         self.tell_world(world, &protocol::level_sound_event(sound, at, data));
@@ -74,7 +84,7 @@ impl Server {
         // lighting
         if lighter && (candle || name.ends_with("candle_cake")) && state(&self.gd, block, "lit") == Some(0) {
             self.set_block_state(world, clicked, block, "lit", 1);
-            self.block_sound(world, clicked, "ignite", -1);
+            self.lit_sound(world, clicked, item == "minecraft:fire_charge");
             self.swing_arm(sid);
             if gm != 1 {
                 if item == "minecraft:fire_charge" { self.consume_held(sid, gm) } else { self.wear_held(sid, 1) }
