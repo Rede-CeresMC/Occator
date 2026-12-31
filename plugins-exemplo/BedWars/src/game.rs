@@ -51,12 +51,15 @@ pub struct Board {
     pub no_bed: String,
     /// hours of the date shown
     pub utc_offset: i64,
+    /// a plugin that draws the board instead: it gets the values in the request `show`
+    pub plugin: String,
 }
 
 impl Board {
     pub fn read(v: &Value) -> Board {
         let text = |k: &str, d: &str| v[k].as_str().unwrap_or(d).to_string();
         Board {
+            plugin: text("plugin", ""),
             title: text("title", "§d§lBED WARS"),
             footer: text("footer", ""),
             bed: text("bed", "§a✔"),
@@ -1096,9 +1099,50 @@ impl Game {
 
     // ---- scoreboard
 
+    /// Another plugin draws the board (`plugin` of `board`). False: it is not there, or did not want to.
+    fn show_board(&self, i: usize, m: &Member) -> bool {
+        let clock = |seconds: u64| format!("{}:{:02}", seconds / 60, seconds % 60);
+        let own = self.color(i);
+        let (place, values) = match self.phase {
+            Phase::Waiting(left) => ("espera", json!({
+                "start": left.map_or("--".into(), |n| format!("{n}s")), "start_part": left.map_or(0.0, |n| (n as f32 / 20.0).min(1.0)), "people": self.members.len(), "max": self.arena.max_players(),
+                "map": self.arena.name, "team": format!("{}{}", own.code, own.name), "team_key": own.key,
+            })),
+            Phase::Running => {
+                let teams: Vec<Value> = self.teams.iter().enumerate().filter(|(_, t)| t.playing).map(|(t, team)| {
+                    let c = self.arena.teams[t].color;
+                    json!({"key": c.key, "code": c.code, "name": c.name, "alive": self.standing(t), "bed": team.bed, "own": t == m.team})
+                }).collect();
+                let now = self.clock / SECOND;
+                let (next, time, part) = match (self.beds_gone_at, EVENTS.get(self.next_event)) {
+                    (Some(start), _) => {
+                        let left = 60 - (self.clock - start) / SECOND % 60;
+                        ("Morte Súbita".to_string(), format!("{left}s"), 1.0 - left as f32 / 60.0)
+                    }
+                    (None, Some((at, _, name))) => {
+                        let before = self.next_event.checked_sub(1).map_or(0, |n| EVENTS[n].0 as u64);
+                        let left = (*at as u64).saturating_sub(now);
+                        (name.chars().skip(2).collect(), clock(left), 1.0 - left as f32 / (*at as u64 - before).max(1) as f32)
+                    }
+                    _ => (String::new(), String::new(), 0.0),
+                };
+                ("jogo", json!({
+                    "team_list": teams, "team_key": own.key, "bed": if self.teams[m.team].bed { "§aInteira" } else { "§cQuebrada" }, "next": next, "next_time": time, "next_part": format!("{part:.2}"),
+                    "kills": m.kills, "finals": m.finals, "beds": m.beds, "map": self.arena.name,
+                }))
+            }
+            _ => ("fim", json!({"result": "§eFim"})),
+        };
+        call_plugin(&self.board.plugin, "show", json!({"player": m.player.name, "mode": "bedwars", "place": place, "values": values})).is_ok_and(|v| v.as_u64() > Some(0))
+    }
+
+
     fn draw_board(&self) {
         let clock = |seconds: u64| format!("{}:{:02}", seconds / 60, seconds % 60);
         for (i, m) in self.members.iter().enumerate() {
+            if !self.board.plugin.is_empty() && self.show_board(i, m) {
+                continue;
+            }
             let mut lines: Vec<String> = Vec::new();
             match self.phase {
                 Phase::Waiting(left) => {

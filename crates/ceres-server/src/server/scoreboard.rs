@@ -9,7 +9,7 @@ use super::*;
 
 const OBJ: &str = "ceres_sidebar";
 const MAX_LINES: usize = 15;
-const MAX_LINE_CHARS: usize = 64;
+const MAX_LINE_CHARS: usize = 256;
 
 pub(crate) struct Sidebar {
     title: String,

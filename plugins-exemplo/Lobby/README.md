@@ -22,6 +22,7 @@ O lobby de uma rede de modos: um NPC por modo, impulso, rankings flutuantes, bú
   Sem o plugin, aparece "Em breve".
 - Ao devolver alguém ao lobby, o modo avisa com `emit("lobby", json!({"player": nome}))`, e o Lobby entrega a bússola e o placar.
 - Placar: `{online}`, `{online:BedWars}`, `{ping}`, `{player}`; o resto vem de `players.json` (`{"Nome": {"coins": 10}}`) ou de `defaults`. Com `"core": "Plugin"`, vem do pedido `profile` (`{"player"}`) a esse plugin, que guarda os jogadores do servidor inteiro.
+- `board.plugin`: outro plugin que desenha o placar no lugar deste. Ele recebe o pedido `show` com `{player, mode, place, values}` e responde 0 para deixar o daqui.
 - `play_item` é o item de escolher o jogo (padrão `minecraft:compass`; vale um item de mod).
 - `items` põe mais itens na barra, cada um com um comando: `[{"slot": 6, "id": "minecraft:chest", "name": "§dCosméticos", "command": "cosmeticos"}]`.
 - `spawn` é `[x, y, z, yaw]`; quem passa abaixo de `void_y` volta para ele.

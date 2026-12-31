@@ -273,7 +273,13 @@ impl Lobby {
             return;
         }
         let core = text(&self.config["core"]);
+        let drawn = text(&self.config["board"]["plugin"]);
         for p in here {
+            // another plugin may draw the board; 0 is "use yours"
+            if !drawn.is_empty() && call_plugin(&drawn, "show", json!({"player": p.name, "mode": "lobby", "place": "lobby", "values": {}})).is_ok_and(|v| v.as_u64() > Some(0)) {
+                self.boards.remove(&p.name);
+                continue;
+            }
             let profile = if core.is_empty() { Value::Null } else { call_plugin(&core, "profile", json!({"player": p.name})).unwrap_or_default() };
             let mut lines: Vec<String> = Vec::new();
             for l in self.config["board"]["lines"].as_array().into_iter().flatten() {
