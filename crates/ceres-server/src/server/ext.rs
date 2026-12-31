@@ -72,6 +72,8 @@ pub(crate) struct PlayerExt {
     pub no_fall_until: u64,
     /// thrown up by the wind from this height, and when: the fall is forgiven down to there
     pub soft_fall: Option<(f32, u64)>,
+    /// the last blocks they put (clicks.rs)
+    pub puts: VecDeque<clicks::Put>,
     /// the player's own skin, while a plugin has them wearing another
     pub own_skin: Option<std::rc::Rc<Vec<u8>>>,
     /// spinning with a riptide trident until this tick
@@ -195,6 +197,7 @@ impl Default for PlayerExt {
             refused_hit: None,
             no_fall_until: 0,
             soft_fall: None,
+            puts: VecDeque::new(),
             own_skin: None,
             spin_until: 0,
             lock_inventory: false,

@@ -111,8 +111,16 @@ impl Player {
         let i = self.info()?;
         let (yaw, pitch) = ((i.yaw as f64).to_radians(), (i.pitch as f64).to_radians());
         let dir = [-yaw.sin() * pitch.cos(), -pitch.sin(), yaw.cos() * pitch.cos()];
-        let v = call(json!({"op": "block.ray", "world": i.world, "x": i.pos[0], "y": i.pos[1] + 1.62, "z": i.pos[2], "dir": dir, "max": max, "solid": solid, "skip": self.name}));
+        let eyes = i.pos[1] + if i.sneaking { 1.27 } else { 1.62 };
+        let v = call(json!({"op": "block.ray", "world": i.world, "x": i.pos[0], "y": eyes, "z": i.pos[2], "dir": dir, "max": max, "solid": solid, "skip": self.name}));
         v["error"].is_null().then(|| crate::Ray::read(&v))
+    }
+
+    /// Whether the last block this player put at `pos` was on a face they were looking at. False:
+    /// Bedrock put it by itself against the far side of the block under their feet, which Java does
+    /// not do. None: not known yet (the next movement of the player tells; ask again a tick later).
+    pub fn aimed_at(&self, pos: [i32; 3]) -> Option<bool> {
+        self.ask("player.aimed", json!({"x": pos[0], "y": pos[1], "z": pos[2]}))["aimed"].as_bool()
     }
 
     /// None when the player is not online.

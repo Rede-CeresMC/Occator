@@ -32,6 +32,10 @@ impl Server {
         match op {
             "player.get" => return Ok(self.player_json(sid)),
             "player.set" => return self.set_player_fields(sid, &a["fields"]),
+            "player.aimed" => {
+                let c = |k: &str| a[k].as_f64().map(|v| v.floor() as i32).ok_or("bad position");
+                return Ok(json!({"aimed": self.aimed_put(sid, [c("x")?, c("y")?, c("z")?])}));
+            }
             "player.teleport" if a["spawn"] == true => {
                 if self.players[&sid].dead {
                     return Err("the player is dead".into());

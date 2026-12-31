@@ -31,6 +31,7 @@ use super::commands::Sender;
 use hits::{Hit, Look, REACH, REACH_COUNTED};
 use movement::{Around, Movement, Step};
 use screen::{Feet, Had, nearest, swept};
+pub(crate) use hits::looks_between;
 pub(crate) use screen::Trail;
 
 const EYE_HEIGHT: f32 = 1.62;

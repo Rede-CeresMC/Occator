@@ -19,6 +19,7 @@ mod blockuse;
 mod books;
 mod cauldron;
 mod chunks;
+mod clicks;
 mod disk;
 mod combat;
 mod cartography;

@@ -253,6 +253,7 @@ impl Server {
             }
         }
         p.ext.velocity = std::array::from_fn(|i| pos[i] - p.pos[i]);
+        let was = [p.rot[0], p.rot[1]];
         p.pos = pos;
         p.rot = [pitch, yaw, head_yaw];
         p.ext.trail.put(self.lot, [pos[0], pos[1] - EYE_HEIGHT, pos[2]]);
@@ -270,6 +271,9 @@ impl Server {
         if !spawned {
             return Ok(());
         }
+        // the blocks put since the last input, and the one that comes in this
+        let finger = tail.as_ref().ok().filter(|t| t.mode == 2).map(|t| t.pointing);
+        self.judge_puts(sid, was, finger);
         match tail {
             Ok(tail) => {
                 self.apply_input_flags(sid, &tail);
@@ -280,6 +284,7 @@ impl Server {
                 }
                 if let Some(u) = tail.use_item {
                     self.on_use_item(sid, u);
+                    self.judge_puts(sid, was, finger);
                 }
                 if let Some(req) = tail.stack_request {
                     self.handle_single_stack_request(sid, req);

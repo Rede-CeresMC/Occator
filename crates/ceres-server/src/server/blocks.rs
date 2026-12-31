@@ -573,6 +573,7 @@ impl Server {
             return;
         }
 
+        self.remember_put(sid, target, face);
         let ev = self.block_event_json("block_place", sid, world, target, final_block);
         if !self.plugins_allow(ev) {
             self.resync(sid, target);

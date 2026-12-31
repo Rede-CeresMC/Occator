@@ -153,6 +153,7 @@ TESTS=(
     "projectiles_test.py"
     "knockback_test.py"
     "weapons_test.py"
+    "smash_test.py"
     "sleep_test.py"
     "hopper_test.py"
     "potions_test.py"

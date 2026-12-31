@@ -67,7 +67,7 @@ pub(super) fn off_line(eye: [f32; 3], look: [f32; 2], point: [f32; 3]) -> f32 {
 }
 
 /// Every look between the ones of the inputs around a click: it happens in a frame, not in a tick.
-pub(super) fn looks_between(path: &[Look]) -> Vec<[f32; 2]> {
+pub(crate) fn looks_between(path: &[Look]) -> Vec<[f32; 2]> {
     let mut out: Vec<[f32; 2]> = path.first().map(|(_, l)| *l).into_iter().collect();
     for w in path.windows(2) {
         let (a, b) = (w[0].1, w[1].1);
