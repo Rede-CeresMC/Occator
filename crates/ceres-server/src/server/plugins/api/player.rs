@@ -239,8 +239,8 @@ impl Server {
                 let times = [t("fade_in", 10), t("stay", 70), t("fade_out", 20)];
                 self.show_title(sid, text("title").to_string(), text("subtitle").to_string(), times);
             }
-            "player.tip" => self.players.get_mut(&sid).unwrap().out.push(protocol::tip(text("text"))),
-            "player.popup" => self.players.get_mut(&sid).unwrap().out.push(protocol::popup(text("text"))),
+            "player.tip" => self.show_tip(sid, "tip", text("text")),
+            "player.popup" => self.show_tip(sid, "popup", text("text")),
             "player.toast" => self.players.get_mut(&sid).unwrap().out.push(protocol::toast_request(text("title"), text("text"))),
             "player.kick" => self.kick(sid, text("reason")),
             "player.command" => self.run_command(commands::Sender::Player(sid), text("line")),

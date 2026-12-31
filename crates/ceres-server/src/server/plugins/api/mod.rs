@@ -209,8 +209,8 @@ impl Server {
                 }
             }
             "actionbar" => {
-                if let Some(p) = target.and_then(|s| self.players.get_mut(&s)) {
-                    p.out.push(protocol::set_title(protocol::title_type::ACTIONBAR, &text("text"), 0, 40, 10));
+                if let Some(sid) = target {
+                    self.show_tip(sid, "actionbar", &text("text"));
                 }
             }
             "scoreboard" => {

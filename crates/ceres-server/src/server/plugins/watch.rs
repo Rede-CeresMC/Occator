@@ -326,10 +326,31 @@ impl Server {
         }
         let Some(p) = self.players.get_mut(&sid) else { return };
         let [fade_in, stay, fade_out] = times;
+        // the game only takes the times from this packet: the ones in the others are ignored, and it would stay 5 seconds
+        p.out.push(protocol::set_title(protocol::title_type::TIMES, "", fade_in, stay, fade_out));
         if !subtitle.is_empty() {
             p.out.push(protocol::set_title(protocol::title_type::SUBTITLE, &subtitle, fade_in, stay, fade_out));
         }
         p.out.push(protocol::set_title(protocol::title_type::TITLE, &title, fade_in, stay, fade_out));
+    }
+
+    /// Shows a line above the hotbar ("tip", "popup" or "actionbar"), with what the plugins that listen to it change.
+    pub(crate) fn show_tip(&mut self, sid: SessionId, kind: &str, text: &str) {
+        let mut line = text.to_string();
+        if self.any_listener("tip") {
+            let Some(p) = self.players.get(&sid) else { return };
+            let ev = json!({"event": "tip", "player": p.name, "kind": kind, "text": line});
+            let Some(mut set) = self.plugins_ask(ev) else { return };
+            if let Some(Value::String(new)) = set.remove("text") {
+                line = new;
+            }
+        }
+        let Some(p) = self.players.get_mut(&sid) else { return };
+        p.out.push(match kind {
+            "tip" => protocol::tip(&line),
+            "popup" => protocol::popup(&line),
+            _ => protocol::set_title(protocol::title_type::ACTIONBAR, &line, 0, 40, 10),
+        });
     }
 
     /// Gives health back, unless a plugin refuses. `cause`: "food", "regeneration" or "potion".

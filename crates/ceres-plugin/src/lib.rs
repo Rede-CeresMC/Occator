@@ -46,7 +46,7 @@ pub use command::{Command, Param};
 pub use entity::{Entity, EntityBuilder, Pose, Shot};
 pub use event::{
     AttackEvent, BreakEvent, CraftEvent, DamageEvent, DeathEvent, EntityHit, ExplodeEvent, HealEvent, InventoryMove, LoginEvent, Mob, MobDeathEvent, MobHurtEvent, Place, ProjectileHitEvent, RespawnEvent, SignEvent, XpEvent,
-    TeleportEvent, TitleEvent,
+    TeleportEvent, TipEvent, TitleEvent,
 };
 pub use general::{call_plugin, chance, emit, now, random, random_f64, shuffle};
 pub use item::{Item, ItemLock};
@@ -633,6 +633,10 @@ pub trait Plugin {
     /// Another plugin or a command is about to show a title; only after `listen(&["title"])`. A plugin
     /// is not asked about its own.
     fn on_title(&mut self, event: &mut TitleEvent) {}
+
+    /// Another plugin is about to show a tip, a popup or an action bar; only after `listen(&["tip"])`. A
+    /// plugin is not asked about its own.
+    fn on_tip(&mut self, event: &mut TipEvent) {}
     /// A player changed skin in the game. Return false to keep the one they had.
     fn on_skin_change(&mut self, player: &Player) -> bool {
         true
@@ -897,6 +901,11 @@ pub fn dispatch(plugin: &mut dyn Plugin, event: &[u8]) {
         "heal" => {
             let mut ev = HealEvent::read(&e);
             plugin.on_heal(&mut ev);
+            ev.finish();
+        }
+        "tip" => {
+            let mut ev = TipEvent::read(&e);
+            plugin.on_tip(&mut ev);
             ev.finish();
         }
         "title" => {

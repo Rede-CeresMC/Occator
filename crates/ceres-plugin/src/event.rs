@@ -41,7 +41,7 @@ macro_rules! cancellable {
         }
     )*};
 }
-cancellable!(BreakEvent, CraftEvent, DamageEvent, AttackEvent, DeathEvent, ExplodeEvent, ProjectileHitEvent, SignEvent, HealEvent, TitleEvent, MobHurtEvent, XpEvent);
+cancellable!(BreakEvent, CraftEvent, DamageEvent, AttackEvent, DeathEvent, ExplodeEvent, ProjectileHitEvent, SignEvent, HealEvent, TitleEvent, TipEvent, MobHurtEvent, XpEvent);
 
 /// Someone is logging in: not in the game yet, so nothing can be sent to them.
 #[derive(Debug, Clone)]
@@ -113,6 +113,30 @@ impl HealEvent {
 
     pub(crate) fn finish(self) {
         let changes = if self.amount != self.before { vec![("amount", json!(self.amount))] } else { vec![] };
+        answer(self.cancelled, changes);
+    }
+}
+
+/// A plugin is about to show a line above the hotbar.
+#[derive(Debug, Clone)]
+pub struct TipEvent {
+    pub player: Player,
+    /// "tip", "popup" or "actionbar"
+    pub kind: String,
+    /// changeable
+    pub text: String,
+    before: String,
+    cancelled: bool,
+}
+
+impl TipEvent {
+    pub(crate) fn read(e: &Value) -> Self {
+        let line = text(&e["text"]);
+        TipEvent { player: Player::new(text(&e["player"])), kind: text(&e["kind"]), before: line.clone(), text: line, cancelled: false }
+    }
+
+    pub(crate) fn finish(self) {
+        let changes = if self.text != self.before { vec![("text", json!(self.text))] } else { Vec::new() };
         answer(self.cancelled, changes);
     }
 }
