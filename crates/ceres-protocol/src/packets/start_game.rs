@@ -15,6 +15,8 @@ pub struct StartGame<'a> {
     pub spawn: [i32; 3],
     pub difficulty: i32,
     pub time: i32,
+    /// whether the sun moves
+    pub daylight: bool,
     pub world_name: &'a str,
     pub software: &'a str,
     /// pre-encoded (name string + network NBT) entries from block_definitions.nbt
@@ -77,8 +79,8 @@ pub fn start_game(s: &StartGame) -> Vec<u8> {
         w.bool(true); // commands enabled
         w.bool(false); // texture packs required
         // game rules
-        w.uvarint(3);
-        for (name, value) in [("naturalregeneration", false), ("locatorbar", false), ("pvp", s.pvp)] {
+        w.uvarint(4);
+        for (name, value) in [("naturalregeneration", false), ("locatorbar", false), ("pvp", s.pvp), ("dodaylightcycle", s.daylight)] {
             w.string(name);
             w.bool(false); // player modifiable
             w.uvarint(1); // bool type

@@ -26,13 +26,27 @@ pub fn play_status(status: u32) -> Vec<u8> {
     packet(id::PLAY_STATUS, |w| w.u32_be(status))
 }
 
+///
+/// The screen of the game shows colour codes as they are written, so they are left out.
 pub fn disconnect(message: &str) -> Vec<u8> {
+    let message = &plain(message);
     packet(id::DISCONNECT, |w| {
         w.varint(0); // reason: unknown
         w.uvarint(0); // skip message = false
         w.string(message);
         w.string(message);
     })
+}
+
+fn plain(text: &str) -> String {
+    let mut all = text.chars();
+    std::iter::from_fn(|| loop {
+        match all.next()? {
+            '§' => all.next(),
+            c => return Some(c),
+        };
+    })
+    .collect()
 }
 
 /// A resource pack offered to the client.

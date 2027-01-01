@@ -62,6 +62,11 @@ pub(crate) struct Resolved {
 }
 
 impl Resolved {
+    /// For a plugin that has many to look at: see `Permissions` in ceres-plugin, which matches them the same way.
+    pub(crate) fn view(&self) -> Value {
+        json!({"op": self.op, "nodes": if self.op { Default::default() } else { self.nodes.clone() }})
+    }
+
     pub(crate) fn has(&self, node: &str) -> bool {
         if self.op {
             return true;

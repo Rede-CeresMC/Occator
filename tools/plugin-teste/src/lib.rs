@@ -401,7 +401,7 @@ impl Plugin for Teste {
     }
 
     fn on_block_place(&mut self, _player: &Player, block: &Block) -> bool {
-        block.name != "minecraft:diamond_block"
+        block.name != "minecraft:diamond_block" || block.world == "Cubes"
     }
 }
 

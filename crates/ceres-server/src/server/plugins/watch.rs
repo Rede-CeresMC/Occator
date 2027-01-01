@@ -7,6 +7,32 @@ use crate::server::inventory::Place;
 use crate::server::mobs::{Ent, Mob};
 use ceres_protocol::{StackAction, StackRequest};
 
+/// The steps a plugin asked for (`MoveWatch` of its library).
+#[derive(Default)]
+pub(crate) struct MoveWatch {
+    pub players: HashSet<String>,
+    /// world, and the corners of a box of blocks
+    areas: Vec<(String, [i32; 3], [i32; 3])>,
+    blocks: Vec<(String, std::sync::Arc<Vec<String>>)>,
+}
+
+impl MoveWatch {
+    pub fn read(a: &Value) -> MoveWatch {
+        let text = |v: &Value| v.as_str().unwrap_or_default().to_string();
+        let texts = |v: &Value| v.as_array().into_iter().flatten().filter_map(|n| n.as_str().map(String::from)).collect::<Vec<_>>();
+        let corner = |v: &Value| std::array::from_fn(|i| v[i].as_i64().unwrap_or(0).clamp(i32::MIN as i64, i32::MAX as i64) as i32);
+        MoveWatch {
+            players: texts(&a["players"]).into_iter().collect(),
+            areas: a["areas"].as_array().into_iter().flatten().take(4096).map(|v| (text(&v[0]), corner(&v[1]), corner(&v[2]))).collect(),
+            blocks: a["blocks"].as_array().into_iter().flatten().take(256).map(|v| (text(&v[0]), std::sync::Arc::new(texts(&v[1])))).collect(),
+        }
+    }
+
+    pub fn in_area(&self, world: &str, c: [i32; 3]) -> bool {
+        self.areas.iter().any(|(w, a, b)| w == world && (0..3).all(|i| c[i] >= a[i] && c[i] <= b[i]))
+    }
+}
+
 impl Server {
     /// Whether everything in this request may happen: items a plugin locked stay, a locked
     /// inventory is not touched, and plugins may refuse a move or a recipe.
@@ -101,6 +127,21 @@ impl Server {
         true
     }
 
+    /// Whether plugin `i` wants to know of a step between these two cells.
+    fn watches(&mut self, i: usize, player: &str, world: usize, steps: [[i32; 3]; 2]) -> bool {
+        let Some(m) = &self.plugins.list[i].moves else { return true };
+        let w = &self.worlds.worlds[world];
+        let origin = w.origin();
+        if m.players.contains(player) || steps.iter().any(|c| m.in_area(&w.folder, [c[0] - origin[0], c[1], c[2] - origin[1]])) {
+            return true;
+        }
+        let Some(names) = m.blocks.iter().find(|(f, _)| *f == w.folder).map(|(_, n)| n.clone()) else { return false };
+        steps.iter().any(|c| {
+            let id = self.worlds.worlds[world].get_block(*c, &self.gd);
+            id != self.gd.air_id && names.iter().any(|n| n == self.gd.block_name(id))
+        })
+    }
+
     /// The player walked into another block. False: a plugin keeps them where they were.
     pub(crate) fn move_allowed(&mut self, sid: SessionId, to_eyes: [f32; 3]) -> bool {
         if !self.any_listener("move") {
@@ -113,9 +154,15 @@ impl Server {
         if cell(from) == cell(to) || p.state != State::Spawned {
             return true;
         }
-        let ev = json!({"event": "move", "player": p.name, "world": self.worlds.worlds[p.world].folder, "from": from, "to": to});
-        let before = (p.world, p.pos);
-        let allowed = self.plugins_allow(ev);
+        let (w, name, before) = (p.world, p.name.clone(), (p.world, p.pos));
+        // only for who asked about this player, this place or these blocks
+        let wants: Vec<bool> = (0..self.plugins.list.len()).map(|i| self.wants(i, "move") && self.watches(i, &name, w, [cell(from), cell(to)])).collect();
+        if !wants.contains(&true) {
+            return true;
+        }
+        let names: Vec<String> = self.plugins.list.iter().zip(&wants).filter(|(_, w)| **w).map(|(p, _)| p.name.clone()).collect();
+        let ev = json!({"event": "move", "player": name, "world": self.worlds.worlds[w].folder, "from": from, "to": to});
+        let allowed = self.plugins_ask_only(ev, |p| names.contains(&p.name)).is_some();
         // the plugin may have sent the player elsewhere instead
         let still = self.players.get(&sid).is_some_and(|p| (p.world, p.pos) == before && p.teleport_to.is_none());
         if !allowed && still {

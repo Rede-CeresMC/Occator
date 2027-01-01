@@ -76,6 +76,10 @@ pub fn set_require_identity(on: bool) {
     REQUIRE_IDENTITY.store(on, Ordering::Relaxed);
 }
 
+/// How long a player who was told to leave has to read why: closing at once loses what was just sent, and the game
+/// shows a connection error instead of the message. The client closes by itself as soon as it reads it.
+const GOODBYE: Duration = Duration::from_millis(1500);
+
 const RELIABLE_CHANNEL: &str = "ReliableDataChannel";
 const MAX_MESSAGE_SIZE: usize = 262144;
 const MAX_PACKET_SIZE: usize = 4 * 1024 * 1024;
@@ -202,7 +206,12 @@ impl Transport for NetherNetServer {
 
 /// The task that sends to one player, in order. `max`: what fits in a message besides its first byte.
 async fn send_mail(id: SessionId, dc: Arc<dyn DataChannel>, max: usize, mut mail: mpsc::UnboundedReceiver<Cmd>, sessions: Sessions) {
-    while let Some(Cmd::Mail(m)) = mail.recv().await {
+    let mut told = false;
+    while let Some(cmd) = mail.recv().await {
+        let Cmd::Mail(m) = cmd else {
+            told = true;
+            break;
+        };
         let mut messages = Vec::new();
         m(&mut |payload| {
             counters::add(&NET.batches_out, 1);
@@ -236,6 +245,9 @@ async fn send_mail(id: SessionId, dc: Arc<dyn DataChannel>, max: usize, mut mail
     // told to close, or the session is already gone
     let s = sessions.lock().unwrap().remove(&id);
     if let Some(s) = s {
+        if told {
+            tokio::time::sleep(GOODBYE).await;
+        }
         let _ = s.pc.close().await;
     }
 }

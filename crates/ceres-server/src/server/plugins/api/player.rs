@@ -201,6 +201,15 @@ impl Server {
                 let target = self.player_by_name(text("target")).ok_or("the target is not online")?;
                 self.set_visible(sid, target, a["visible"].as_bool().unwrap_or(true));
             }
+            // entities of this plugin that not everyone sees
+            "player.entities" => {
+                let on = a["visible"].as_bool().unwrap_or(true);
+                for eid in a["entities"].as_array().into_iter().flatten().filter_map(Value::as_i64) {
+                    if let Some(i) = self.puppet_index(plugin, eid) {
+                        self.change_viewer(i, sid, on);
+                    }
+                }
+            }
             "player.sound" => {
                 let pk = self.sound_packet(a, at(&self.players[&sid]))?;
                 self.players.get_mut(&sid).unwrap().out.push(pk);
@@ -301,6 +310,7 @@ impl Server {
             "player.close_window" => {
                 self.close_menu(sid, true, true);
                 self.close_container(sid, true);
+                self.close_forms(sid);
             }
             _ => return Err(format!("unknown request {op}")),
         }
@@ -331,6 +341,7 @@ impl Server {
         });
         v["held_slot"] = json!(p.inventory.held_slot);
         v["ghost"] = json!(p.ext.ghost);
+        v["vanished"] = json!(p.ext.vanished);
         v["landings"] = json!(p.ext.landings);
         v["idle"] = json!(if p.ext.active_at == 0 { 0.0 } else { self.ticks.saturating_sub(p.ext.active_at) as f64 / 20.0 });
         v["riding"] = json!(p.riding);
@@ -417,6 +428,7 @@ impl Server {
                 }
                 "score_tag" => put!(p.ext.score_tag, Some(v.as_str().unwrap_or_default().to_string()), tag),
                 "ghost" => put!(p.ext.ghost, b, state),
+                "vanished" => p.ext.vanished = b.unwrap_or(false),
                 "hide_items" => put!(p.ext.hide_items, b, hands),
                 // ["move", "jump", ...]: null or [] gives them back
                 "locks" => {

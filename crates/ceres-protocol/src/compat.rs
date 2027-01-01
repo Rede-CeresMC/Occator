@@ -488,7 +488,7 @@ mod tests {
     fn no_crawling_whatever_the_client() {
         let start = |crawling| {
             crate::start_game(&crate::StartGame {
-                entity_id: 1, gamemode: 0, position: [0.0; 3], pitch: 0.0, yaw: 0.0, spawn: [0; 3], difficulty: 1, time: 0, world_name: "x", software: "y",
+                entity_id: 1, gamemode: 0, position: [0.0; 3], pitch: 0.0, yaw: 0.0, spawn: [0; 3], difficulty: 1, time: 0, daylight: true, world_name: "x", software: "y",
                 block_definitions: &[], block_definition_count: 0, mods: false, pvp: true, dimension: 0, generator: 1, crawling,
             })
         };

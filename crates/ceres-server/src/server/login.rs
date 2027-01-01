@@ -141,7 +141,8 @@ fn extract_auth_claims(auth_json: &[u8]) -> (Option<String>, String, Option<Stri
         if let Some(claims) = handler::jwt_payload(tok.as_bytes()) {
             let name = claims["xname"].as_str().filter(|s| !s.is_empty()).map(str::to_string);
             let xuid = claims["xid"].as_str().unwrap_or("").to_string();
-            return (name, xuid, None);
+            let id = claims["leguuid"].as_str().filter(|u| !u.is_empty()).map(str::to_string);
+            return (name, xuid, id);
         }
     }
     if let Some(cert_str) = v["Certificate"].as_str() {
@@ -166,11 +167,17 @@ fn extract_auth_claims(auth_json: &[u8]) -> (Option<String>, String, Option<Stri
     (None, String::new(), None)
 }
 
+/// Of each tick, at most this goes to who is coming in; the others come in the next ones.
+const ENTERING_PER_TICK: std::time::Duration = std::time::Duration::from_millis(15);
+
 impl Server {
     /// Lets in those whose login was checked, or tells them why not.
     pub(super) fn poll_logins(&mut self) -> bool {
         let mut any = false;
-        while let Some((sid, checked)) = self.logins.done() {
+        // hundreds at the door (after a restart): who is playing does not wait for them all
+        while !self.no_more_entering() {
+            let Some((sid, checked)) = self.logins.done() else { break };
+            let start = std::time::Instant::now();
             any = true;
             // (they may have left meanwhile)
             if self.players.get(&sid).is_none_or(|p| p.state != State::CheckingLogin || p.close.is_some()) {
@@ -183,8 +190,22 @@ impl Server {
                     self.kick(sid, "Pacote inválido");
                 }
             }
+            self.entered_for(start.elapsed());
         }
         any
+    }
+
+    /// This tick already spent what it may with who is coming in.
+    pub(super) fn no_more_entering(&self) -> bool {
+        self.entering.0 == self.ticks && self.entering.1 >= ENTERING_PER_TICK
+    }
+
+    /// Time of this tick spent with somebody coming in.
+    pub(super) fn entered_for(&mut self, took: std::time::Duration) {
+        if self.entering.0 != self.ticks {
+            self.entering = (self.ticks, std::time::Duration::ZERO);
+        }
+        self.entering.1 += took;
     }
 
     fn come_in(&mut self, c: Checked) {
@@ -254,6 +275,7 @@ impl Server {
 
         let p = self.players.get_mut(&sid).unwrap();
         p.op = is_op;
+        let small = name.to_ascii_lowercase();
         p.name = name;
         p.ext.device = device;
         for (k, v) in sight.as_object().into_iter().flatten() {
@@ -262,8 +284,13 @@ impl Server {
         p.entity_id = self.next_entity_id;
         self.next_entity_id += 1;
         self.by_entity.insert(p.entity_id, sid);
-        let uuid =
-            identity_uuid.map(|u| skin::uuid_wire(&u)).unwrap_or_else(|| skin::wire(skin::random_uuid()));
+        self.by_name.insert(small, sid);
+        // the one the player's own game knows itself by, or it ignores the skins and the list entries that
+        // are about itself. Never one that is in use: an unverified login can claim anybody's.
+        let own = if xuid.is_empty() { identity_uuid.map(|u| skin::uuid_wire(&u)) } else { Some(skin::uuid_of_account(&xuid)) };
+        let taken = |u: &[u8; 16]| self.players.iter().any(|(o, q)| *o != sid && q.info.as_ref().is_some_and(|i| i.uuid == *u));
+        let uuid = own.filter(|u| !taken(u)).unwrap_or_else(|| skin::wire(skin::random_uuid()));
+        let p = self.players.get_mut(&sid).unwrap();
         p.info = Some(PlayerInfo {
             uuid,
             entity_id: p.entity_id,

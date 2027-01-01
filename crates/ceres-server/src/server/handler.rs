@@ -130,7 +130,11 @@ impl Server {
                         let pk = protocol::resource_pack_stack(&entries, self.cfg.force_resource_packs && !self.packs.is_empty(), !ceres_world::mods::get().names.is_empty());
                         self.players.get_mut(&sid).unwrap().out.push(pk);
                     }
-                    3 => self.start_game(sid), // completed
+                    3 => {
+                        let start = Instant::now();
+                        self.start_game(sid); // completed
+                        self.entered_for(start.elapsed());
+                    }
                     0 if self.cfg.force_resource_packs && !self.packs.is_empty() => {
                         self.kick(sid, "§cVocê precisa aceitar os pacotes de recursos para entrar.")
                     }
@@ -153,7 +157,9 @@ impl Server {
             (State::PreSpawn, id::SET_LOCAL_PLAYER_AS_INITIALIZED) => {
                 p.state = State::Spawned;
                 crate::logfile::log(&format!("[Game] {} spawned in \"{}\"", p.name, self.worlds.worlds[p.world].folder));
+                let start = Instant::now();
                 self.on_spawned(sid);
+                self.entered_for(start.elapsed());
                 self.update_status();
             }
             (State::PreSpawn | State::Spawned, id::PLAYER_AUTH_INPUT) => self.on_input(sid, &mut r)?,
@@ -204,7 +210,11 @@ impl Server {
             }
             (State::Spawned, protocol::mp::RESPAWN) => self.on_respawn(sid, &mut r)?,
             (State::Spawned, protocol::COMMAND_REQUEST) => {
-                let line = protocol::read_command_request(&mut r)?;
+                // a line break or an escape code in it would forge lines of the log and of the console
+                let line = protocol::read_command_request(&mut r)?.replace(char::is_control, " ");
+                if self.typed_too_many(sid) {
+                    return Ok(());
+                }
                 self.run_command(commands::Sender::Player(sid), &line);
             }
             (State::Spawned, protocol::INTERACT) => {
@@ -319,10 +329,14 @@ impl Server {
                 // PacketViolationWarning: the client rejected something we sent
                 let (ty, severity, packet) = (r.varint()?, r.varint()?, r.varint()?);
                 let msg = r.string()?;
-                eprintln!(
-                    "[Game] {} reports a bad packet 0x{packet:02x} (type {ty}, severity {severity}): {msg:?}",
-                    p.name
-                );
+                // a few tell the whole story; a broken client would fill the log
+                if p.ext.complaints < 5 {
+                    p.ext.complaints += 1;
+                    eprintln!(
+                        "[Game] {} reports a bad packet 0x{packet:02x} (type {ty}, severity {severity}): {msg:?}",
+                        p.name
+                    );
+                }
             }
             _ => {}
         }
@@ -334,6 +348,7 @@ impl Server {
         let Some(p_world) = self.players.get(&sid).map(|p| p.world) else { return };
         let spawn = self.worlds.worlds[p_world].safe_spawn(&self.gd);
         let time = self.worlds.worlds[p_world].time as i32;
+        let daylight = self.worlds.worlds[p_world].do_daylight_cycle;
         let dimension = self.worlds.worlds[p_world].bedrock_dimension();
         let void = self.worlds.worlds[p_world].void_world;
 
@@ -351,6 +366,7 @@ impl Server {
             spawn,
             difficulty: self.cfg.difficulty,
             time,
+            daylight,
             world_name: &self.cfg.motd,
             software: &self.software,
             block_definitions: &self.gd.block_definitions,
@@ -361,6 +377,8 @@ impl Server {
             generator: if void { ceres_world::world::GENERATOR_VOID } else { 1 },
             crawling: self.cfg.crawling,
         }));
+        // with the sun standing still, the game forgets the time above and shows a sunrise
+        p.out.push(protocol::set_time(time));
         p.dimension = dimension;
         // taller nether and end, for worlds made by the Java generator (Incendium, Nullscape)
         p.out.push(protocol::dimension_data(&ceres_world::DIMENSION_HEIGHTS));

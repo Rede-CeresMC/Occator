@@ -74,6 +74,10 @@ impl Server {
                 let node = a["permission"].as_str().unwrap_or_default();
                 json!({"value": who.is_some_and(|s| self.player_has(s, node))})
             }
+            "permissions" => match who.and_then(|s| self.players.get(&s)).map(|p| p.name.clone()) {
+                Some(name) => self.resolved_of(&name).view(),
+                None => json!({"op": false, "nodes": {}}),
+            },
             "register_command" => {
                 let command = match command::PluginCommand::read(a) {
                     Ok(c) => c,
@@ -89,6 +93,21 @@ impl Server {
             }
             "listen" => {
                 p.listen.extend(a["events"].as_array().into_iter().flatten().filter_map(|e| e.as_str().map(String::from)));
+                json!({"ok": true})
+            }
+            "unused" => {
+                p.unused.extend(a["event"].as_str().map(String::from));
+                json!({"ok": true})
+            }
+            "ignore_in" => {
+                let texts = |k: &str| a[k].as_array().into_iter().flatten().filter_map(|e| e.as_str().map(String::from)).collect::<Vec<_>>();
+                for event in texts("events") {
+                    p.not_from.insert(event, texts("worlds").into_iter().collect());
+                }
+                json!({"ok": true})
+            }
+            "watch_moves" => {
+                p.moves = Some(super::watch::MoveWatch::read(a));
                 json!({"ok": true})
             }
             "listen_packets" => {
@@ -126,6 +145,8 @@ impl Server {
                 self.cfg.motd = text("text").chars().filter(|c| *c != ';' && !c.is_control()).take(128).collect();
                 self.update_status();
             }
+            "join_message" => self.cfg.join_message = text("text"),
+            "quit_message" => self.cfg.quit_message = text("text"),
             "broadcast" => self.broadcast(&protocol::system_message(&text("text")), |_, _| true),
             "message" => {
                 if let Some(sid) = target {

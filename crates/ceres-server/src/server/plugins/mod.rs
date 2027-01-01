@@ -77,6 +77,12 @@ pub(crate) struct LoadedPlugin {
     depend: Vec<String>,
     /// frequent events it asked for with `listen` (see events::OPT_IN)
     pub listen: HashSet<String>,
+    /// events it has no method for: not sent any more
+    pub unused: HashSet<String>,
+    /// by event: worlds whose players' events it does not want (`ignore_in`)
+    pub not_from: HashMap<String, HashSet<String>>,
+    /// which steps it wants to know of (None: all)
+    pub moves: Option<watch::MoveWatch>,
     /// packets of players it asked to see (`listen_packets`)
     pub packets: HashSet<u32>,
     pub tasks: Vec<Task>,
@@ -128,6 +134,9 @@ impl LoadedPlugin {
             commands: Vec::new(),
             depend: src.depend,
             listen: HashSet::new(),
+            unused: HashSet::new(),
+            not_from: HashMap::new(),
+            moves: None,
             packets: HashSet::new(),
             tasks: Vec::new(),
             next_task: 1,
@@ -434,7 +443,8 @@ impl Server {
     }
 
     pub(crate) fn player_by_name(&self, name: &str) -> Option<SessionId> {
-        self.players.iter().find(|(_, p)| p.state == State::Spawned && p.name.eq_ignore_ascii_case(name)).map(|(s, _)| *s)
+        let sid = self.by_name.get(&name.to_ascii_lowercase())?;
+        self.players.get(sid).filter(|p| p.state == State::Spawned).map(|_| *sid)
     }
 
     pub(super) fn send_form(&mut self, sid: SessionId, plugin: &str, id: &str, form: &Value, data: &Value) {
@@ -466,6 +476,19 @@ impl Server {
         p.out.push(protocol::modal_form_request(form_id, &json));
         let links = form["buttons"].as_array().is_some_and(|b| b.iter().any(|b| b["image"]["type"] == "url"));
         p.ext.form_images = if links { 5 } else { 0 };
+    }
+
+    /// Takes every form away from the screen; the plugins hear that they were closed.
+    pub(crate) fn close_forms(&mut self, sid: SessionId) {
+        let Some(p) = self.players.get_mut(&sid).filter(|p| !p.forms.is_empty()) else { return };
+        p.out.push(protocol::close_forms());
+        p.ext.form_images = 0;
+        let (name, forms) = (p.name.clone(), std::mem::take(&mut p.forms));
+        for f in forms.into_values() {
+            if let Some(idx) = self.plugins.index_of(&f.plugin) {
+                self.plugin_event(idx, json!({"event": "form", "player": name, "form": f.id, "kind": f.kind, "response": null, "data": f.data}));
+            }
+        }
     }
 
     /// The client only draws a form's link images when something else on the screen changes (MCPE-52950): the
@@ -539,6 +562,9 @@ impl Server {
                 if self.plugins.building.is_some() {
                     return self.reply(sender, "§eJá está recarregando...");
                 }
+                // what a plugin sets comes after this, when it is enabled again
+                let file = crate::config::Config::load(std::path::Path::new("server.properties"));
+                (self.cfg.join_message, self.cfg.quit_message) = (file.join_message, file.quit_message);
                 self.reply(sender, "§eRecarregando plugins (compilando se precisar)...");
                 let (tx, rx) = std::sync::mpsc::channel();
                 std::thread::spawn(move || {

@@ -409,11 +409,37 @@ impl Server {
         if !visible {
             v.ext.hidden.insert(eid);
             self.take_player_away(viewer, target);
+            self.unlist_vanished(viewer, target);
         } else if v.ext.hidden.remove(&eid) {
+            if self.players.len() <= self.cfg.player_list_limit {
+                self.introduce(viewer, target);
+            }
             let (v, t) = (&self.players[&viewer], &self.players[&target]);
             if !v.too_far(t.pos, self.player_range(v), eid) {
                 self.show_player(viewer, target);
             }
+        }
+    }
+
+    /// Is `target` in vanish, and hidden from `viewer`?
+    pub(crate) fn secret(&self, viewer: SessionId, target: &Player) -> bool {
+        target.ext.vanished && self.players.get(&viewer).is_some_and(|v| v.ext.hidden.contains(&target.entity_id))
+    }
+
+    fn unlist_vanished(&mut self, viewer: SessionId, target: SessionId) {
+        let Some(uuid) = self.players.get(&target).filter(|t| t.ext.vanished).and_then(|t| t.info.as_ref()).map(|i| i.uuid) else { return };
+        if let Some(v) = self.players.get_mut(&viewer)
+            && v.ext.listed.remove(&target)
+        {
+            v.out.push(protocol::player_list_remove(&uuid));
+        }
+    }
+
+    /// Who comes in sees nobody in vanish, not even for a moment: a plugin shows them to the staff.
+    pub(crate) fn hide_vanished(&mut self, sid: SessionId) {
+        let who: Vec<i64> = self.players.iter().filter(|(o, p)| **o != sid && p.ext.vanished).map(|(_, p)| p.entity_id).collect();
+        if let Some(p) = self.players.get_mut(&sid) {
+            p.ext.hidden.extend(who);
         }
     }
 
@@ -433,6 +459,9 @@ impl Server {
     /// `viewer` learns the name and the skin of `target`: a body without them does not show.
     fn introduce(&mut self, viewer: SessionId, target: SessionId) {
         let Some(protocol) = self.players.get(&viewer).filter(|v| !v.ext.listed.contains(&target)).map(|v| v.protocol) else { return };
+        if self.players.get(&target).is_some_and(|t| self.secret(viewer, t)) {
+            return;
+        }
         if let Some(entry) = self.list_entry(target, protocol) {
             let v = self.players.get_mut(&viewer).unwrap();
             v.ext.listed.insert(target);

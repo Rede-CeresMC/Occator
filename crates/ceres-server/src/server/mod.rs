@@ -172,7 +172,8 @@ pub(crate) struct Player {
     /// tick the player started eating
     eating: Option<u64>,
     /// ate; waiting for the client's own end-of-use click
-    awaiting_release: bool,
+    /// the server finished their food at this tick, in this slot: the game still sends its own "done" click
+    done_eating: Option<(u64, u8)>,
     /// active status effects by id
     effects: HashMap<u8, effects::Effect>,
     /// extra hearts from Absorption, used up before health
@@ -228,6 +229,8 @@ pub(crate) struct Player {
     dimension: u8,
     pkt_sec: u64,
     pkt_count: u32,
+    /// commands typed in this same second
+    cmd_count: u32,
     /// packet kinds this player already sent (the first of each goes to server.log, to debug)
     /// resource pack chunks already sent to this player (pack index, chunk): each is sent once
     pack_chunks_sent: HashSet<(usize, u32)>,
@@ -258,8 +261,6 @@ pub struct Server {
     block_kinds: anticheat::Kinds,
     tops: footing::Tops,
     /// chat messages when someone joins or leaves ("{player}" = the name; None = silent)
-    join_message: Option<String>,
-    quit_message: Option<String>,
     /// values the proxy (WaterdogPE + CeresTroca) sends as ScriptMessage "ceres:*" (e.g. ceres:online, players
     /// per server), read by plugins with ceres_plugin::proxy_value
     proxy_values: std::collections::HashMap<String, String>,
@@ -278,6 +279,8 @@ pub struct Server {
     players: BySession<Player>,
     /// the player with each entity id
     by_entity: FastMap<i64, SessionId>,
+    /// who has each name (small letters), from the login on
+    by_name: HashMap<String, SessionId>,
     /// kinds of packets already seen from any client: (protocol, packet, kind)
     seen_packets: HashSet<(u32, u32, u32)>,
     /// where they are, by region (audience.rs)
@@ -324,6 +327,12 @@ pub struct Server {
     moderation: moderation::Moderation,
     next_entity_id: i64,
     ticks: u64,
+    /// the tick of the last explosion, and what those of that tick took
+    blasts: (u64, Duration),
+    /// the last tick somebody came in, and the time that took
+    entering: (u64, Duration),
+    /// what came from who is still coming in, when a tick has no more time for it
+    held: VecDeque<(SessionId, Vec<u8>, Instant)>,
     /// furnaces with something to do, by (world, position)
     furnaces: HashMap<(usize, [i32; 3]), furnace::FurnaceState>,
     /// brewing stands with something to do
@@ -382,8 +391,6 @@ impl Server {
             anticheat: anticheat::Mode::parse(&cfg.anticheat).unwrap_or(anticheat::Mode::Alert),
             block_kinds: Default::default(),
             tops: Default::default(),
-            join_message: Some("§e{player} entrou no jogo".into()),
-            quit_message: Some("§e{player} saiu do jogo".into()),
             auth_keys,
             logins: Default::default(),
             proxy_values: std::collections::HashMap::new(),
@@ -395,6 +402,7 @@ impl Server {
             owner: HashMap::new(),
             players: BySession::default(),
             by_entity: Default::default(),
+            by_name: HashMap::new(),
             seen_packets: HashSet::new(),
             crowd: Default::default(),
             lot: 1,
@@ -423,6 +431,9 @@ impl Server {
             moderation: moderation::Moderation::load(),
             next_entity_id: 1,
             ticks: 0,
+            blasts: (0, Duration::ZERO),
+            entering: (0, Duration::ZERO),
+            held: VecDeque::new(),
             furnaces: HashMap::new(),
             brewers: HashMap::new(),
             metrics: metrics::Metrics::new(metrics_file.as_deref()),
@@ -462,6 +473,7 @@ impl Server {
         }
         loop {
             let woke = Instant::now();
+            pending |= crate::prof::time("packets", || self.held_events());
             for ti in 0..self.transports.len() {
                 self.transports[ti].poll(&mut events);
                 for e in &events {
@@ -509,6 +521,42 @@ impl Server {
         }
     }
 
+    /// Who is coming in waits for the next tick when this one already spent enough with that: a full server
+    /// that restarts gets everybody back at once, and those already playing must not feel it.
+    fn must_wait(&self, sid: SessionId) -> bool {
+        let coming = |p: &Player| matches!(p.state, State::ResourcePacks | State::PreSpawn);
+        // (in order: what came after something that waits also waits)
+        self.held.iter().any(|(s, ..)| *s == sid) || (self.no_more_entering() && self.players.get(&sid).is_some_and(coming))
+    }
+
+    /// What was waiting, while there is time for it in this tick.
+    fn held_events(&mut self) -> bool {
+        let any = !self.held.is_empty();
+        while !self.no_more_entering() {
+            let Some((sid, payload, came)) = self.held.pop_front() else { break };
+            if !self.leaving(sid) {
+                self.packet_in(sid, &payload, came);
+            }
+        }
+        any
+    }
+
+    fn packet_in(&mut self, sid: SessionId, payload: &[u8], came: Instant) {
+        if payload.len() > self.cfg.max_batch_bytes {
+            eprintln!("[Net] session {sid}: oversized batch ({} bytes)", payload.len());
+            self.kick(sid, "Pacote grande demais");
+            return;
+        }
+        self.metrics.input(came.elapsed());
+        self.now = came;
+        if let Err(e) = self.handle_batch(sid, payload) {
+            self.metrics.events().bad_packets += 1;
+            let who = self.players.get(&sid).map(|p| p.name.clone()).unwrap_or_default();
+            crate::logfile::log(&format!("[Net] session {sid} ({who}): {e}"));
+            self.kick(sid, if e.starts_with("packet flood") { "§cVocê fez coisas demais por segundo e foi desconectado. Pode entrar de novo." } else { "Pacote inválido" });
+        }
+    }
+
     fn pending_events(&mut self, events: &mut Vec<NetEvent>) {
         for e in events.drain(..) {
             match e {
@@ -539,7 +587,7 @@ impl Server {
                             exhaustion: 0.0,
                             food_timer: 0,
                             eating: None,
-                            awaiting_release: false,
+                            done_eating: None,
                             effects: HashMap::new(),
                             absorption: 0.0,
                             fire_ticks: 0,
@@ -575,6 +623,7 @@ impl Server {
                             dimension: 0,
                             pkt_sec: 0,
                             pkt_count: 0,
+                            cmd_count: 0,
                             pack_chunks_sent: HashSet::new(),
                             menu: None,
                             forms: HashMap::new(),
@@ -588,25 +637,15 @@ impl Server {
                         },
                     );
                 }
-                NetEvent::Packet(sid, payload, came) => {
-                    if payload.len() > self.cfg.max_batch_bytes {
-                        eprintln!("[Net] session {sid}: oversized batch ({} bytes)", payload.len());
-                        self.kick(sid, "Pacote grande demais");
-                        continue;
-                    }
-                    self.metrics.input(came.elapsed());
-                    self.now = came;
-                    if let Err(e) = self.handle_batch(sid, &payload) {
-                        self.metrics.events().bad_packets += 1;
-                        let who = self.players.get(&sid).map(|p| p.name.clone()).unwrap_or_default();
-                        crate::logfile::log(&format!("[Net] session {sid} ({who}): {e}"));
-                        self.kick(sid, "Pacote inválido");
-                    }
-                }
+                // being kicked: what still comes is not read, or a flood would go on costing time and log lines
+                NetEvent::Packet(sid, ..) if self.leaving(sid) => {}
+                NetEvent::Packet(sid, payload, came) if self.must_wait(sid) => self.held.push_back((sid, payload, came)),
+                NetEvent::Packet(sid, payload, came) => self.packet_in(sid, &payload, came),
                 NetEvent::Disconnected(sid, reason) => {
                     if let Some(p) = self.players.get(&sid).filter(|p| !p.name.is_empty()) {
                         crate::logfile::log(&format!("[Game] {} left ({reason})", p.name));
                     }
+                    self.held.retain(|(s, ..)| *s != sid);
                     self.drop_session(sid);
                 }
             }
@@ -616,6 +655,22 @@ impl Server {
     fn transport(&mut self, sid: SessionId) -> Option<&mut Box<dyn Transport>> {
         let ti = *self.owner.get(&sid)?;
         self.transports.get_mut(ti)
+    }
+
+    /// Kicked, or never here: waits for the connection to close.
+    fn leaving(&self, sid: SessionId) -> bool {
+        self.players.get(&sid).is_none_or(|p| p.close.is_some())
+    }
+
+    /// One more command in this second. A macro of hundreds would cost everyone's tick, so the ones over the limit are not run.
+    fn typed_too_many(&mut self, sid: SessionId) -> bool {
+        let max = self.cfg.max_commands_per_sec;
+        let Some(p) = self.players.get_mut(&sid).filter(|p| max > 0 && !p.op) else { return false };
+        p.cmd_count += 1;
+        if p.cmd_count == max + 1 {
+            p.out.push(protocol::system_message("§cCalma! Comandos demais por segundo."));
+        }
+        p.cmd_count > max
     }
 
     pub(crate) fn kick(&mut self, sid: SessionId, msg: &str) {
@@ -648,6 +703,10 @@ impl Server {
         if let Some(p) = self.players.remove(&sid) {
             self.metrics.events().leaves += u32::from(p.state == State::Spawned);
             self.by_entity.remove(&p.entity_id);
+            let name = p.name.to_ascii_lowercase();
+            if self.by_name.get(&name) == Some(&sid) {
+                self.by_name.remove(&name);
+            }
             self.on_left(sid, &p);
         }
         if let Some(rec) = &mut self.recorder {
@@ -677,6 +736,7 @@ impl Server {
             if p.pkt_sec != sec {
                 p.pkt_sec = sec;
                 p.pkt_count = 0;
+                p.cmd_count = 0;
             }
             p.compression
         };
@@ -714,6 +774,9 @@ impl Server {
             if let Err(e) = done {
                 let file = crate::logfile::dump_packet(sid, &pk).unwrap_or_default();
                 return Err(format!("packet 0x{id:02x} ({} bytes, saved to {file}): {e}", pk.len()));
+            }
+            if self.leaving(sid) {
+                break; // kicked by what this one did
             }
         }
         Ok(())

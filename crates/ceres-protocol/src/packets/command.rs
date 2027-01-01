@@ -171,6 +171,18 @@ pub fn set_time(time: i32) -> Vec<u8> {
     packet(SET_TIME, |w| w.varint(time))
 }
 
+/// GameRulesChangedPacket (0x48) with the rule of the sun: without it the client goes on moving the sun of a
+/// world where time stands still.
+pub fn daylight_cycle(on: bool) -> Vec<u8> {
+    packet(0x48, |w| {
+        w.uvarint(1);
+        w.string("dodaylightcycle");
+        w.bool(false); // player modifiable
+        w.uvarint(1); // bool type
+        w.bool(on);
+    })
+}
+
 /// With this and the operator abilities, the chat of the game has its shortcuts (teleport, time, weather, spawn).
 pub fn set_commands_enabled(on: bool) -> Vec<u8> {
     packet(SET_COMMANDS_ENABLED, |w| w.bool(on))

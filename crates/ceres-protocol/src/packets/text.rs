@@ -75,6 +75,11 @@ pub fn read_modal_form_response(r: &mut R) -> Res<(u32, Option<String>)> {
     Ok((id, data))
 }
 
+/// ClientboundCloseFormPacket (0x136): closes the form on the screen and the ones waiting behind it.
+pub fn close_forms() -> Vec<u8> {
+    packet(0x136, |_| {})
+}
+
 /// SetDisplayObjectivePacket (0x6b): shows an objective ("sidebar", "list", "belowname").
 pub fn set_display_objective(slot: &str, objective: &str, title: &str, ascending: bool) -> Vec<u8> {
     packet(0x6b, |w| {

@@ -278,6 +278,13 @@ impl Player {
         self.ask("player.visible", json!({"target": target.name, "visible": visible}));
     }
 
+    /// Adds this player to those who see these entities (made with `only_for`), or takes them out. For who
+    /// has just come: [`crate::Entity::set_viewers`] sends the whole list again.
+    pub fn show_entities(&self, entities: &[crate::Entity], visible: bool) {
+        let ids: Vec<i64> = entities.iter().map(|e| e.id()).collect();
+        self.ask("player.entities", json!({"entities": ids, "visible": visible}));
+    }
+
     /// The same gestures as [`crate::Entity::gesture`], seen by the player and by whoever is around.
     pub fn gesture(&self, gesture: &str) {
         self.ask("player.gesture", json!({"gesture": gesture}));

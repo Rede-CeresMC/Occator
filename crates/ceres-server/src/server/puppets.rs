@@ -343,6 +343,31 @@ impl Server {
         }
     }
 
+    /// One more, or one less, of those who see it (when it is not for everyone).
+    pub(crate) fn change_viewer(&mut self, i: usize, sid: SessionId, on: bool) {
+        let Some(name) = self.players.get(&sid).map(|p| p.name.to_ascii_lowercase()) else { return };
+        let Some(list) = self.puppets[i].viewers.as_mut() else { return };
+        if !(if on { list.insert(name) } else { list.remove(&name) }) {
+            return;
+        }
+        let range = self.cfg.entity_distance;
+        let show = if on { [self.puppets[i].packets(self.gd.air_id), self.rider_packets(i)].concat() } else { Vec::new() };
+        let pup = &self.puppets[i];
+        let Some(p) = self.players.get_mut(&sid).filter(|p| p.state == State::Spawned && p.world == pup.world) else { return };
+        let far = p.ext.far.contains(&pup.eid);
+        if !on {
+            p.ext.far.remove(&pup.eid);
+            if !far {
+                p.out.push(protocol::remove_actor(pup.eid));
+            }
+        } else if p.riding != Some(pup.eid) && p.too_far(pup.pos, pup.reach(p.ext.sight.entities.unwrap_or(range)), pup.eid) {
+            p.ext.far.insert(pup.eid);
+        } else {
+            p.ext.far.remove(&pup.eid);
+            p.out.extend(show);
+        }
+    }
+
     pub(crate) fn move_puppet(&mut self, i: usize, pos: [f32; 3], yaw: f32, pitch: f32) {
         let p = &mut self.puppets[i];
         (p.pos, p.yaw, p.pitch) = (pos, yaw, pitch);

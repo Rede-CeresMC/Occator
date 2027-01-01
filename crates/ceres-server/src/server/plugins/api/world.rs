@@ -460,13 +460,16 @@ impl Server {
                     }
                 }
                 let w = &mut self.worlds.worlds[world];
-                let time = f["time"].as_i64();
-                if let Some(t) = time {
+                if let Some(t) = f["time"].as_i64() {
                     w.time = t;
                 }
                 w.mark_level_dat_dirty();
-                if let Some(t) = time {
-                    self.tell_world(world, &protocol::set_time(t as i32));
+                let (time, daylight) = (w.time as i32, w.do_daylight_cycle);
+                if f["daylight"].is_boolean() {
+                    self.tell_world(world, &protocol::daylight_cycle(daylight));
+                }
+                if f["daylight"].is_boolean() || f["time"].is_i64() {
+                    self.tell_world(world, &protocol::set_time(time));
                 }
             }
             "world.rules" => {

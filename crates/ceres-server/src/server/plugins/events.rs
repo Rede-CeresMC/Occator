@@ -17,7 +17,18 @@ type Fields = serde_json::Map<String, Value>;
 
 impl Server {
     pub(crate) fn wants(&self, idx: usize, kind: &str) -> bool {
-        self.plugins.list.get(idx).is_some_and(|p| p.enabled && (!OPT_IN.contains(&kind) || p.listen.contains(kind)))
+        self.plugins.list.get(idx).is_some_and(|p| p.enabled && !p.unused.contains(kind) && (!OPT_IN.contains(&kind) || p.listen.contains(kind)))
+    }
+
+    /// The plugins that do not want this event of a player because of the world they are in.
+    fn not_from_here(&self, kind: &str, event: &Value) -> Vec<usize> {
+        let some = |p: &LoadedPlugin| p.enabled && p.not_from.contains_key(kind);
+        if !self.plugins.list.iter().any(some) {
+            return Vec::new();
+        }
+        let player = event["player"].as_str().and_then(|n| self.player_by_name(n)).and_then(|s| self.players.get(&s));
+        let Some(world) = player.map(|p| &self.worlds.worlds[p.world].folder) else { return Vec::new() };
+        self.plugins.list.iter().enumerate().filter(|(_, p)| p.not_from.get(kind).is_some_and(|w| w.contains(world))).map(|(i, _)| i).collect()
     }
 
     /// Whether any plugin would get this event (to skip building it).
@@ -36,8 +47,9 @@ impl Server {
     pub(crate) fn plugin_event_all(&mut self, mut event: Value) {
         self.event_to_plugins(&mut event);
         let kind = event["event"].as_str().unwrap_or_default().to_string();
+        let out = self.not_from_here(&kind, &event);
         for idx in 0..self.plugins.list.len() {
-            if self.wants(idx, &kind) {
+            if self.wants(idx, &kind) && !out.contains(&idx) {
                 self.plugins.queue.push_back((idx, event.clone()));
             }
         }
@@ -47,7 +59,7 @@ impl Server {
     /// Event for every plugin but the one that caused it.
     pub(super) fn plugin_event_others(&mut self, from: &str, event: Value) {
         for idx in 0..self.plugins.list.len() {
-            if self.plugins.list[idx].enabled && self.plugins.list[idx].name != from {
+            if self.wants(idx, event["event"].as_str().unwrap_or_default()) && self.plugins.list[idx].name != from {
                 self.plugins.queue.push_back((idx, event.clone()));
             }
         }
@@ -152,8 +164,9 @@ impl Server {
         }
         let mut allowed = true;
         self.event_to_plugins(&mut event);
+        let out = self.not_from_here(&kind, &event);
         for idx in 0..self.plugins.list.len() {
-            if !self.wants(idx, &kind) || !to(&self.plugins.list[idx]) {
+            if !self.wants(idx, &kind) || out.contains(&idx) || !to(&self.plugins.list[idx]) {
                 continue;
             }
             let Some(outcome) = self.deliver_now(idx, &event) else { continue };

@@ -127,11 +127,12 @@ impl Server {
         Some(out)
     }
 
-    /// Sends current world weather state to `sid`.
+    /// Sends the time and the weather of the world to `sid`.
     pub(crate) fn send_weather_to(&mut self, sid: SessionId) {
         let Some(world) = self.players.get(&sid).map(|p| p.world) else { return };
-        let weather = self.worlds.worlds[world].weather;
+        let (time, weather) = (self.worlds.worlds[world].time as i32, self.worlds.worlds[world].weather);
         let Some(p) = self.players.get_mut(&sid) else { return };
+        p.out.push(protocol::set_time(time));
         match weather {
             Weather::Clear => {}
             Weather::Rain => {
@@ -151,6 +152,7 @@ impl Server {
         let out = &mut self.players.get_mut(&sid).unwrap().out;
         out.push(protocol::set_commands_enabled(true));
         out.push(abilities);
+        self.hide_vanished(sid);
         self.introduce_all(sid);
     }
 
@@ -167,8 +169,10 @@ impl Server {
         self.send_weather_to(sid);
 
         self.plugin_event_all(serde_json::json!({"event": "join", "player": info.name}));
-        if let Some(msg) = self.join_message.as_ref().map(|m| m.replace("{player}", &info.name)) {
-            self.broadcast(&protocol::system_message(&msg), |_, _| true);
+        // a plugin that hides who came back hidden does it in the event above
+        if self.players.get(&sid).is_some_and(|p| !p.ext.vanished) {
+            let line = self.cfg.join_message.replace("{player}", &info.name);
+            self.tell_presence(&line);
         }
     }
 
@@ -193,8 +197,16 @@ impl Server {
             self.menu_closed_event(&p.name, m);
         }
         self.plugin_event_all(serde_json::json!({"event": "quit", "player": p.name}));
-        if let Some(msg) = self.quit_message.as_ref().map(|m| m.replace("{player}", &info.name)) {
-            self.broadcast(&protocol::system_message(&msg), |_, _| true);
+        if !p.ext.vanished {
+            let line = self.cfg.quit_message.replace("{player}", &info.name);
+            self.tell_presence(&line);
+        }
+    }
+
+    /// The line of who joined or left (`join-message`, `quit-message`); empty: nothing is told.
+    fn tell_presence(&mut self, line: &str) {
+        if !line.is_empty() {
+            self.broadcast(&protocol::system_message(line), |_, _| true);
         }
     }
 

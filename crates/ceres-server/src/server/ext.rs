@@ -27,6 +27,8 @@ pub(crate) struct PlayerExt {
     pub watchers: Vec<SessionId>,
     /// the last places the others were told
     pub trail: anticheat::Trail,
+    /// packets of ours this client said it could not read
+    pub complaints: u8,
     /// players in this one's player list
     pub listed: FastSet<SessionId>,
     /// this one's entry in the list, by protocol
@@ -93,6 +95,9 @@ pub(crate) struct PlayerExt {
     /// nobody touches this player and they touch nobody: blocks go where they stand (and move
     /// them out), and hits, projectiles, items and mobs pass through. Walls still stop them.
     pub ghost: bool,
+    /// staff nobody should know of: who comes in does not see them, and those they are hidden from
+    /// do not have them in the player list nor in /list
+    pub vanished: bool,
     /// others do not see what is in the hands nor the armor (never seen on an invisible player)
     pub hide_items: bool,
     /// controls taken away (bits of `protocol::input_locks`)
@@ -183,6 +188,7 @@ impl Default for PlayerExt {
             things: Default::default(),
             watchers: Vec::new(),
             trail: Default::default(),
+            complaints: 0,
             listed: Default::default(),
             list_entry: Vec::new(),
             step: None,
@@ -217,6 +223,7 @@ impl Default for PlayerExt {
             spin_until: 0,
             lock_inventory: false,
             ghost: false,
+            vanished: false,
             hide_items: false,
             locks: 0,
             bossbar: None,

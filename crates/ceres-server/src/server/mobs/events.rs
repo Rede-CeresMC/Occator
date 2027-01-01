@@ -440,6 +440,9 @@ impl Server {
                 }
                 let (lo, hi) = range(ex.get("fuse_length"), (1.5, 1.5));
                 let len = (rand_f(lo, hi).max(0.0) * 20.0) as u32;
+                if fuse + 1 >= len && !self.may_blast() {
+                    return; // too many this tick: it goes off in the next one
+                }
                 m.fuse = Some(fuse + 1);
                 if fuse + 1 >= len {
                     let power = num(&ex, "power", 3.0);

@@ -42,9 +42,10 @@ pub(crate) fn food_of(name: &str) -> Option<Food> {
         "dried_kelp" => Food { ticks: 16, ..food(1.0, 0.6) },
         "enchanted_golden_apple" | "golden_apple" => Food { always: true, ..food(4.0, 9.6) },
         "golden_carrot" => food(6.0, 14.4),
-        "honey_bottle" => Food { ticks: 40, residue: Some("minecraft:glass_bottle"), ..food(6.0, 1.2) },
+        "honey_bottle" => Food { always: true, ticks: 40, residue: Some("minecraft:glass_bottle"), ..food(6.0, 1.2) },
         "melon_slice" => food(2.0, 1.2),
-        "mushroom_stew" | "suspicious_stew" => Food { residue: Some("minecraft:bowl"), ..food(6.0, 7.2) },
+        "mushroom_stew" => Food { residue: Some("minecraft:bowl"), ..food(6.0, 7.2) },
+        "suspicious_stew" => Food { always: true, residue: Some("minecraft:bowl"), ..food(6.0, 7.2) },
         "poisonous_potato" => food(2.0, 1.2),
         "potato" => food(1.0, 0.6),
         "pufferfish" | "tropical_fish" => food(1.0, 0.2),
@@ -76,6 +77,9 @@ fn food_effects(name: &str) -> &'static [(u8, u8, u32, u32)] {
         _ => &[],
     }
 }
+
+/// Ticks the "done eating" click of the game may come after the server finished.
+const DONE_CLICK: u64 = 8;
 
 const ACTOR_EVENT_EATING_ITEM: u8 = 57;
 
@@ -131,7 +135,7 @@ impl Player {
         self.exhaustion = 0.0;
         self.food_timer = 0;
         self.eating = None;
-        self.awaiting_release = false;
+        self.done_eating = None;
     }
 }
 
@@ -152,16 +156,20 @@ impl Server {
         }
         let ticks = self.ticks;
         let Some(p) = self.players.get_mut(&sid) else { return };
-        let held = p.inventory.held_item();
-        let Some(f) = self.gd.items_by_id.get(&held.id).and_then(|i| food_of(&i.name)) else { return };
-        if p.awaiting_release {
-            p.awaiting_release = false; // the client's own "done eating" click
+        // the client's own "done eating" click. Looked at before the hand: the last one leaves it empty, and
+        // a click left waiting would eat the first one on the next potion
+        if p.done_eating.take().is_some_and(|(at, slot)| ticks <= at + DONE_CLICK && slot == p.inventory.held_slot) {
             return;
         }
+        let held = p.inventory.held_item();
+        let Some(f) = self.gd.items_by_id.get(&held.id).and_then(|i| food_of(&i.name)) else { return };
         if let Some(start) = p.eating {
             // the client may finish a little before the server does
             if ticks.saturating_sub(start) + 4 >= f.ticks {
                 self.finish_eating(sid);
+                if let Some(p) = self.players.get_mut(&sid) {
+                    p.done_eating = None; // this was that click
+                }
             }
             return;
         }
@@ -183,14 +191,15 @@ impl Server {
         }
         if let Some(p) = self.players.get_mut(&sid) {
             p.eating = None;
-            p.awaiting_release = false;
+            p.done_eating = None;
         }
     }
 
     fn finish_eating(&mut self, sid: SessionId) {
+        let ticks = self.ticks;
         let Some(p) = self.players.get_mut(&sid) else { return };
         p.eating = None;
-        p.awaiting_release = true;
+        p.done_eating = Some((ticks, p.inventory.held_slot));
         let slot = (p.inventory.held_slot as usize).min(8);
         let held = p.inventory.main[slot].clone();
         let Some(info) = self.gd.items_by_id.get(&held.id) else { return };

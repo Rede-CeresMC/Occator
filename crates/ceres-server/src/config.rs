@@ -34,6 +34,9 @@ force-resource-packs=on
 spawn-animals=on
 spawn-monsters=on
 mob-griefing=on
+# what everybody reads when someone joins or leaves ({player}: the name; empty: nothing)
+join-message=§a[+] {player}
+quit-message=§c[-] {player}
 # off: nobody crawls, as before 1.20.20
 crawling=on
 plugin-http=off
@@ -45,6 +48,9 @@ pub struct Config {
     pub language: String,
     pub console: Option<Look>,
     pub motd: String,
+    /// told to everybody when someone joins or leaves, with {player} (empty: nothing)
+    pub join_message: String,
+    pub quit_message: String,
     pub port: u16,
     /// address to listen on (0.0.0.0 = every interface; 127.0.0.1 = only this machine, e.g. behind a proxy)
     pub server_ip: String,
@@ -90,6 +96,8 @@ pub struct Config {
     /// players crawl where they do not fit standing; off, as before 1.20.20, they stay on their feet
     pub crawling: bool,
     pub max_packets_per_sec: u32,
+    /// commands a player may type in a second (0: as many as they want); operators have no limit
+    pub max_commands_per_sec: u32,
     pub max_batch_bytes: usize,
     /// Names in ops.txt get operator rights even though logins are not verified yet (anyone can
     /// pick any name). Only for local testing.
@@ -157,6 +165,8 @@ impl Config {
             language: get("language", "pt"),
             console: Look::named(&get("console", "auto")),
             motd: get("motd", "Occator"),
+            join_message: get("join-message", "§a[+] {player}"),
+            quit_message: get("quit-message", "§c[-] {player}"),
             port: get("server-port", "19132").parse().unwrap_or(19132),
             server_ip: {
                 let ip = get("server-ip", "0.0.0.0");
@@ -204,6 +214,7 @@ impl Config {
             mob_griefing: flag(&get("mob-griefing", "on")),
             crawling: flag(&get("crawling", "on")),
             max_packets_per_sec: get("max-packets-per-sec", "600").parse().unwrap_or(600).max(50),
+            max_commands_per_sec: get("max-commands-per-sec", "10").parse().unwrap_or(10),
             max_batch_bytes: get("max-batch-bytes", "2097152").parse().unwrap_or(2 * 1024 * 1024).max(65536),
             allow_unverified_ops: flag(&get("allow-unverified-ops", "off")),
             xbox_auth: flag(&get("xbox-auth", "on")),

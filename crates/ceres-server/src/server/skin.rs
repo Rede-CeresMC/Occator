@@ -85,6 +85,15 @@ pub fn wire(mut b: [u8; 16]) -> [u8; 16] {
     b
 }
 
+/// The UUID the game gives an Xbox account since logins stopped carrying one, in wire form.
+pub fn uuid_of_account(xuid: &str) -> [u8; 16] {
+    use md5::Digest;
+    let mut b: [u8; 16] = md5::Md5::digest(format!("pocket-auth-1-xuid:{xuid}")).into();
+    b[6] = (b[6] & 0x0f) | 0x30; // version 3
+    b[8] = (b[8] & 0x3f) | 0x80; // variant
+    wire(b)
+}
+
 pub fn random_uuid() -> [u8; 16] {
     let mut b: [u8; 16] = rand::random();
     b[6] = (b[6] & 0x0f) | 0x40; // version 4
@@ -205,6 +214,13 @@ pub fn encode(cd: &Value) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_account_always_has_the_same_uuid() {
+        // what PocketMine's calculateUuidFromXuid gives for the same account
+        assert_eq!(uuid_of_account("2535400000000001"), uuid_wire("058728db-7a88-3a63-af82-7174a02a2e35"));
+        assert_ne!(uuid_of_account("2535400000000001"), uuid_of_account("2535400000000002"));
+    }
 
     #[test]
     fn a_skin_is_read_back() {

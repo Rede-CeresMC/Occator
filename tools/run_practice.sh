@@ -9,7 +9,7 @@ rm -rf "$RUN"
 mkdir -p "$RUN"/plugins/{Practice,Teste} "$RUN/plugin_data" "$RUN/worlds"
 cp "$BUILD/occator" "$RUN/ceres-practice"
 cp -r data "$RUN/data"
-for p in "plugins-exemplo/Practice practice Practice" "tools/plugin-teste plugin_teste Teste"; do
+for p in "plugins-exemplo/Practice practice_example Practice" "tools/plugin-teste plugin_teste Teste"; do
     read -r dir lib name <<<"$p"
     CARGO_TARGET_DIR=target/plugin-build cargo build -q --release --target wasm32-unknown-unknown --manifest-path "$dir/Cargo.toml"
     cp "$dir/plugin.yml" "$RUN/plugins/$name/"

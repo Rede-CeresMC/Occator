@@ -118,6 +118,9 @@ impl Default for Blast {
     }
 }
 
+/// Time the fuses that end may take of a tick.
+const BLASTS_PER_TICK: std::time::Duration = std::time::Duration::from_millis(12);
+
 impl Server {
     // ---------------------------------------------------------------- taking damage
 
@@ -858,6 +861,21 @@ impl Server {
     }
 
     pub(crate) fn explode_with(&mut self, world: usize, at: [f32; 3], blast: &Blast) {
+        let start = std::time::Instant::now();
+        self.explode_now(world, at, blast);
+        if self.blasts.0 != self.ticks {
+            self.blasts = (self.ticks, std::time::Duration::ZERO);
+        }
+        self.blasts.1 += start.elapsed();
+    }
+
+    /// Whether one more fuse may end in this tick: hundreds of TNTs lit together go off over a few
+    /// ticks instead of holding the server in one.
+    pub(crate) fn may_blast(&self) -> bool {
+        self.blasts.0 != self.ticks || self.blasts.1 < BLASTS_PER_TICK
+    }
+
+    fn explode_now(&mut self, world: usize, at: [f32; 3], blast: &Blast) {
         let Blast { power, fire, breaks, source, attacker, damage, knockback, drops } = *blast;
         let breaks = breaks && self.rules(world).explosions;
         self.tell_world(world, &protocol::level_sound_event("explode", at, -1));

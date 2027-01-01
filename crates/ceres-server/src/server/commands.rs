@@ -490,6 +490,7 @@ impl Server {
         let feet = feet.unwrap_or([spawn[0] as f32 + 0.5, spawn[1] as f32, spawn[2] as f32 + 0.5]);
         self.close_container(sid, true);
         let time = self.worlds.worlds[world].time as i32;
+        let daylight = self.worlds.worlds[world].do_daylight_cycle;
         let p = self.players.get_mut(&sid).unwrap();
         p.ext.guard.moved_by_server(40);
         for e in gone {
@@ -522,6 +523,7 @@ impl Server {
         p.center = None;
         p.fall_start_y = None;
         p.pos = [feet[0], feet[1] + EYE_HEIGHT, feet[2]];
+        p.out.push(protocol::daylight_cycle(daylight));
         p.out.push(protocol::set_time(time));
         p.out.push(protocol::set_world_spawn(spawn));
         self.sync_recipes(sid);
@@ -565,6 +567,10 @@ impl Server {
             "anticheat" => "ac",
             "save" => "save-all",
             "perms" => "perm",
+            "gm" => "gamemode",
+            "teleport" => "tp",
+            "mv" => "world",
+            "unban" => "pardon",
             n => n,
         };
         if !self.can_use_command(sender, node) {
@@ -583,8 +589,11 @@ impl Server {
                 self.reply(sender, &format!("§6Comandos:\n{}", list.join("\n")));
             }
             "list" => {
-                let names: Vec<String> =
-                    self.players.values().filter(|p| p.state == State::Spawned).map(|p| p.name.clone()).collect();
+                // a player gets the names of the player list (a disguise), and nobody in vanish
+                let asks = if let Sender::Player(sid) = sender { Some(sid) } else { None };
+                let shown = |p: &&Player| p.state == State::Spawned && !asks.is_some_and(|sid| self.secret(sid, p));
+                let name = |p: &Player| p.info.as_ref().filter(|_| asks.is_some()).map_or(&p.name, |i| &i.name).clone();
+                let names: Vec<String> = self.players.values().filter(shown).map(name).collect();
                 self.reply(
                     sender,
                     &format!("§6Online ({}/{}):§r {}", names.len(), self.cfg.max_players, names.join(", ")),
@@ -1056,8 +1065,12 @@ impl Server {
                 match rule.to_ascii_lowercase().as_str() {
                     "dodaylightcycle" => {
                         if let Some(v) = val_opt {
-                            self.worlds.worlds[world].do_daylight_cycle = v;
-                            self.worlds.worlds[world].mark_level_dat_dirty();
+                            let w = &mut self.worlds.worlds[world];
+                            w.do_daylight_cycle = v;
+                            w.mark_level_dat_dirty();
+                            let time = w.time as i32;
+                            self.tell_world(world, &protocol::daylight_cycle(v));
+                            self.tell_world(world, &protocol::set_time(time));
                         }
                         self.reply(
                             sender,
