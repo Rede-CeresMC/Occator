@@ -23,7 +23,7 @@ use std::thread::JoinHandle;
 
 /// lines one can go back to
 const KEEP: usize = 5000;
-const SMALLEST: (u16, u16) = (60, 12);
+const SMALLEST: (u16, u16) = (30, 6);
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Look {

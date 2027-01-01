@@ -5,7 +5,7 @@ use super::entry::{self, Entry, Kind};
 use super::style::{self, BAD, DIM, INK, JOIN, LINE, OK, PLUGIN, SOFT, WARN, bold, fg};
 use super::{EventRow, Snapshot, complete, input::Input};
 use crate::lang::{number, tr};
-use crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+use crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Position, Rect};
 use ratatui::style::{Modifier, Style};
@@ -17,6 +17,10 @@ use std::time::{Duration, Instant};
 
 const CTRL_C_AGAIN: Duration = Duration::from_secs(4);
 const SIDE: u16 = 30;
+/// lower than this, the lines of the server take the place of everything that can be left out
+const LOW: u16 = 14;
+/// rows of each step of the mouse wheel
+const WHEEL: usize = 3;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Tab {
@@ -62,6 +66,15 @@ pub struct Panel {
     total: u64,
     /// rows above the end
     scroll: usize,
+    /// rows and columns of the lines on the screen, and where they and the tabs were drawn
+    page: usize,
+    columns: usize,
+    log: Rect,
+    tabs: Rect,
+    /// the bar at the side is being dragged
+    dragging: bool,
+    /// the wheel scrolls; off, the mouse selects text as in any terminal
+    mouse: bool,
     details: bool,
     chosen: [usize; 4],
     menu: Option<Menu>,
@@ -80,6 +93,12 @@ impl Default for Panel {
             lines: Vec::new(),
             total: 0,
             scroll: 0,
+            page: 10,
+            columns: 80,
+            log: Rect::default(),
+            tabs: Rect::default(),
+            dragging: false,
+            mouse: true,
             details: false,
             chosen: [0; 4],
             menu: None,
@@ -92,11 +111,11 @@ impl Default for Panel {
 
 fn enter() -> std::io::Result<()> {
     crossterm::terminal::enable_raw_mode()?;
-    crossterm::execute!(std::io::stdout(), crossterm::terminal::EnterAlternateScreen, event::EnableBracketedPaste)
+    crossterm::execute!(std::io::stdout(), crossterm::terminal::EnterAlternateScreen, event::EnableBracketedPaste, event::EnableMouseCapture)
 }
 
 fn leave() {
-    let _ = crossterm::execute!(std::io::stdout(), event::DisableBracketedPaste, crossterm::terminal::LeaveAlternateScreen, crossterm::cursor::Show);
+    let _ = crossterm::execute!(std::io::stdout(), event::DisableMouseCapture, event::DisableBracketedPaste, crossterm::terminal::LeaveAlternateScreen, crossterm::cursor::Show);
     let _ = crossterm::terminal::disable_raw_mode();
 }
 
@@ -150,9 +169,24 @@ fn watch(panel: &mut Panel, tx: &Sender<String>) -> std::io::Result<()> {
         let mut wait = Duration::from_millis(60);
         while event::poll(wait)? {
             wait = Duration::ZERO;
+            let event = event::read()?;
+            // the mouse just passing over changes nothing
+            if matches!(event, Event::Mouse(m) if m.kind == MouseEventKind::Moved) {
+                continue;
+            }
             stale = true;
-            match event::read()? {
-                Event::Key(k) if k.kind != KeyEventKind::Release => panel.key(k),
+            match event {
+                Event::Key(k) if k.kind == KeyEventKind::Release => {}
+                Event::Key(k) if k.code == KeyCode::F(6) => {
+                    panel.mouse = !panel.mouse;
+                    if panel.mouse {
+                        crossterm::execute!(std::io::stdout(), event::EnableMouseCapture)?;
+                    } else {
+                        crossterm::execute!(std::io::stdout(), event::DisableMouseCapture)?;
+                    }
+                }
+                Event::Key(k) => panel.key(k),
+                Event::Mouse(m) => panel.mouse(m),
                 Event::Paste(text) => panel.input.insert(&text.replace(['\n', '\r'], " ")),
                 _ => {}
             }
@@ -172,7 +206,7 @@ impl Panel {
         let added: Vec<Entry> = lines.iter().skip(lines.len() - new).cloned().collect();
         if self.scroll > 0 {
             // who is reading old lines keeps seeing them
-            self.scroll += added.iter().filter(|e| self.shows(e)).count();
+            self.scroll += added.iter().filter(|e| self.shows(e)).map(|e| entry::wrap(e.spans(), self.columns, 10).len()).sum::<usize>();
         }
         self.lines.extend(added);
         let extra = self.lines.len().saturating_sub(super::KEEP);
@@ -258,8 +292,12 @@ impl Panel {
             KeyCode::Char(c @ '1'..='4') if alt && !ctrl => self.tab = TABS[c as usize - '1' as usize],
             KeyCode::BackTab => self.tab = TABS[(self.tab as usize + 1) % 4],
             KeyCode::Tab if empty => self.tab = TABS[(self.tab as usize + 1) % 4],
-            KeyCode::PageUp => self.scroll += 10,
-            KeyCode::PageDown => self.scroll = self.scroll.saturating_sub(10),
+            KeyCode::PageUp => self.wheel(true, self.page.saturating_sub(1).max(1)),
+            KeyCode::PageDown => self.wheel(false, self.page.saturating_sub(1).max(1)),
+            KeyCode::Up if ctrl || k.modifiers.contains(KeyModifiers::SHIFT) => self.wheel(true, 1),
+            KeyCode::Down if ctrl || k.modifiers.contains(KeyModifiers::SHIFT) => self.wheel(false, 1),
+            KeyCode::Home if empty || ctrl => self.wheel(true, usize::MAX),
+            KeyCode::End if empty || ctrl => self.wheel(false, usize::MAX),
             KeyCode::Up if list => self.chosen[self.tab as usize] = at.saturating_sub(1),
             KeyCode::Down if list => self.chosen[self.tab as usize] = (at + 1).min(self.rows().saturating_sub(1)),
             KeyCode::Enter if list => self.menu = self.options(),
@@ -274,6 +312,57 @@ impl Panel {
                 self.input.key(k, &snapshot);
             }
         }
+    }
+
+    /// So many rows up or down in the lines, or in the list of the tab.
+    fn wheel(&mut self, up: bool, rows: usize) {
+        if self.tab == Tab::Console {
+            // drawing stops it at the first line
+            self.scroll = if up { self.scroll.saturating_add(rows) } else { self.scroll.saturating_sub(rows) };
+        } else {
+            let last = self.rows().saturating_sub(1);
+            let at = self.at();
+            self.chosen[self.tab as usize] = if up { at.saturating_sub(rows) } else { at.saturating_add(rows).min(last) };
+        }
+    }
+
+    pub fn mouse(&mut self, m: MouseEvent) {
+        let at = Position::new(m.column, m.row);
+        let up = m.kind == MouseEventKind::ScrollUp;
+        match m.kind {
+            MouseEventKind::ScrollUp | MouseEventKind::ScrollDown => match &mut self.menu {
+                Some(menu) => menu.at = if up { menu.at.saturating_sub(1) } else { (menu.at + 1).min(menu.actions.len() - 1) },
+                None => self.wheel(up, if self.tab == Tab::Console { WHEEL } else { 1 }),
+            },
+            MouseEventKind::Down(MouseButton::Left) if self.menu.is_none() => {
+                if self.tabs.contains(at) {
+                    let mut x = self.tabs.x + 1;
+                    for t in TABS {
+                        let w = t.name().chars().count() as u16 + 6;
+                        if (x..x + w).contains(&m.column) {
+                            self.tab = t;
+                        }
+                        x += w;
+                    }
+                }
+                self.dragging = self.tab == Tab::Console && self.log.contains(at) && m.column + 1 == self.log.right();
+                self.drag(m.row);
+            }
+            MouseEventKind::Drag(MouseButton::Left) => self.drag(m.row),
+            MouseEventKind::Up(_) => self.dragging = false,
+            _ => {}
+        }
+    }
+
+    /// The bar goes where the mouse is.
+    fn drag(&mut self, row: u16) {
+        if !self.dragging || self.log.height < 2 {
+            return;
+        }
+        let last = (self.log.height - 1) as usize;
+        let down = (row.saturating_sub(self.log.y) as usize).min(last);
+        let all = self.lines.iter().filter(|e| self.shows(e)).map(|e| entry::wrap(e.spans(), self.columns, 10).len()).sum::<usize>();
+        self.scroll = all.saturating_sub(self.page) * (last - down) / last;
     }
 
     /// What can be done with the line in use.
@@ -333,15 +422,17 @@ impl Panel {
         if all.width < 30 || all.height < 6 {
             return f.render_widget(Paragraph::new(tr!("Aumente a janela", "Make the window bigger")).style(fg(WARN)), all);
         }
+        let low = all.height < LOW;
         let [top, tabs, body, line, command, help] = Layout::vertical([
             Constraint::Length(1),
-            Constraint::Length(2),
+            Constraint::Length(if low { 1 } else { 2 }),
             Constraint::Min(1),
+            Constraint::Length(if low { 0 } else { 1 }),
             Constraint::Length(1),
-            Constraint::Length(1),
-            Constraint::Length(1),
+            Constraint::Length(if low && self.asked_to_stop.is_none() { 0 } else { 1 }),
         ])
         .areas(all);
+        self.tabs = tabs;
         self.draw_top(f, top);
         self.draw_tabs(f, tabs);
         match self.tab {
@@ -417,7 +508,8 @@ impl Panel {
         let [log, side_area] = Layout::horizontal([Constraint::Min(1), Constraint::Length(if side { SIDE } else { 0 })]).areas(area);
         let (width, height) = (log.width.saturating_sub(2) as usize, log.height as usize);
         // from the last one up, until it fills
-        let want = height + self.scroll;
+        (self.page, self.columns, self.log) = (height, width, log);
+        let want = height.saturating_add(self.scroll);
         let mut rows: Vec<Line> = Vec::new();
         for e in self.lines.iter().rev().filter(|e| self.shows(e)) {
             let mut r = entry::wrap(e.spans(), width, 10);
@@ -440,8 +532,26 @@ impl Panel {
             f.render_widget(Clear, at);
             f.render_widget(Span::styled(text, Style::new().fg(ratatui::style::Color::Indexed(16)).bg(WARN)), at);
         }
+        self.draw_bar(f, log);
         if side {
             self.draw_side(f, side_area);
+        }
+    }
+
+    /// Where in all the lines these ones are; nothing when they all fit.
+    fn draw_bar(&self, f: &mut Frame, log: Rect) {
+        let height = log.height as usize;
+        // wrapping every line on each draw would cost more than the bar is worth: a line counts as a row
+        let all = self.lines.iter().filter(|e| self.shows(e)).count().max(self.scroll + height);
+        if all <= height || height < 3 {
+            return;
+        }
+        let size = (height * height / all).clamp(1, height - 1);
+        let above = (height - size) - (height - size) * self.scroll / (all - height);
+        for y in 0..height {
+            let on = (above..above + size).contains(&y);
+            let at = Rect { x: log.right() - 1, y: log.y + y as u16, width: 1, height: 1 };
+            f.render_widget(Span::styled(if on { "█" } else { "│" }, fg(if on { SOFT } else { LINE })), at);
         }
     }
 
@@ -629,9 +739,10 @@ impl Panel {
             keys.extend([("Tab", tr!("completar", "complete")), ("Enter", tr!("enviar", "send")), ("Esc", tr!("apagar", "clear"))]);
         } else {
             if self.tab == Tab::Console {
-                keys.extend([("↑", tr!("comando anterior", "last command")), ("PgUp", tr!("subir", "go up"))]);
+                keys.extend([("↑", tr!("comando anterior", "last command")), ("PgUp", tr!("subir (ou a roda do mouse)", "go up (or the mouse wheel)"))]);
                 let details = if self.details { tr!("esconder detalhes", "hide details") } else { tr!("mostrar detalhes", "show details") };
                 keys.push(("F5", details));
+                keys.push(("F6", if self.mouse { tr!("copiar com o mouse", "copy with the mouse") } else { tr!("rolar com o mouse", "scroll with the mouse") }));
             } else {
                 keys.extend([("↑↓", tr!("escolher", "choose")), ("Enter", tr!("opções", "options"))]);
             }
@@ -793,6 +904,53 @@ mod tests {
         }
         assert_eq!(p.out, ["stop"; 4]);
         assert!(screen(&mut p, 100, 24).contains("ilha"));
+    }
+
+    #[test]
+    fn old_lines_can_be_read_in_any_size() {
+        let lines: std::collections::VecDeque<Entry> = (0..300).map(|i| Entry::new("10:00:00".into(), &format!("[T] numero {i} fim"), false)).collect();
+        for (w, h) in [(200, 50), (80, 24), (60, 12), (34, 7)] {
+            let mut p = Panel::default();
+            p.news(&lines, 300);
+            assert!(screen(&mut p, w, h).contains("numero 299 "), "{w}x{h}");
+            let wheel = |p: &mut Panel, kind| p.mouse(MouseEvent { kind, column: 1, row: 3, modifiers: KeyModifiers::NONE });
+            wheel(&mut p, MouseEventKind::ScrollUp);
+            assert!(!screen(&mut p, w, h).contains("numero 299 "), "{w}x{h}");
+            press(&mut p, KeyCode::Home);
+            assert!(screen(&mut p, w, h).contains("numero 0 "), "{w}x{h}");
+            // every line goes by, page by page
+            let mut seen = std::collections::BTreeSet::new();
+            loop {
+                let s = screen(&mut p, w, h);
+                seen.extend((0..300).filter(|i| s.contains(&format!("numero {i} "))));
+                if p.scroll == 0 {
+                    break;
+                }
+                press(&mut p, KeyCode::PageDown);
+            }
+            assert_eq!((seen.len(), p.scroll), (300, 0), "{w}x{h}");
+            // the bar, dragged to the top and back
+            let x = p.log.right() - 1;
+            let at = |p: &mut Panel, kind, row| p.mouse(MouseEvent { kind, column: x, row, modifiers: KeyModifiers::NONE });
+            let (top, bottom) = (p.log.y, p.log.bottom() - 1);
+            if bottom > top {
+                at(&mut p, MouseEventKind::Down(MouseButton::Left), bottom);
+                at(&mut p, MouseEventKind::Drag(MouseButton::Left), top);
+                assert!(screen(&mut p, w, h).contains("numero 0 "), "{w}x{h}");
+                at(&mut p, MouseEventKind::Drag(MouseButton::Left), bottom);
+                at(&mut p, MouseEventKind::Up(MouseButton::Left), bottom);
+                assert!(screen(&mut p, w, h).contains("numero 299 "), "{w}x{h}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_click_opens_the_tab() {
+        let mut p = Panel::default();
+        p.renew(with(&["Bia"]));
+        screen(&mut p, 80, 24);
+        p.mouse(MouseEvent { kind: MouseEventKind::Down(MouseButton::Left), column: 18, row: 1, modifiers: KeyModifiers::NONE });
+        assert_eq!(p.tab, Tab::Players);
     }
 
     #[test]
