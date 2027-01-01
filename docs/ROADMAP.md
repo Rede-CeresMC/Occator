@@ -18,7 +18,8 @@ Atualizado em 27/12/2026. "Feito" quer dizer testado com bots nas três versões
 
 ### Distribuir
 - [x] Executável de um arquivo só para Linux e Windows: dados do jogo dentro dele, perguntas na primeira vez, painel no terminal
-- [~] Executáveis prontos no GitHub · o GitHub compila os dois a cada mudança; falta publicar a primeira versão
+- [x] Executáveis prontos no GitHub, para Linux e Windows, a partir da 0.2.0
+- [x] Página de plugins no site, lida do GitHub, com uma base para começar (`Occator-Plugin-Base`)
 - [~] Testes automáticos a cada mudança (GitHub Actions) · os testes do código; os com bots ainda rodam à mão
 - [ ] Painel visto num Windows de verdade (o `.exe` só foi aberto no Wine)
 - [ ] Imagem Docker
@@ -87,7 +88,7 @@ Atualizado em 27/12/2026. "Feito" quer dizer testado com bots nas três versões
 - [x] Desligar com `stop`, Ctrl+C ou `kill` salva tudo
 - [x] `occator check-maps`: confere os mapas antes de abrir
 - [~] Seletores `@s`, `@p`, `@a`, `@r` · falta `@e`
-- [x] Painel no terminal: jogadores, plugins e mundos em abas, histórico e autocompletar; console simples com `--simples`
+- [x] Painel no terminal: jogadores, plugins e mundos em abas, histórico, rolagem com o mouse e autocompletar; console simples com `--simples`
 - [ ] RCON ou painel web
 
 ## Mundos

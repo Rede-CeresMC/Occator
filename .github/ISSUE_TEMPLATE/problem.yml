@@ -1,0 +1,22 @@
+name: Problem / Problema
+description: Something does not work as it should / Algo não funciona como devia
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes: { label: "What happens, and what should happen? / O que acontece, e o que devia acontecer?" }
+    validations: { required: true }
+  - type: textarea
+    id: how
+    attributes: { label: "How to make it happen / Como fazer acontecer", placeholder: "1. ...\n2. ..." }
+    validations: { required: true }
+  - type: input
+    id: version
+    attributes: { label: "Version of Occator, and system / Versão do Occator, e sistema", placeholder: "0.2.0, Ubuntu 24.04" }
+    validations: { required: true }
+  - type: input
+    id: game
+    attributes: { label: "Version of Minecraft and device / Versão do Minecraft e aparelho", placeholder: "1.26.70, Android" }
+  - type: textarea
+    id: log
+    attributes: { label: "End of server.log, without names and addresses / Fim do server.log, sem nomes e endereços", render: text }

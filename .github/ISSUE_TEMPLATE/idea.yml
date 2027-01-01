@@ -1,0 +1,11 @@
+name: Idea / Ideia
+description: Something the server or the plugin API should have / Algo que o servidor ou a API devia ter
+labels: [enhancement]
+body:
+  - type: textarea
+    id: what
+    attributes: { label: "What do you want to do that you cannot do today? / O que você quer fazer e hoje não dá?" }
+    validations: { required: true }
+  - type: textarea
+    id: how
+    attributes: { label: "How could it work? / Como poderia funcionar?" }

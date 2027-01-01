@@ -1,0 +1,42 @@
+# Changelog
+
+The version goes up when something is added (0.**x**.0) or only fixed (0.0.**x**). Until 1.0, a version that adds may also change the plugin API; what breaks is said here.
+
+## 0.2.0 (January 2027)
+
+The first version with ready-made files. Two full servers made with Occator were gone through command by command, menu by menu and rank by rank, by bots and in the original Minecraft; most of what follows came out of that.
+
+### New
+
+- `[+] Name` and `[-] Name` when someone joins or leaves. The text is yours: `join-message` and `quit-message`, or `set_join_message` and `set_quit_message` in a plugin.
+- The panel scrolls with the mouse wheel, a bar that can be dragged, PgUp, PgDn, Home and End, and works in windows as small as 30 by 6.
+- Combat of each world: knockback by kind of hit, fishing rod, mace, wind charge, ender pearl, lava and water as in the original game.
+- The sounds of the original game, each one told who makes it.
+- Plugins: read the hits, the places and the blocks of everybody in one request; open maps ahead (`World::prepare`); show an entity to one person (`show_entities`); close forms (`close_forms`, `close_windows`); hear only the steps and the places they need (`watch_moves`, `ignore_in`); ask all the permissions of a player at once (`permissions`).
+- `crawling=off`, shortcuts of the chat, `max-commands-per-sec`.
+
+### Lighter
+
+- Who joins, explosions and plugins' events have a ceiling in each tick. With 30 people coming and going without a stop, the worst tick went from 1.2 s to 47 ms.
+- A plugin is no longer told of events it does not use.
+- 300 bots in one lobby with 17 plugins: from 25.5 to 11.1 ms a tick.
+
+### Fixed
+
+- Players did not see their own wings, hats and capes (F5): the game wants the identifier worked out from the Xbox account.
+- The reason of a kick or a ban did not show; now it does, clean of colour codes.
+- With `daylight_cycle` off, the sun still moved on the screen, and whoever joined saw the sunrise.
+- A menu left open covered the match that started.
+- Vanished staff showed up in `/list`, in the pause menu, for an instant to whoever joined, and in the message when they left.
+- `/gm`, `/teleport`, `/mv` and `/unban` refused who had the permission.
+- After a drink the first click of the next one was ignored; honey and suspicious stew can be taken with a full stomach.
+
+### Safety
+
+- Packets of who was already kicked for flooding are no longer read.
+- A command with a line break could write a false line in the log.
+- A broken client could fill the log with the same warning.
+
+## 0.1.0 (December 2026)
+
+The base: network, worlds, plugins, mods, anti-cheat, permissions, panel and `/timings`. It was never published as files.
