@@ -243,6 +243,20 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
+    /// Git on Windows changes the end of the line of CURRENT: a world kept in a repository still opens.
+    #[test]
+    fn opens_after_git_on_windows() {
+        let dir = std::env::temp_dir().join(format!("occator-crlf-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let gd = GameData::load(Path::new("../../data")).expect("data");
+        drop(World::create(&dir, "t", &Generator::None, &gd).unwrap());
+        let current = dir.join("db/CURRENT");
+        let text = std::fs::read_to_string(&current).unwrap();
+        std::fs::write(&current, text.replace('\n', "\r\n")).unwrap();
+        World::open(&dir).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// Emptying one part of a chunk and saving must not hide the parts next to it.
     #[test]
     fn a_deleted_part_hides_nothing() {

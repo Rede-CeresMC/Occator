@@ -18,6 +18,7 @@ Fixes for backups, and entities and animations that plugins can direct.
 
 - After a plugin deleted a world (the copy of an arena, say), every backup failed until a restart.
 - A backup that had to start over could write over a file of the live world.
+- On Windows, worlds that came from a Git repository did not open: Git changes the end of the lines of one of their files.
 - After a teleport, the others kept seeing the player turned the old way until they moved.
 - The large burst of a firework made no sound.
 - Sleeping, captains of a raid and the stunned ravager used the flag of something else.
