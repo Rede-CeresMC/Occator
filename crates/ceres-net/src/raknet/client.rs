@@ -77,11 +77,14 @@ impl RakNetClient {
             while Instant::now() < until {
                 sock.send(request)?;
                 sock.set_read_timeout(Some(Duration::from_millis(500)))?;
+                let asked = Instant::now();
                 while let Ok(n) = sock.recv(&mut buf) {
                     if n > 0 && buf[0] == id {
                         return Ok(buf[..n].to_vec());
                     }
                 }
+                // nobody there: the system says so at once, and asking again at once would only burn CPU
+                std::thread::sleep(Duration::from_millis(100).saturating_sub(asked.elapsed()));
             }
             Err(Error::new(ErrorKind::TimedOut, format!("no answer 0x{id:02x} from {to}")))
         };
