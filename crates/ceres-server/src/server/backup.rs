@@ -7,10 +7,11 @@
 //! backups are kept.
 
 use super::*;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 const BACKUP_DIR: &str = "backups";
 const LISTS: [&str; 5] = ["ops.txt", "banned-players.txt", "banned-ips.txt", "white-list.txt", "server.properties"];
@@ -37,56 +38,89 @@ fn immutable(path: &Path) -> bool {
     matches!(path.extension().and_then(|e| e.to_str()), Some("ldb" | "sst"))
 }
 
-/// How many times a folder is copied again because its files changed meanwhile.
-const TRIES: u32 = 5;
+/// How many times a folder is looked at again because its files changed meanwhile.
+const TRIES: u32 = 20;
+
+/// A file changed a moment ago may change again without its date showing it: dates move in steps.
+const SETTLED: Duration = Duration::from_millis(100);
 
 /// The names in a folder.
 fn names(dir: &Path) -> std::io::Result<BTreeSet<OsString>> {
     std::fs::read_dir(dir)?.map(|e| e.map(|e| e.file_name())).collect()
 }
 
+struct File {
+    len: u64,
+    date: SystemTime,
+    link: bool,
+    /// it had not changed for a while: the same size and date later mean the same file
+    settled: bool,
+}
+
+/// What was already copied of a folder.
+#[derive(Default)]
+struct Copied {
+    files: BTreeMap<OsString, File>,
+    /// bytes copied and linked of the folders inside
+    folders: BTreeMap<OsString, (u64, u64)>,
+}
+
 /// Copies `from` into `to` (hard links for LevelDB tables). Returns the bytes copied (links cost
-/// nothing) and the bytes linked. The database tidies itself up in the background: a copy during
-/// which files came or went is made again, for its index would name tables the copy does not have.
+/// nothing) and the bytes linked. The database tidies itself up in the background: when files came
+/// or went during the copy its index would name tables the copy does not have, so what changed is
+/// copied again. Only that: a slow disk would never catch a busy database by starting over.
 fn copy_tree(from: &Path, to: &Path) -> std::io::Result<(u64, u64)> {
+    std::fs::create_dir_all(to)?;
+    let mut done = Copied::default();
     for _ in 1..TRIES {
         let before = names(from)?;
-        match copy_once(from, to) {
-            Ok(done) if names(from)? == before => return Ok(done),
-            Err(e) if e.kind() != ErrorKind::NotFound => return Err(e),
-            _ => std::fs::remove_dir_all(to)?,
+        match copy_changes(from, to, &mut done) {
+            Ok(total) if names(from)? == before => return Ok(total),
+            // (on Windows a file being deleted is "access denied")
+            Err(e) if !matches!(e.kind(), ErrorKind::NotFound | ErrorKind::PermissionDenied) => return Err(e),
+            _ => {}
         }
         std::thread::sleep(Duration::from_millis(5));
     }
-    copy_once(from, to)
+    copy_changes(from, to, &mut done)
 }
 
-fn copy_once(from: &Path, to: &Path) -> std::io::Result<(u64, u64)> {
-    std::fs::create_dir_all(to)?;
-    let (mut copied, mut linked) = (0, 0);
-    for entry in std::fs::read_dir(from)? {
-        let entry = entry?;
-        let src = entry.path();
-        let dst = to.join(entry.file_name());
-        let ty = entry.file_type()?;
-        if ty.is_dir() {
-            let (c, l) = copy_tree(&src, &dst)?;
-            copied += c;
-            linked += l;
-        } else if ty.is_file() {
-            if entry.file_name() == "LOCK" {
-                continue;
+/// Brings `to` up to date with `from`; `done` is what it already has.
+fn copy_changes(from: &Path, to: &Path, done: &mut Copied) -> std::io::Result<(u64, u64)> {
+    let now = names(from)?;
+    for gone in done.files.keys().filter(|f| !now.contains(*f)).cloned().collect::<Vec<_>>() {
+        std::fs::remove_file(to.join(&gone))?;
+        done.files.remove(&gone);
+    }
+    for gone in done.folders.keys().filter(|f| !now.contains(*f)).cloned().collect::<Vec<_>>() {
+        std::fs::remove_dir_all(to.join(&gone))?;
+        done.folders.remove(&gone);
+    }
+    for name in now {
+        let (src, dst) = (from.join(&name), to.join(&name));
+        let about = std::fs::symlink_metadata(&src)?;
+        if about.is_dir() {
+            if !done.folders.contains_key(&name) {
+                let total = copy_tree(&src, &dst)?;
+                done.folders.insert(name, total);
             }
-            let len = entry.metadata().map(|m| m.len()).unwrap_or(0);
-            if immutable(&src) && std::fs::hard_link(&src, &dst).is_ok() {
-                linked += len;
-            } else {
+        } else if about.is_file() && name != "LOCK" {
+            let (len, date) = (about.len(), about.modified()?);
+            let settled = date.elapsed().is_ok_and(|t| t > SETTLED);
+            match done.files.get(&name) {
+                Some(f) if f.link || (f.settled && (f.len, f.date) == (len, date)) => continue,
+                _ => {}
+            }
+            let link = immutable(&src) && !dst.exists() && std::fs::hard_link(&src, &dst).is_ok();
+            if !link {
                 std::fs::copy(&src, &dst)?;
-                copied += len;
             }
+            done.files.insert(name, File { len, date, link, settled });
         }
     }
-    Ok((copied, linked))
+    let of = |link: bool| done.files.values().filter(|f| f.link == link).map(|f| f.len).sum::<u64>();
+    let inside = |f: fn(&(u64, u64)) -> u64| done.folders.values().map(f).sum::<u64>();
+    Ok((of(false) + inside(|f| f.0), of(true) + inside(|f| f.1)))
 }
 
 /// Backup folders, oldest first.

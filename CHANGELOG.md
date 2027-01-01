@@ -27,6 +27,7 @@ The first version with ready-made files. Two full servers made with Occator were
 - The reason of a kick or a ban did not show; now it does, clean of colour codes.
 - With `daylight_cycle` off, the sun still moved on the screen, and whoever joined saw the sunrise.
 - A menu left open covered the match that started.
+- On slow disks, and on Windows, a backup made while the database tidied itself could fail.
 - Vanished staff showed up in `/list`, in the pause menu, for an instant to whoever joined, and in the message when they left.
 - `/gm`, `/teleport`, `/mv` and `/unban` refused who had the permission.
 - After a drink the first click of the next one was ignored; honey and suspicious stew can be taken with a full stomach.
