@@ -1657,7 +1657,7 @@ impl Game {
                 Some(_) => "§c§lDERROTA",
                 None => "§e§lEMPATE",
             };
-            m.player.close_menu();
+            m.player.close_windows();
             let about = winner.map_or("§7Ninguém venceu desta vez".into(), |t| format!("§fTime {}{}", self.arena.teams[t].color.code, self.arena.teams[t].color.name));
             m.player.send_title_timed(title, &about, 5, 80, 20);
             m.player.play_sound(if won { "random.levelup" } else { "beacon.deactivate" }, if won { 0.92 } else { 0.7 }, 1.0);
@@ -2370,7 +2370,7 @@ fn lower(tools: [u8; 2]) -> [u8; 2] {
 
 /// A player with nothing on: no items, effects, flight or fire, and full health.
 pub fn fresh(player: &Player) {
-    player.close_menu();
+    player.close_windows();
     player.clear_inventory();
     player.clear_effects();
     player.set(json!({

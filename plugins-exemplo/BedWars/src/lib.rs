@@ -442,7 +442,8 @@ impl Plugin for BedWars {
     fn on_join(&mut self, player: &Player) {
         if let Some(g) = self.game_of(player) {
             if g.come_back(player) {
-                return;
+                // for the others, it is a new player: say again where they are
+                return emit("enter", json!({"player": player.name, "mode": "BedWars"}));
             }
             g.leave(player);
         }

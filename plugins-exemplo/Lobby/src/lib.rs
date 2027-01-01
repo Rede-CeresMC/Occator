@@ -6,6 +6,7 @@ mod editor;
 
 use ceres_plugin::*;
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 const SECOND: u32 = 20;
 /// who uses `/lobby editar`
@@ -61,6 +62,11 @@ struct Lobby {
     thrown: BTreeMap<String, u64>,
     /// side board each player is seeing
     boards: BTreeMap<String, String>,
+    /// where the next part of the boards begins
+    next_board: usize,
+    boards_task: Option<u32>,
+    /// who came last, and when
+    received: (String, u64),
     seconds: u64,
 }
 
@@ -81,6 +87,14 @@ fn skin_file(name: &str) -> String {
     format!("skin_{}", name.to_lowercase())
 }
 
+/// Staff in vanish, counted once a second by asking the core plugin.
+static VANISHED: AtomicUsize = AtomicUsize::new(0);
+
+/// How many are on the server, as far as the players may know.
+fn here() -> usize {
+    online_players().len().saturating_sub(VANISHED.load(Ordering::Relaxed))
+}
+
 /// How many are in a mode; None when its plugin is not here.
 fn online(mode: &str) -> Option<u64> {
     if mode.is_empty() { None } else { call_plugin(mode, "online", Value::Null).ok()?.as_u64() }
@@ -95,7 +109,7 @@ fn live(written: &str) -> String {
         out += &rest[..at];
         match rest[at + 7..at + len].strip_prefix(':') {
             Some(mode) => out += &online(mode).unwrap_or(0).to_string(),
-            None => out += &online_players().len().to_string(),
+            None => out += &here().to_string(),
         }
         rest = &rest[at + len + 1..];
     }
@@ -158,6 +172,10 @@ impl Lobby {
         for p in self.config["pads"].as_array().into_iter().flatten() {
             self.pads.push(Pad { from: point(&p["from"]), to: point(&p["to"]), forward: p["forward"].as_f64().unwrap_or(2.0), up: p["up"].as_f64().unwrap_or(0.8) });
         }
+        // the steps that matter here: into a pad, or falling out of the world
+        let low = self.config["void_y"].as_f64().unwrap_or(-60.0).ceil() as i32;
+        let cell = |p: [f64; 3]| p.map(|v| v.floor() as i32);
+        self.pads.iter().fold(MoveWatch::new().below(&self.world, low), |w, p| w.area(&self.world, cell(p.from), cell(p.to))).set();
         log(&format!("{} NPCs, {} rankings, {} impulsos", self.npcs.len(), self.tops.len(), self.pads.len()));
     }
 
@@ -252,7 +270,7 @@ impl Lobby {
                 continue;
             };
             out += &match key {
-                "online" => online_players().len().to_string(),
+                "online" => here().to_string(),
                 "player" => player.name.clone(),
                 "ping" => player.info().and_then(|i| i.ping).unwrap_or(0).to_string(),
                 _ if key.starts_with("online:") => online(&key[7..]).unwrap_or(0).to_string(),
@@ -267,35 +285,45 @@ impl Lobby {
         out + rest
     }
 
+    /// The boards of a part of who is here, a different one each time: with hundreds in the lobby the
+    /// work is shared among the ticks.
     fn refresh_boards(&mut self) {
         let here = self.world().players();
         if here.is_empty() {
             return;
         }
+        // everybody in some 3 seconds while they are few, in 10 when they are hundreds
+        let some = if here.len() <= 30 { here.len().div_ceil(30) } else { here.len().div_ceil(100) };
+        self.next_board %= here.len();
+        for p in here.iter().cycle().skip(self.next_board).take(some) {
+            self.refresh_board(p);
+        }
+        self.next_board += some;
+    }
+
+    fn refresh_board(&mut self, p: &Player) {
         let core = text(&self.config["core"]);
         let drawn = text(&self.config["board"]["plugin"]);
-        for p in here {
-            // another plugin may draw the board; 0 is "use yours"
-            if !drawn.is_empty() && call_plugin(&drawn, "show", json!({"player": p.name, "mode": "lobby", "place": "lobby", "values": {}})).is_ok_and(|v| v.as_u64() > Some(0)) {
-                self.boards.remove(&p.name);
-                continue;
+        // another plugin may draw the board; 0 is "use yours"
+        if !drawn.is_empty() && call_plugin(&drawn, "show", json!({"player": p.name, "mode": "lobby", "place": "lobby", "values": {}})).is_ok_and(|v| v.as_u64() > Some(0)) {
+            self.boards.remove(&p.name);
+            return;
+        }
+        let profile = if core.is_empty() { Value::Null } else { call_plugin(&core, "profile", json!({"player": p.name})).unwrap_or_default() };
+        let mut lines: Vec<String> = Vec::new();
+        for l in self.config["board"]["lines"].as_array().into_iter().flatten() {
+            let mut l = self.fill(l.as_str().unwrap_or_default(), p, &profile);
+            // the game joins equal lines
+            while lines.contains(&l) {
+                l += "§r";
             }
-            let profile = if core.is_empty() { Value::Null } else { call_plugin(&core, "profile", json!({"player": p.name})).unwrap_or_default() };
-            let mut lines: Vec<String> = Vec::new();
-            for l in self.config["board"]["lines"].as_array().into_iter().flatten() {
-                let mut l = self.fill(l.as_str().unwrap_or_default(), &p, &profile);
-                // the game joins equal lines
-                while lines.contains(&l) {
-                    l += "§r";
-                }
-                lines.push(l);
-            }
-            let all = lines.join("\n");
-            if self.boards.get(&p.name) != Some(&all) {
-                let l: Vec<&str> = lines.iter().map(String::as_str).collect();
-                p.set_scoreboard(&text(&self.config["board"]["title"]), &l);
-                self.boards.insert(p.name.clone(), all);
-            }
+            lines.push(l);
+        }
+        let all = lines.join("\n");
+        if self.boards.get(&p.name) != Some(&all) {
+            let l: Vec<&str> = lines.iter().map(String::as_str).collect();
+            p.set_scoreboard(&text(&self.config["board"]["title"]), &l);
+            self.boards.insert(p.name.clone(), all);
         }
     }
 
@@ -313,7 +341,8 @@ impl Lobby {
             player.set_item(Slot::Main(v["slot"].as_u64().unwrap_or(0).min(8) as u32), Some(&item));
         }
         self.boards.remove(&player.name);
-        self.refresh_boards();
+        self.refresh_board(player);
+        self.received = (player.name.clone(), now());
     }
 
     fn choose(&self, player: &Player) {
@@ -366,6 +395,7 @@ impl Plugin for Lobby {
         }
         listen(&["move"]);
         schedule_repeating(1, SECOND);
+        self.boards_task = Some(schedule_repeating(2, 2));
         for p in self.world().players() {
             self.receive(&p);
         }
@@ -383,12 +413,17 @@ impl Plugin for Lobby {
         if !self.statues.is_empty() {
             player.save_skin(&skin_file(&player.name));
             // the statue wears what the player came with
+            let mut shown = false;
             for s in self.statues.iter_mut().filter(|s| s.who == player.name) {
                 s.who.clear();
+                shown = true;
             }
-            self.refresh_statues();
+            if shown {
+                self.refresh_statues();
+            }
         }
-        if self.is_here(player) {
+        // a mode may have sent them here already, in this same join
+        if !(self.received.0 == player.name && now() < self.received.1 + 50) && self.is_here(player) {
             self.receive(player);
         }
     }
@@ -493,11 +528,18 @@ impl Plugin for Lobby {
         }
     }
 
-    fn on_task(&mut self, _task: u32) {
+    fn on_task(&mut self, task: u32) {
+        if Some(task) == self.boards_task {
+            return self.refresh_boards();
+        }
         self.seconds += 1;
+        let core = text(&self.config["core"]);
+        if !core.is_empty() {
+            let hidden = call_plugin(&core, "vanished", json!({})).ok().and_then(|v| v.as_array().map(Vec::len)).unwrap_or(0);
+            VANISHED.store(hidden, Ordering::Relaxed);
+        }
         if self.seconds % 2 == 0 {
             self.refresh_npcs();
-            self.refresh_boards();
         }
         if self.seconds % 30 == 0 {
             self.refresh_tops();

@@ -61,7 +61,8 @@ pub const COLORS: [Color; 16] = [
     Color { key: "light_gray", name: "Cinza Claro", code: "§7", rgb: 0x9D9D97 },
     Color { key: "purple", name: "Roxo", code: "§5", rgb: 0x8932B8 },
     Color { key: "brown", name: "Marrom", code: "§6", rgb: 0x835432 },
-    Color { key: "black", name: "Preto", code: "§0", rgb: 0x1D1D21 },
+    // (black letters cannot be read in the chat)
+    Color { key: "black", name: "Preto", code: "§8", rgb: 0x1D1D21 },
 ];
 
 impl Color {
