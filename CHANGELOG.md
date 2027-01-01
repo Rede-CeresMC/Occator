@@ -2,7 +2,9 @@
 
 The version goes up when something is added (0.**x**.0) or only fixed (0.0.**x**). Until 1.0, a version that adds may also change the plugin API; what breaks is said here.
 
-## Next
+## 0.3.0 (January 2027)
+
+Fixes for backups, and entities and animations that plugins can direct.
 
 ### New
 

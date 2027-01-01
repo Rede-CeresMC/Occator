@@ -347,11 +347,11 @@ dependencies = [
 
 [[package]]
 name = "ceres-codec"
-version = "0.2.0"
+version = "0.3.0"
 
 [[package]]
 name = "ceres-net"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "aes",
  "async-trait",
@@ -375,14 +375,14 @@ dependencies = [
 
 [[package]]
 name = "ceres-plugin"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "serde_json",
 ]
 
 [[package]]
 name = "ceres-protocol"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "ceres-codec",
  "flate2",
@@ -390,7 +390,7 @@ dependencies = [
 
 [[package]]
 name = "ceres-server"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "aes",
  "base64 0.23.1",
@@ -419,7 +419,7 @@ dependencies = [
 
 [[package]]
 name = "ceres-world"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "base64 0.23.1",
  "ceres-codec",
@@ -432,7 +432,7 @@ dependencies = [
 
 [[package]]
 name = "ceres-worldgen"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "flate2",
  "serde_json",
