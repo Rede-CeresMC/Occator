@@ -456,6 +456,8 @@ impl Server {
         let pk = protocol::move_player(eid, pos, rot[0], rot[1], rot[2], 2, false);
         p.out.push(pk.clone());
         self.tell_watchers(sid, &pk);
+        // the game takes only the place from that one for another player; this one turns them
+        self.tell_watchers(sid, &protocol::move_entity(eid, pos, rot[0], rot[1], rot[2], true));
         self.update_view(sid);
         if (0..3).any(|i| (from[i] - pos[i]).abs() > 16.0) {
             self.appear(sid);
