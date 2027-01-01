@@ -1,0 +1,1 @@
+# Repositories or owners (one per line) that the plugin page leaves out, with the reason after the #.

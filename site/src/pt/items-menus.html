@@ -71,6 +71,9 @@ let vidro = Item::new("black_stained_glass_pane").name(" "); // nome em branco: 
 <div class="sig">fn close_menu(&amp;self)</div>
 <p>Fecha o menu do jogador se ele for deste plugin. O plugin então recebe <code>on_menu_close</code>.</p>
 
+<h3 id="close_windows"><code>Player::close_windows</code></h3>
+<div class="sig">fn close_windows(&amp;self)</div>
+<p>Limpa a tela do jogador: fecha o menu, o baú, a bancada e os formulários, de qualquer plugin. Use no começo de uma partida, quando alguém pode estar com a loja aberta: uma tela esquecida tampa o jogo e deixa a pessoa parada. O formulário fechado assim responde <code>Closed</code>.</p>
 <h2 id="how">Como os menus funcionam</h2>
 <ul>
   <li><strong>Não existe baú no mundo.</strong> O menu é o inventário de uma entidade invisível (sem modelo, colisão ou nome) que só aquele jogador recebe. Ela acompanha o jogador a cada tick, então o menu nunca fecha por distância — nem voando de élitro.</li>

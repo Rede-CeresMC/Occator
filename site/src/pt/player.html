@@ -37,6 +37,12 @@ Player::new("Steve").send_message("§eOi do console!");</code></pre>
     return;
 }</code></pre>
 
+<h3 id="permissions"><code>permissions</code></h3>
+<div class="sig">fn permissions(&amp;self) -&gt; Permissions</div>
+<p>Todas as permissões de uma vez, para quem confere muitas na mesma hora (uma loja com cem itens): é <strong>um</strong> pedido ao servidor, e cada <code>has_permission</code> é outro. <code>has</code> responde igual a <code>has_permission</code>. Vale para aquele momento: não guarde.</p>
+<pre><code class="language-rust">let may = player.permissions();
+let mine: Vec&lt;&amp;Hat&gt; = self.hats.iter().filter(|h| may.has(&amp;h.permission)).collect();</code></pre>
+
 <h3 id="set_permissions"><code>set_permissions</code></h3>
 <div class="sig">fn set_permissions(&amp;self, nodes: &amp;[String])</div>
 <p>As permissões que <strong>este plugin</strong> dá ao jogador, no lugar das que tinha dado antes: é assim que um plugin de grupos, cargos ou loja funciona. Somam às do <code>permissions.json</code> (e ganham delas), aceitam <code>*</code> e <code>-</code>, valem também para quem está offline, não são gravadas no arquivo e acabam quando o plugin desliga.</p>
@@ -68,7 +74,7 @@ Player::new("Steve").send_message("§eOi do console!");</code></pre>
 <p><code>player.aimed_at([x, y, z])</code> diz se o último bloco que ele pôs ali ficou numa face para onde olhava. <code>Some(false)</code> é o bloco que o Bedrock põe sozinho na frente de quem anda para a frente, e que não existe no Java. É <code>None</code> até o próximo movimento do jogador: no <code>on_block_place</code> deixe o bloco, e pergunte de novo no <code>on_tick</code>.</p>
 <table>
   <tr><th>Método</th><th>O que faz</th></tr>
-  <tr><td><code>set(json!({"walk_speed": 0.14, "may_fly": true}))</code></td><td>qualquer um de: health, max_health, absorption, hunger, saturation, xp_level, xp_points, walk_speed, fly_speed, may_fly, flying, noclip, gamemode, fire_ticks, invisible, immobile, hide_nametag, scale, nametag, score_tag, held_slot, lock_inventory, ghost, hide_items (os outros não veem o que está nas mãos nem a armadura), locks (controles desligados: <code>["move", "jump"]</code>, também camera, sneak e dismount; <code>[]</code> devolve)</td></tr>
+  <tr><td><code>set(json!({"walk_speed": 0.14, "may_fly": true}))</code></td><td>qualquer um de: health, max_health, absorption, hunger, saturation, xp_level, xp_points, walk_speed, fly_speed, may_fly, flying, noclip, gamemode, fire_ticks, invisible, immobile, hide_nametag, scale, nametag, score_tag, held_slot, lock_inventory, ghost, hide_items (os outros não veem o que está nas mãos nem a armadura), vanished (modo invisível da equipe: quem deixou de ver este jogador com <code>show(&amp;target, false)</code> também não o encontra na lista de jogadores, no <code>/list</code> nem no autocompletar, e quem entra depois já entra sem vê-lo), locks (controles desligados: <code>["move", "jump"]</code>, também camera, sneak e dismount; <code>[]</code> devolve)</td></tr>
   <tr><td><code>set_health(20.0), set_gamemode(GameMode::Adventure)</code></td><td>atalhos</td></tr>
   <tr><td><code>set_nametag(Some("§aVIP Steve"))</code></td><td>nome em cima da cabeça</td></tr>
   <tr><td><code>set_spawn(Some((&amp;world, pos)))</code></td><td>onde volta depois de morrer</td></tr>
@@ -77,6 +83,7 @@ Player::new("Steve").send_message("§eOi do console!");</code></pre>
   <tr><td><code>add_effect("speed", 2, Some(30), false)</code></td><td>Velocidade II por 30 segundos sem partículas; <code>None</code> não acaba</td></tr>
   <tr><td><code>remove_effect("speed"), clear_effects()</code></td><td></td></tr>
   <tr><td><code>show(&amp;target, false)</code></td><td>este jogador deixa de ver <code>target</code>, no mundo e na lista</td></tr>
+  <tr><td><code>show_entities(&amp;[entity], false)</code></td><td>o mesmo para entidades do seu plugin, várias num pedido só: o presente que este jogador já pegou, o NPC que só ele vê</td></tr>
   <tr><td><code>set_compass(Some(pos))</code></td><td>para onde a bússola dele aponta; <code>None</code>: o spawn do mundo</td></tr>
   <tr><td><code>set_list_name(Some("Steve"))</code></td><td>outro nome na lista de jogadores, como um disfarce; comandos e plugins continuam usando o verdadeiro. O jogo completa os comandos (<code>@</code>) com ele, por isso ali vai só um nome: cores, ícones e um cargo ou clã em volta do nome verdadeiro ficam de fora. O lugar deles é o <code>set_nametag</code></td></tr>
   <tr><td><code>kick("..."), run_command("/spawn")</code></td><td>tira do servidor; roda um comando como ele</td></tr>
@@ -202,6 +209,7 @@ player.camera_at([0.5, 120.0, 40.5], CameraLook::At([0.5, 70.0, 0.5]), 5.0);</co
   <tr><td><code>open_menu(&amp;Menu)</code></td><td><a href="items-menus.html#open_menu">Menus</a></td></tr>
   <tr><td><code>set_menu_item(slot, Option&lt;&amp;Item&gt;)</code></td><td><a href="items-menus.html#set_menu_item">Menus</a></td></tr>
   <tr><td><code>close_menu()</code></td><td><a href="items-menus.html#close_menu">Menus</a></td></tr>
+  <tr><td><code>close_windows()</code></td><td><a href="items-menus.html#close_windows">Menus</a></td></tr>
   <tr><td><code>send_form(id, &amp;Form)</code></td><td><a href="forms.html">Formulários</a></td></tr>
 </table>
 

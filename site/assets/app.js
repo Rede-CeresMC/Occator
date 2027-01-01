@@ -26,7 +26,7 @@
 
   // mobile menu
   var menuBtn = document.querySelector('.menu-btn');
-  menuBtn.addEventListener('click', function () {
+  if (menuBtn) menuBtn.addEventListener('click', function () {
     var open = document.body.classList.toggle('nav-open');
     menuBtn.setAttribute('aria-expanded', open);
   });
@@ -36,7 +36,7 @@
 
   // page filter
   var filter = document.querySelector('.filter');
-  filter.addEventListener('input', function () {
+  if (filter) filter.addEventListener('input', function () {
     var q = filter.value.trim().toLowerCase();
     document.querySelectorAll('.sidebar li').forEach(function (li) {
       li.style.display = !q || li.textContent.toLowerCase().indexOf(q) >= 0 ? '' : 'none';
@@ -77,6 +77,42 @@
     });
     code.parentNode.appendChild(btn);
   });
+
+  // the plugins: search, category and order
+  var tiles = document.getElementById('tiles');
+  if (tiles) {
+    var all = Array.prototype.slice.call(tiles.children);
+    var find = document.getElementById('find'), sort = document.getElementById('sort'), none = document.getElementById('none');
+    var cats = document.querySelectorAll('.cats button'), cat = '';
+    var plain = function (t) { return t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''); };
+    var show = function () {
+      var words = plain(find.value).split(/\s+/).filter(Boolean), seen = 0;
+      all.forEach(function (t) {
+        var text = plain(t.dataset.t);
+        var ok = (!cat || t.dataset.c === cat) && words.every(function (w) { return text.indexOf(w) >= 0; });
+        t.hidden = !ok;
+        if (ok) seen++;
+      });
+      if (!all.length) none.textContent = none.dataset.empty;
+      none.hidden = seen > 0;
+    };
+    var order = function () {
+      var k = sort.value;
+      all.sort(function (a, b) { return k === 'u' ? (b.dataset.u > a.dataset.u ? 1 : b.dataset.u < a.dataset.u ? -1 : 0) : b.dataset[k] - a.dataset[k]; });
+      all.forEach(function (t) { tiles.appendChild(t); });
+    };
+    find.addEventListener('input', show);
+    sort.addEventListener('change', order);
+    cats.forEach(function (b) {
+      b.addEventListener('click', function () {
+        cat = b.dataset.c;
+        cats.forEach(function (o) { o.setAttribute('aria-pressed', o === b); });
+        show();
+      });
+    });
+    order();
+    show();
+  }
 
   // "on this page": highlight the current section
   var links = document.querySelectorAll('.toc a');

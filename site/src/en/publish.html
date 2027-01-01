@@ -1,0 +1,57 @@
+<!-- title: Publish a plugin -->
+<p class="lead">The <a href="plugins.html">plugin page</a> reads GitHub every hour. There is nothing to send: a public repository with the right files and the topic <code>occator-plugin</code> shows up there, with a page of its own and one for you.</p>
+
+<h2 id="fast">The fast way</h2>
+<ol>
+  <li>Open <a href="{{BASE}}">Occator-Plugin-Base</a> and press <strong>Use this template</strong>. It already has every file below and builds the download by itself.</li>
+  <li>Change the name in <code>plugin.yml</code> and <code>Cargo.toml</code>, write your plugin in <code>src/lib.rs</code> and your page in <code>README.md</code>.</li>
+  <li>On the repository page, press the gear next to <strong>About</strong> and add the topic <code>occator-plugin</code>.</li>
+  <li>Make the download: <code>git tag v1.0.0 &amp;&amp; git push --tags</code>. A few minutes later the release is there.</li>
+</ol>
+
+<h2 id="needs">What the repository must have</h2>
+<table>
+  <tr><th>What</th><th>How</th></tr>
+  <tr><td>Public</td><td>not archived, and not a fork of another one</td></tr>
+  <tr><td>Topic</td><td><code>occator-plugin</code></td></tr>
+  <tr><td><code>plugin.yml</code></td><td>in the first folder, with the lines below</td></tr>
+  <tr><td><code>README.md</code></td><td>at least 200 characters. It is the text of your page: say what it does, the commands and the permissions. Pictures work</td></tr>
+  <tr><td><code>LICENSE</code></td><td>one that GitHub recognises and that is compatible with GPL-3.0, the license of the plugin API (GPL-3.0, MIT, Apache-2.0...)</td></tr>
+</table>
+
+<h3 id="yml"><code>plugin.yml</code></h3>
+<pre><code class="language-yaml">name: MyPlugin                # 2 to 32 letters, numbers, _ or -; nobody else's
+version: 1.0.0
+description: What it does, in one sentence
+author: YourName              # or authors: [One, Two]
+category: utility
+description-pt: O que ele faz, em uma frase    # optional, for the page in Portuguese
+occator: 0.2.0                # optional: the oldest server it works on
+depend: [Coins]               # optional: plugins it needs</code></pre>
+<p>Categories: {{CATEGORIES}}.</p>
+
+<h2 id="download">To have a download button</h2>
+<p>The button needs a <strong>release</strong> whose tag is the <code>version</code> of <code>plugin.yml</code> (<code>v1.0.0</code> or <code>1.0.0</code>), with a file called <code>MyPlugin.zip</code> up to 16 MB. Inside it, the folder ready for <code>plugins/</code>:</p>
+<pre><code>MyPlugin.zip
+  MyPlugin/
+    plugin.yml        # the same name and version
+    plugin.wasm</code></pre>
+<p>Without a release the plugin is still listed, with a link to the source. Downloads are counted by GitHub. Each new release shows up by itself.</p>
+
+<h2 id="icon">Icon</h2>
+<p>Optional: an <code>icon.png</code> in the first folder, square, from 64 to 512 pixels, up to 256 KB. Without it, the page shows the first letter of the name.</p>
+
+<h2 id="check">Check it before publishing</h2>
+<p>The same program the site uses tells what is missing:</p>
+<pre><code class="language-sh">git clone {{REPO}} && cd Occator
+python3 site/plugins.py your-name/your-repository</code></pre>
+<p>A repository that has the topic but misses something is not shown in the gallery. It is listed here with the reason:</p>
+{{WAITING}}
+
+<h2 id="rules">What is not allowed</h2>
+<ul>
+  <li>Plugins that steal accounts, attack other servers, or hide what they do.</li>
+  <li>Somebody else's work as if it were yours, or files you may not share (the game's textures and sounds, for example).</li>
+  <li>A name made to be taken for another plugin.</li>
+</ul>
+<p>Being listed is not an approval: nobody reviews the code. Saw something wrong? <a href="{{REPO}}/issues">Tell us</a> and it leaves the list.</p>

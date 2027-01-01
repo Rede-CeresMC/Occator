@@ -1,5 +1,5 @@
 # Builds the documentation site (site/) and the rustdoc of the plugin API, and publishes both
-# to GitHub Pages.
+# to GitHub Pages. Once an hour it looks for the plugins people publish on GitHub (site/plugins.py).
 name: Docs
 
 on:
@@ -9,6 +9,9 @@ on:
       - "site/**"
       - "crates/ceres-plugin/**"
       - ".github/workflows/pages.yml"
+      - "Cargo.toml"
+  schedule:
+    - cron: "17 * * * *"
   workflow_dispatch:
 
 permissions:
@@ -27,6 +30,12 @@ jobs:
       - uses: actions/checkout@v4
 
       - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Find the plugins
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 site/plugins.py
 
       - name: Build the site
         run: python3 site/build.py _site

@@ -46,5 +46,7 @@ __pycache__/
 
 # documentation build output
 /site/_out/
+/site/plugins.json
+/site/__pycache__/
 /_site/
 

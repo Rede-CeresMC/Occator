@@ -70,6 +70,9 @@
 <div class="sig">fn close_menu(&amp;self)</div>
 <p>Closes the player's menu if it belongs to this plugin. The plugin then gets <code>on_menu_close</code>.</p>
 
+<h3 id="close_windows"><code>Player::close_windows</code></h3>
+<div class="sig">fn close_windows(&amp;self)</div>
+<p>Clears the player's screen: closes the menu, the chest, the crafting table and the forms, of any plugin. Use it when a match starts, as somebody may have the shop open: a forgotten screen covers the game and leaves them standing. A form closed this way answers <code>Closed</code>.</p>
 <h2 id="how">How menus work</h2>
 <ul>
   <li><strong>There is no chest in the world.</strong> The menu is the inventory of an invisible entity (no model, no collision, no name) that only this player receives. It follows the player every tick, so the menu never closes for being too far away — not even while flying with elytra.</li>

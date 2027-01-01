@@ -37,6 +37,12 @@ Player::new("Steve").send_message("§eHi from the console!");</code></pre>
     return;
 }</code></pre>
 
+<h3 id="permissions"><code>permissions</code></h3>
+<div class="sig">fn permissions(&amp;self) -&gt; Permissions</div>
+<p>All the permissions at once, for a plugin that checks many at the same time (a shop with a hundred items): this is <strong>one</strong> request to the server, and each <code>has_permission</code> is another. <code>has</code> answers the same as <code>has_permission</code>. It is a picture of now: do not keep it.</p>
+<pre><code class="language-rust">let may = player.permissions();
+let mine: Vec&lt;&amp;Hat&gt; = self.hats.iter().filter(|h| may.has(&amp;h.permission)).collect();</code></pre>
+
 <h3 id="set_permissions"><code>set_permissions</code></h3>
 <div class="sig">fn set_permissions(&amp;self, nodes: &amp;[String])</div>
 <p>The permissions <strong>this plugin</strong> gives the player, instead of the ones it gave before: this is how a plugin of groups, ranks or a shop works. They add to <code>permissions.json</code> (and win over it), take <code>*</code> and <code>-</code>, also count for players who are offline, are not written to the file and end when the plugin stops.</p>
@@ -68,7 +74,7 @@ Player::new("Steve").send_message("§eHi from the console!");</code></pre>
 <p><code>player.aimed_at([x, y, z])</code> tells whether the last block they put there was on a face they were looking at. <code>Some(false)</code> is the block Bedrock puts by itself in front of who walks forward, which Java does not have. It is <code>None</code> until the next movement of the player: in <code>on_block_place</code> let the block be, and ask again in <code>on_tick</code>.</p>
 <table>
   <tr><th>Method</th><th>What it does</th></tr>
-  <tr><td><code>set(json!({"walk_speed": 0.14, "may_fly": true}))</code></td><td>any of: health, max_health, absorption, hunger, saturation, xp_level, xp_points, walk_speed, fly_speed, may_fly, flying, noclip, gamemode, fire_ticks, invisible, immobile, hide_nametag, scale, nametag, score_tag, held_slot, lock_inventory, ghost, hide_items (others do not see the hands nor the armor), locks (controls that stop working: <code>["move", "jump"]</code>, also camera, sneak and dismount; <code>[]</code> gives them back)</td></tr>
+  <tr><td><code>set(json!({"walk_speed": 0.14, "may_fly": true}))</code></td><td>any of: health, max_health, absorption, hunger, saturation, xp_level, xp_points, walk_speed, fly_speed, may_fly, flying, noclip, gamemode, fire_ticks, invisible, immobile, hide_nametag, scale, nametag, score_tag, held_slot, lock_inventory, ghost, hide_items (others do not see the hands nor the armor), vanished (for staff going unseen: whoever stopped seeing this player with <code>show(&amp;target, false)</code> does not find them in the player list, in <code>/list</code> or in autocompletion either, and those who join later come in without seeing them), locks (controls that stop working: <code>["move", "jump"]</code>, also camera, sneak and dismount; <code>[]</code> gives them back)</td></tr>
   <tr><td><code>set_health(20.0), set_gamemode(GameMode::Adventure)</code></td><td>shortcuts</td></tr>
   <tr><td><code>set_nametag(Some("§aVIP Steve"))</code></td><td>name over the head</td></tr>
   <tr><td><code>set_spawn(Some((&amp;world, pos)))</code></td><td>where they come back after dying</td></tr>
@@ -77,6 +83,7 @@ Player::new("Steve").send_message("§eHi from the console!");</code></pre>
   <tr><td><code>add_effect("speed", 2, Some(30), false)</code></td><td>Speed II for 30 seconds without particles; <code>None</code> never ends</td></tr>
   <tr><td><code>remove_effect("speed"), clear_effects()</code></td><td></td></tr>
   <tr><td><code>show(&amp;target, false)</code></td><td>this player stops seeing <code>target</code>, in the world and in the list</td></tr>
+  <tr><td><code>show_entities(&amp;[entity], false)</code></td><td>the same for entities of your plugin, many in one request: the present this player already took, the NPC only they see</td></tr>
   <tr><td><code>set_compass(Some(pos))</code></td><td>where their compass points; <code>None</code>: the spawn of the world</td></tr>
   <tr><td><code>set_list_name(Some("Steve"))</code></td><td>another name in the player list, such as a disguise; commands and plugins keep using the real one. The game completes commands (<code>@</code>) with it, so only a name goes there: colors, icons, and a rank or clan around the real name are left out. Those belong in <code>set_nametag</code></td></tr>
   <tr><td><code>kick("..."), run_command("/spawn")</code></td><td>takes them out; runs a command as them</td></tr>
@@ -202,6 +209,7 @@ player.camera_at([0.5, 120.0, 40.5], CameraLook::At([0.5, 70.0, 0.5]), 5.0);</co
   <tr><td><code>open_menu(&amp;Menu)</code></td><td><a href="items-menus.html#open_menu">Menus</a></td></tr>
   <tr><td><code>set_menu_item(slot, Option&lt;&amp;Item&gt;)</code></td><td><a href="items-menus.html#set_menu_item">Menus</a></td></tr>
   <tr><td><code>close_menu()</code></td><td><a href="items-menus.html#close_menu">Menus</a></td></tr>
+  <tr><td><code>close_windows()</code></td><td><a href="items-menus.html#close_windows">Menus</a></td></tr>
   <tr><td><code>send_form(id, &amp;Form)</code></td><td><a href="forms.html">Forms</a></td></tr>
 </table>
 

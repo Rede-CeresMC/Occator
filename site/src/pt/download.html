@@ -1,0 +1,11 @@
+<!-- title: Baixar -->
+<section class="sheet get"><h1>Baixar o Occator {{VERSION}}</h1><p class="lead">Um arquivo só. Nada para instalar, nada para configurar antes.</p>
+<div class="files"><div><h2>Linux</h2><p>x86-64, Ubuntu 22.04, Debian 12 ou mais novos. A melhor escolha para um servidor: mais leve e mais rápido.</p><a class="go" href="{{REPO}}/releases/latest/download/occator-linux-x64.tar.gz">occator-linux-x64.tar.gz</a></div><div><h2>Windows</h2><p>Windows 10 ou 11, 64 bits. Bom para experimentar e criar plugins.</p><a class="go line" href="{{REPO}}/releases/latest/download/occator-windows-x64.zip">occator-windows-x64.zip</a></div></div>
+<h2>Três passos</h2><ol><li>Extraia numa pasta vazia.</li><li>No Linux, rode <code>./occator</code>; no Windows, abra o <code>occator.exe</code>.</li><li>Responda nome, porta e com qual mundo começar. Ele abre no <a href="console.html">painel</a>.</li></ol><p class="small">O programa não é assinado, então o Windows pode mostrar um aviso na primeira vez. Se quiser ter certeza, compare o arquivo com o <a href="{{REPO}}/releases/latest/download/SHA256SUMS">SHA256SUMS</a>.</p>
+<h2>Num servidor Linux</h2><pre><code class="language-sh">mkdir occator && cd occator
+curl -L {{REPO}}/releases/latest/download/occator-linux-x64.tar.gz | tar xz
+./occator</code></pre><p><a href="{{REPO}}/releases">Novidades e versões antigas</a></p>
+<h2>Compilar do código</h2><p>Precisa do Rust 1.85 ou mais novo.</p><pre><code class="language-sh">git clone {{REPO}}
+cd Occator
+cargo build --release
+./target/release/occator</code></pre></section>

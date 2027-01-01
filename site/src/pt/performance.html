@@ -5,11 +5,11 @@
 <p>Bots que fazem o que jogadores fazem: andar, lutar, construir, conversar, abrir janelas, entrar e sair. Cada um manda todos os pacotes que o jogo manda enquanto faz isso, no mesmo ritmo, com criptografia e compressão, por uma linha com o ping, a variação e as perdas de uma internet de casa ou de celular.</p>
 <table>
   <tr><th>Jogadores (bots)</th><th>Ticks por segundo</th><th>Trabalho de um tick, meio / 95%</th><th>Processador</th><th>Memória</th><th>Enviado a cada jogador</th></tr>
-  <tr><td>1.000</td><td>20,0</td><td>17,4 / 22,6 ms</td><td>167%</td><td>707 MB</td><td>13,5 KB/s</td></tr>
-  <tr><td>2.500</td><td>20,0 (pior segundo: 19,9)</td><td>42,3 / 49,6 ms</td><td>353%</td><td>1,2 GB</td><td>15,5 KB/s</td></tr>
+  <tr><td>1.000</td><td>20,0</td><td>14,1 / 16,0 ms</td><td>155%</td><td>692 MB</td><td>13,5 KB/s</td></tr>
+  <tr><td>2.500</td><td>20,0 (pior segundo: 19,9)</td><td>37,4 / 41,1 ms</td><td>329%</td><td>1,2 GB</td><td>14,3 KB/s</td></tr>
 </table>
 <p>Um tick tem 50 ms: enquanto o trabalho de um tick leva menos que isso, o jogo não fica lento. “100%” de processador é um núcleo.</p>
-<p>Medido em 27 de dezembro de 2026, com todos dentro, por 30 segundos, com regras de survival, criptografia e anti-cheat ligados. Com 1.000 sobra folga. <strong>2.500 é o limite neste computador</strong>: quase não sobra tempo nos ticks, alguns levaram até 0,4 s enquanto 150 jogadores por segundo entravam, e o anti-cheat deu avisos falsos sobre 27 dos 2.500 (nenhum com 1.000).</p>
+<p>Medido em 1º de janeiro de 2027 com a versão 0.2.0, com todos dentro, por 30 segundos, com regras de survival, criptografia e anti-cheat ligados. Com 1.000 sobra folga. <strong>2.500 é o limite neste computador</strong>: sobra pouco tempo nos ticks (o pior levou 60 ms). O anti-cheat deu um aviso falso em cada medição, e por isso ele só avisa até você mandar punir. Em outra medição com 1.000, um tick levou 0,2 s: um teleporte leu um pedaço do mapa do disco enquanto o banco arrumava os arquivos.</p>
 <div class="warn"><strong>O que estes números não são</strong><p>Foram feitos num computador de mesa (Ryzen 5 5500, 6 núcleos), com os bots rodando nele também e sem plugins. Não são jogadores de verdade, e um servidor real ainda tem os seus plugins e mapas. Use como comparação entre versões, e meça o seu.</p></div>
 
 <h2 id="how">Como o trabalho é dividido</h2>
@@ -24,11 +24,13 @@
   <tr><td><code>files</code></td><td>jogadores, mobs e mapas</td></tr>
   <tr><td><code>worldgen-…</code></td><td>geração de mundo da Java Edition</td></tr>
 </table>
-<p>Três coisas impedem o custo de crescer com o quadrado dos jogadores:</p>
+<p>Cinco coisas impedem o custo de crescer com o quadrado dos jogadores:</p>
 <ul>
   <li><strong>Só para quem precisa.</strong> Um pacote sobre um jogador vai para quem tem esse jogador na tela, e o que acontece num lugar vai para quem tem aquele lugar. Uma flecha numa arena não custa nada nas outras.</li>
   <li><strong>Feito uma vez.</strong> O que muitos recebem (chunks, skins, os movimentos de uma multidão) é escrito e comprimido uma vez e compartilhado.</li>
   <li><strong>O disco nunca para o jogo.</strong> Mundos e jogadores são entregues a outra thread, que grava.</li>
+  <li><strong>Trabalho grande vai em pedaços.</strong> Entradas têm 15 ms de cada tick e explosões 12 ms; o que não coube fica para o tick seguinte. Cem pessoas entrando juntas levam alguns segundos para entrar todas, e quem já está jogando não sente.</li>
+  <li><strong>O plugin só é chamado quando responde.</strong> Evento que ele não escreveu, ou que <a href="events.html#ignore_in">disse que não quer</a>, não chega até ele.</li>
 </ul>
 
 <h2 id="options">O que mudar num servidor cheio</h2>

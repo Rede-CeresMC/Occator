@@ -248,6 +248,19 @@ fn on_toggle(&amp;mut self, player: &amp;Player, action: &amp;str, on: bool) -&g
 <p><code>on_craft</code> e <code>on_consume</code> (terminou de comer ou beber) não precisam de <code>listen</code>. <code>on_cheat</code> está na página do <a href="anticheat.html">anti-cheat</a>, <code>on_entity_click</code>, <code>on_entity_hit</code> e <code>on_entity_arrive</code> na de <a href="entities.html">entidades</a>.</p>
 <p><code>on_craft_event</code> é o mesmo com um <code>CraftEvent</code>: <code>player</code>, <code>item</code>, <code>grid</code> (o que está na grade, para separar duas receitas do mesmo item) e <code>cancel()</code>.</p>
 
+<h3 id="ignore_in">Só o que interessa: <code>ignore_in</code> e <code>MoveWatch</code></h3>
+<p>Cada evento entregue custa: o servidor monta os dados, entra no plugin e espera a resposta. Um evento que o plugin não escreveu não é entregue (o servidor aprende isso sozinho na primeira vez). Para os outros, diga onde eles não interessam:</p>
+<pre><code class="language-rust">// o que as pessoas fazem no lobby não é da conta deste minigame
+ignore_in(&amp;["Lobby"], &amp;["toggle", "swing", "inventory", "damage"]);
+
+// on_move só perto do trampolim, abaixo do chão e em cima de placas de pressão
+MoveWatch::new()
+    .area("Lobby", [-3, 60, 10], [3, 64, 12])
+    .below("Lobby", 20)
+    .blocks("Lobby", &amp;["minecraft:light_weighted_pressure_plate"])
+    .set();</code></pre>
+<p>Com <code>.player(&amp;player)</code> chegam todos os passos daquela pessoa, por exemplo durante um percurso. Cada <code>set()</code> troca o anterior; sem nenhum, <code>on_move</code> chega para todo mundo em todo lugar. <code>ignore_in</code> vale para o mundo em que o jogador está.</p>
+
 <h2 id="block">O tipo <code>Block</code></h2>
 <pre><code class="language-rust">pub struct Block {
     pub name: String,   // "minecraft:stone"

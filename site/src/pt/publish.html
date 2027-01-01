@@ -1,0 +1,57 @@
+<!-- title: Publicar um plugin -->
+<p class="lead">A <a href="plugins.html">página de plugins</a> lê o GitHub de hora em hora. Não precisa mandar nada: um repositório público com os arquivos certos e o tópico <code>occator-plugin</code> aparece lá, com uma página só dele e uma sua.</p>
+
+<h2 id="fast">O jeito rápido</h2>
+<ol>
+  <li>Abra o <a href="{{BASE}}">Occator-Plugin-Base</a> e aperte <strong>Use this template</strong>. Ele já tem todos os arquivos abaixo e monta o download sozinho.</li>
+  <li>Troque o nome em <code>plugin.yml</code> e <code>Cargo.toml</code>, escreva o plugin em <code>src/lib.rs</code> e a sua página no <code>README.md</code>.</li>
+  <li>Na página do repositório, aperte a engrenagem ao lado de <strong>About</strong> e coloque o tópico <code>occator-plugin</code>.</li>
+  <li>Faça o download existir: <code>git tag v1.0.0 &amp;&amp; git push --tags</code>. Em alguns minutos o release está lá.</li>
+</ol>
+
+<h2 id="needs">O que o repositório precisa ter</h2>
+<table>
+  <tr><th>O quê</th><th>Como</th></tr>
+  <tr><td>Ser público</td><td>não pode estar arquivado nem ser fork de outro</td></tr>
+  <tr><td>Tópico</td><td><code>occator-plugin</code></td></tr>
+  <tr><td><code>plugin.yml</code></td><td>na pasta principal, com as linhas abaixo</td></tr>
+  <tr><td><code>README.md</code></td><td>pelo menos 200 caracteres. É o texto da sua página: diga o que faz, os comandos e as permissões. Imagens funcionam</td></tr>
+  <tr><td><code>LICENSE</code></td><td>uma que o GitHub reconheça e que seja compatível com a GPL-3.0, a da API de plugins (GPL-3.0, MIT, Apache-2.0...)</td></tr>
+</table>
+
+<h3 id="yml"><code>plugin.yml</code></h3>
+<pre><code class="language-yaml">name: MeuPlugin               # de 2 a 32 letras, números, _ ou -; que ninguém use
+version: 1.0.0
+description: What it does, in one sentence
+author: SeuNome               # ou authors: [Um, Dois]
+category: utility
+description-pt: O que ele faz, em uma frase    # opcional, para a página em português
+occator: 0.2.0                # opcional: o servidor mais antigo em que funciona
+depend: [Coins]               # opcional: plugins de que ele precisa</code></pre>
+<p>Categorias: {{CATEGORIES}}.</p>
+
+<h2 id="download">Para ter o botão de baixar</h2>
+<p>O botão precisa de um <strong>release</strong> com a tag igual à <code>version</code> do <code>plugin.yml</code> (<code>v1.0.0</code> ou <code>1.0.0</code>) e um arquivo chamado <code>MeuPlugin.zip</code>, de até 16 MB. Dentro dele, a pasta pronta para <code>plugins/</code>:</p>
+<pre><code>MeuPlugin.zip
+  MeuPlugin/
+    plugin.yml        # com o mesmo name e version
+    plugin.wasm</code></pre>
+<p>Sem release, o plugin aparece do mesmo jeito, com o link para o código. Os downloads são contados pelo GitHub. Cada release novo aparece sozinho.</p>
+
+<h2 id="icon">Ícone</h2>
+<p>Opcional: um <code>icon.png</code> na pasta principal, quadrado, de 64 a 512 pixels, até 256 KB. Sem ele, a página mostra a primeira letra do nome.</p>
+
+<h2 id="check">Confira antes de publicar</h2>
+<p>O mesmo programa que o site usa diz o que falta:</p>
+<pre><code class="language-sh">git clone {{REPO}} && cd Occator
+python3 site/plugins.py seu-nome/seu-repositorio</code></pre>
+<p>Um repositório com o tópico mas sem alguma coisa não aparece na galeria. Ele fica listado aqui, com o motivo:</p>
+{{WAITING}}
+
+<h2 id="rules">O que não pode</h2>
+<ul>
+  <li>Plugins que roubam contas, atacam outros servidores ou escondem o que fazem.</li>
+  <li>Trabalho de outra pessoa como se fosse seu, ou arquivos que você não pode distribuir (texturas e sons do jogo, por exemplo).</li>
+  <li>Um nome feito para ser confundido com outro plugin.</li>
+</ul>
+<p>Estar na lista não é uma aprovação: ninguém revisa o código. Viu algo errado? <a href="{{REPO}}/issues">Avise</a> e ele sai da lista.</p>

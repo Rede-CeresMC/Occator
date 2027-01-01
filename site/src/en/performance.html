@@ -5,11 +5,11 @@
 <p>Bots that do what players do: walk, fight, build, talk, open windows, come and go. Each one sends every packet the game sends while doing it, at the same pace, encrypted and compressed, through a line with the ping, jitter and losses of a home or phone connection.</p>
 <table>
   <tr><th>Players (bots)</th><th>Ticks per second</th><th>Work of a tick, middle / 95%</th><th>Processor</th><th>Memory</th><th>Sent to each player</th></tr>
-  <tr><td>1,000</td><td>20.0</td><td>17.4 / 22.6 ms</td><td>167%</td><td>707 MB</td><td>13.5 KB/s</td></tr>
-  <tr><td>2,500</td><td>20.0 (worst second: 19.9)</td><td>42.3 / 49.6 ms</td><td>353%</td><td>1.2 GB</td><td>15.5 KB/s</td></tr>
+  <tr><td>1,000</td><td>20.0</td><td>14.1 / 16.0 ms</td><td>155%</td><td>692 MB</td><td>13.5 KB/s</td></tr>
+  <tr><td>2,500</td><td>20.0 (worst second: 19.9)</td><td>37.4 / 41.1 ms</td><td>329%</td><td>1.2 GB</td><td>14.3 KB/s</td></tr>
 </table>
 <p>A tick has 50 ms: while the work of a tick takes less, the game does not slow down. “100%” of processor is one core.</p>
-<p>Measured on December 27, 2026, with everyone in, for 30 seconds, survival rules, encryption and anti-cheat on. With 1,000 there is room to spare. <strong>2,500 is the limit on this computer</strong>: ticks have almost no room left, some took up to 0.4 s while 150 players a second were coming in, and the anti-cheat raised false alerts about 27 of the 2,500 (none with 1,000).</p>
+<p>Measured on January 1, 2027 with version 0.2.0, with everyone in, for 30 seconds, survival rules, encryption and anti-cheat on. With 1,000 there is room to spare. <strong>2,500 is the limit on this computer</strong>: ticks have little room left (the worst took 60 ms). The anti-cheat raised one false alert in each run, which is why it only warns until you tell it to punish. In another run with 1,000, one tick took 0.2 s: a teleport read a chunk from the disk while the database was putting its files in order.</p>
 <div class="warn"><strong>What these numbers are not</strong><p>They were made on one desktop computer (Ryzen 5 5500, 6 cores), with the bots running on it too, and without plugins. They are not real players, and a real server also has its plugins and its maps. Take them as a way to compare versions, and measure yours.</p></div>
 
 <h2 id="how">How the work is split</h2>
@@ -24,11 +24,13 @@
   <tr><td><code>files</code></td><td>players, mobs and maps</td></tr>
   <tr><td><code>worldgen-…</code></td><td>Java Edition world generation</td></tr>
 </table>
-<p>Three things keep the cost from growing with the square of the players:</p>
+<p>Five things keep the cost from growing with the square of the players:</p>
 <ul>
   <li><strong>Only who needs it.</strong> A packet about a player goes to those who have that player on the screen, and what happens in a place goes to those who have that place. An arrow in one arena costs nothing in the others.</li>
   <li><strong>Made once.</strong> What many players receive (chunks, skins, movements of a crowd) is written and compressed once and shared.</li>
   <li><strong>The disk never stops the game.</strong> Worlds and players are handed to another thread, which writes them.</li>
+  <li><strong>Big work goes in pieces.</strong> Players coming in have 15 ms of each tick and explosions 12 ms; what did not fit waits for the next tick. A hundred people arriving together take a few seconds to all get in, and those already playing do not feel it.</li>
+  <li><strong>A plugin is only called when it answers.</strong> An event it did not write, or <a href="events.html#ignore_in">said it does not want</a>, never gets to it.</li>
 </ul>
 
 <h2 id="options">What to change on a full server</h2>

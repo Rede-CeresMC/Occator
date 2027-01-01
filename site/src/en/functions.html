@@ -112,6 +112,13 @@ match call_plugin("Coins", "take", json!({"player": player.name, "amount": 50}))
 <div class="sig">fn set_motd(text: &amp;str)</div>
 <p>The text shown in the server list, until the server restarts.</p>
 
+<h2 id="set_join_message"><code>set_join_message</code>, <code>set_quit_message</code></h2>
+<div class="sig">fn set_join_message(text: &amp;str)
+fn set_quit_message(text: &amp;str)</div>
+<p>What everybody reads when someone joins or leaves, instead of <code>join-message</code> and <code>quit-message</code> of <code>server.properties</code>, until the server restarts. <code>{player}</code> is the name; an empty text shows nothing. Who is vanished is not announced.</p>
+<pre><code class="language-rust">set_join_message("§7Welcome, §f{player}");
+set_quit_message("");</code></pre>
+
 <h2 id="run_console_command"><code>run_console_command</code></h2>
 <div class="sig">fn run_console_command(line: &amp;str)</div>
 <p>Runs a command as if typed in the console, with full operator rights. The leading <code>/</code> is optional. This is how a plugin reaches features that have no dedicated function yet:</p>

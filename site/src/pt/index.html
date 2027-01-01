@@ -1,32 +1,15 @@
-<!-- title: Documentação do Occator -->
-<div class="hero">
-  <img src="../assets/icon.svg" alt="">
-  <p class="lead">Occator é um servidor de <strong>Minecraft: Bedrock Edition</strong> escrito em <strong>Rust</strong>. Os plugins são Rust compilado para <strong>WebAssembly</strong>: cada um roda isolado, então um bug num plugin nunca derruba o servidor, e o <code>/reload</code> troca o código sem reiniciar.</p>
-</div>
+<!-- title: Occator -->
+<section class="sky"><img class="ceres" src="../assets/ceres.svg" alt="" width="1120" height="1120">
+<div class="in"><h1>Um servidor Bedrock em que os plugins decidem o jogo</h1><p class="lead">Feito em Rust, para Minecraft: Bedrock Edition. Um arquivo só para abrir, sem instalar Java nem PHP, e plugins que não conseguem derrubar o servidor.</p>
+<p class="btns"><a class="go" href="download.html">Baixar {{VERSION}}</a><a class="go line" href="docs.html">Ler a documentação</a></p><p class="small">Minecraft 1.26.70, 1.26.60 e 1.26.50 · Linux e Windows · grátis, GPL-3.0</p></div></section>
 
-<div class="cards">
-  <a class="card" href="getting-started.html"><b>Começando</b><span>Seu primeiro plugin em cinco minutos.</span></a>
-  <a class="card" href="events.html"><b>Eventos</b><span>Cada método da trait <code>Plugin</code> e quando ele é chamado.</span></a>
-  <a class="card" href="player.html"><b>Jogador</b><span>Mensagens, títulos, teleporte, placar, bossbar.</span></a>
-  <a class="card" href="items-menus.html"><b>Menus</b><span>Menus de baú sem baú no mundo.</span></a>
-  <a class="card" href="forms.html"><b>Formulários</b><span>Listas de botões, sim/não, campos de texto.</span></a>
-  <a class="card" href="internals.html"><b>Como funciona</b><span>A ABI WebAssembly e o protocolo JSON.</span></a>
-  <a class="card" href="performance.html"><b>Desempenho</b><span>Quantos jogadores aguenta e como medir o seu.</span></a>
-  <a class="card" href="anticheat.html"><b>Anti-cheat</b><span>O que é verificado e como o lag não vira acusação.</span></a>
-  <a class="card" href="roadmap.html"><b>Situação e roadmap</b><span>O que está pronto e o que falta para o lançamento.</span></a>
-</div>
+<section class="part nums"><h2>2.500 jogadores, 20 ticks por segundo</h2><ul><li><b>2.500</b>bots ao mesmo tempo, a 20,0 ticks por segundo</li><li><b>42 ms</b>dos 50 ms de um tick, com todos eles</li><li><b>1,2 GB</b>de memória, com todos eles</li></ul><p class="small">Bots que andam, lutam, constroem, conversam, entram e saem, com o ping de conexões reais, num Ryzen 5 5500 que também roda os bots, e sem plugins. Não são jogadores de verdade: <a href="performance.html">veja como é medido</a> e meça o seu.</p></section>
 
-<h2 id="at-a-glance">Resumo</h2>
-<table>
-  <tr><th>Versão do Minecraft</th><td>Bedrock 1.26.70 (protocolo 2259), 1.26.60 (protocolo 2225) e 1.26.50/1.26.52 (protocolo 2193)</td></tr>
-  <tr><th>Transportes</th><td>RakNet (UDP) e NetherNet (WebRTC), na mesma porta</td></tr>
-  <tr><th>Mundos</th><td>LevelDB vanilla, vários mundos carregados ao mesmo tempo</td></tr>
-  <tr><th>Plugins</th><td>Rust → <code>wasm32-unknown-unknown</code>, rodando no interpretador <a href="https://github.com/wasmi-labs/wasmi">wasmi</a></td></tr>
-  <tr><th>Licença</th><td>GPL-3.0</td></tr>
-</table>
+<section class="part side"><div><h2>Veja o que está acontecendo</h2><p>O servidor abre num painel no terminal: quem está jogando, quanto dura cada tick e quanto dele cada plugin gasta. Role com o mouse, complete comandos com Tab, também por SSH.</p></div><img src="../assets/console-pt.png" alt="Veja o que está acontecendo" width="1136" height="604" loading="lazy"></section>
 
-<h2 id="a-plugin">Como é um plugin</h2>
-<pre><code class="language-rust">use ceres_plugin::*;
+<section class="part"><h2>O que já vem pronto</h2><ul class="feats"><li><a href="getting-started.html">Plugins isolados</a><p>Rust compilado para WebAssembly. O que falha é desligado e os jogadores continuam jogando. O <code>/reload</code> troca o código sem reiniciar.</p></li><li><a href="anticheat.html">Anti-cheat que entende lag</a><p>Ele refaz o que quem bateu tinha na tela antes de julgar o golpe. Os plugins escolhem a punição.</p></li><li><a href="mods.html">Itens, blocos e mobs seus</a><p>Um arquivo JSON e as suas texturas; o servidor monta o pacote e manda para os jogadores.</p></li><li><a href="worlds.html">Vários mundos ao mesmo tempo</a><p>Abra, copie, resete e feche mundos com gente jogando. Uma pasta solta em <code>worlds/</code> não pede reinício.</p></li><li><a href="server.html">Três versões, duas redes</a><p>Três versões do Minecraft ao mesmo tempo, por RakNet e NetherNet, com contas Xbox conferidas.</p></li><li><a href="commands.html">Permissões, bans e backups</a><p>Grupos, ban por nome e endereço, whitelist, backup por horário e um relatório de onde o tempo vai.</p></li></ul></section>
+
+<section class="part side code"><div><h2>Um plugin inteiro</h2><p>Solte a pasta em <code>plugins/</code> e ligue o servidor: ele compila e carrega sozinho.</p><p><a href="getting-started.html">Faça o seu primeiro plugin</a></p></div><pre><code class="language-rust">use ceres_plugin::*;
 
 #[derive(Default)]
 struct Ola;
@@ -36,24 +19,13 @@ impl Plugin for Ola {
         register_command("ola", "Diz olá");
     }
 
-    fn on_command(&amp;mut self, player: &amp;Player, command: &amp;str, _args: &amp;[String]) {
-        if command == "ola" {
-            player.send_message(&amp;format!("§aOlá, §f{}§a!", player.name));
-        }
+    fn on_command(&amp;mut self, player: &amp;Player, _command: &amp;str, _args: &amp;[String]) {
+        player.send_message(&amp;format!("§aOlá, §f{}§a!", player.name));
     }
 }
 
-ceres_plugin::plugin!(Ola);</code></pre>
-<p>Coloque a pasta em <code>plugins/</code> e ligue o servidor: ele compila e carrega o plugin sozinho. O guia <a href="getting-started.html">Começando</a> mostra o passo a passo.</p>
+ceres_plugin::plugin!(Ola);</code></pre></section>
 
-<h2 id="principles">Princípios</h2>
-<ul>
-  <li><strong>Isolamento em primeiro lugar.</strong> Um plugin que dá panic, entra em loop infinito ou gasta memória demais é desligado. O servidor continua rodando e os jogadores continuam jogando.</li>
-  <li><strong>Os pedidos são executados na hora.</strong> Mensagens, teleportes, blocos, menus… quando a função retorna, já foi feito, e a linha seguinte já vê o resultado. Veja <a href="internals.html#request-timing">quando os pedidos acontecem</a>.</li>
-  <li><strong>O servidor confere tudo.</strong> IDs de item, coordenadas, respostas de formulário, nomes de comando e tamanhos de texto são validados antes de chegar ao jogador.</li>
-  <li><strong>Pouca superfície, dados simples.</strong> A API inteira é uma função do servidor que recebe JSON. Qualquer linguagem que compile para WebAssembly consegue usá-la.</li>
-</ul>
+<section class="part"><h2>Plugins da comunidade</h2><p>Cada plugin daqui vem direto do autor, no GitHub.</p><div class="tiles">{{FEW}}</div><p class="btns"><a class="go" href="plugins.html">Todos os plugins</a><a class="go line" href="publish.html">Publicar o seu</a></p></section>
 
-<h2 id="name">Sobre o nome</h2>
-<p><strong>Occator</strong> (pronuncia-se <em>o-CA-tor</em>) é uma cratera de cerca de 92 km de diâmetro no planeta anão <strong>Ceres</strong>. Dentro dela fica a <strong>Cerealia Facula</strong>, o ponto mais brilhante de Ceres: sal deixado por uma salmoura que subiu de baixo da superfície. Na mitologia romana, Occator era o deus da gradagem da terra, um dos ajudantes de Ceres, a deusa da colheita.</p>
-<p>A rede é a <strong>CeresMC</strong>, e o <strong>Occator</strong> é o software que faz ela funcionar: o ponto brilhante no coração de Ceres. Os crates internos mantêm o prefixo <code>ceres-</code>, por isso os plugins dependem de <code>ceres-plugin</code>.</p>
+<section class="part pair"><div><h2>Em que pé está</h2><p>Modos de jogo inteiros já rodam nele, e bots testaram cada comando e cada menu. Ainda falta um teste longo com muitos jogadores de verdade, e o survival vanilla está incompleto e vem desligado. <a href="roadmap.html">O que está pronto e o que falta</a>.</p></div><div><h2>O ponto brilhante de Ceres</h2><p>Occator é uma cratera de 92 km no planeta anão Ceres, e dentro dela fica o ponto mais brilhante daquele mundo: sal deixado por uma salmoura que subiu de baixo. A rede que faz este servidor se chama CeresMC; o Occator é o que brilha nela.</p></div></section>

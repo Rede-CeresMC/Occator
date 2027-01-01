@@ -37,6 +37,8 @@
   <tr><td><code>language</code></td><td><code>pt</code></td><td>idioma do painel e das mensagens do servidor: <code>pt</code> ou <code>en</code> (por enquanto, as respostas de muitos comandos só existem em português)</td></tr>
   <tr><td><code>console</code></td><td><code>auto</code></td><td>o que abre no terminal: <code>auto</code> (o <a href="console.html">painel</a>), <code>simple</code> ou <code>lines</code></td></tr>
   <tr><td><code>motd</code></td><td><code>Occator</code></td><td>nome na lista de servidores</td></tr>
+  <tr><td><code>join-message</code></td><td><code>§a[+] {player}</code></td><td>o que todos leem quando alguém entra; <code>{player}</code> é o nome, vazio não mostra nada. Vale de novo com <code>/reload</code>. Quem está invisível (vanish) não é anunciado</td></tr>
+  <tr><td><code>quit-message</code></td><td><code>§c[-] {player}</code></td><td>o mesmo para quem sai</td></tr>
   <tr><td><code>server-port</code></td><td><code>19132</code></td><td>porta do RakNet (UDP) e da sinalização NetherNet (TCP)</td></tr>
   <tr><td><code>max-players</code></td><td><code>20</code></td><td>limite de jogadores</td></tr>
   <tr><td><code>gamemode</code></td><td><code>survival</code></td><td><code>survival</code>, <code>creative</code>, <code>adventure</code>, <code>spectator</code> (ou 0–3)</td></tr>
@@ -71,6 +73,7 @@
   <tr><td><code>nethernet-public-ip</code></td><td>(vazio)</td><td>IP público oferecido pelo NetherNet; vazio usa o endereço que o jogador digitou</td></tr>
   <tr><td><code>nethernet-require-identity</code></td><td><code>auto</code></td><td>recusa ofertas NetherNet sem identidade assinada (<code>auto</code> = igual ao <code>xbox-auth</code>)</td></tr>
   <tr><td><code>max-packets-per-sec</code></td><td><code>600</code></td><td>proteção contra flood, por jogador (mínimo 50)</td></tr>
+  <tr><td><code>max-commands-per-sec</code></td><td><code>10</code></td><td>comandos que um jogador pode mandar em um segundo; o resto é ignorado (operadores não têm limite, 0 desliga)</td></tr>
   <tr><td><code>max-batch-bytes</code></td><td><code>2097152</code></td><td>maior lote de pacotes aceito (mínimo 65536)</td></tr>
   <tr><td><code>nethernet-tls-cert</code>, <code>nethernet-tls-key</code></td><td>(vazio)</td><td>certificado e chave (arquivos PEM) para atender a sinalização do NetherNet também por HTTPS, na mesma porta</td></tr>
   <tr><td><code>metrics</code></td><td><code>off</code></td><td><code>on</code> grava uma linha de JSON por segundo em <code>metrics.jsonl</code> (ou diga o nome do arquivo). Veja <a href="performance.html#measure">desempenho</a></td></tr>

@@ -1,0 +1,11 @@
+<!-- title: Download -->
+<section class="sheet get"><h1>Download Occator {{VERSION}}</h1><p class="lead">One file. Nothing to install, nothing to configure first.</p>
+<div class="files"><div><h2>Linux</h2><p>x86-64, Ubuntu 22.04, Debian 12 or newer. The best choice for a server: lighter and faster.</p><a class="go" href="{{REPO}}/releases/latest/download/occator-linux-x64.tar.gz">occator-linux-x64.tar.gz</a></div><div><h2>Windows</h2><p>Windows 10 or 11, 64-bit. Good for trying it out and making plugins.</p><a class="go line" href="{{REPO}}/releases/latest/download/occator-windows-x64.zip">occator-windows-x64.zip</a></div></div>
+<h2>Three steps</h2><ol><li>Unpack it in an empty folder.</li><li>On Linux run <code>./occator</code>; on Windows open <code>occator.exe</code>.</li><li>Answer the name, the port and which world to start with. It opens in the <a href="console.html">panel</a>.</li></ol><p class="small">The program is not signed, so Windows may show a warning the first time. Check the file against <a href="{{REPO}}/releases/latest/download/SHA256SUMS">SHA256SUMS</a> if you want to be sure.</p>
+<h2>On a Linux server</h2><pre><code class="language-sh">mkdir occator && cd occator
+curl -L {{REPO}}/releases/latest/download/occator-linux-x64.tar.gz | tar xz
+./occator</code></pre><p><a href="{{REPO}}/releases">What is new, and older versions</a></p>
+<h2>Build it from the source</h2><p>Requires Rust 1.85 or newer.</p><pre><code class="language-sh">git clone {{REPO}}
+cd Occator
+cargo build --release
+./target/release/occator</code></pre></section>
