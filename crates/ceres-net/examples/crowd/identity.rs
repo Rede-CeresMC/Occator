@@ -140,28 +140,49 @@ impl Identity {
     }
 }
 
-/// Pixels that compress about as much as those people draw: areas of one colour, shading and noise.
+/// A person on the usual 64x64 picture (or a larger one): hair, face, shirt, trousers and shoes, with the
+/// shading and the noise people draw, so that it also weighs like theirs.
 fn pixels(width: usize, height: usize, rng: &mut StdRng) -> Vec<u8> {
-    let palette: Vec<[u8; 3]> = (0..14).map(|_| rng.random()).collect();
+    const SKIN: [[u8; 3]; 6] = [[255, 219, 185], [240, 194, 155], [214, 160, 118], [176, 120, 82], [130, 84, 56], [92, 58, 40]];
+    const HAIR: [[u8; 3]; 7] = [[28, 22, 20], [62, 40, 26], [110, 70, 36], [196, 154, 84], [150, 48, 28], [60, 90, 190], [190, 70, 160]];
+    let skin = SKIN[rng.random_range(0..SKIN.len())];
+    let hair = HAIR[rng.random_range(0..HAIR.len())];
+    let mut cloth = || -> [u8; 3] { std::array::from_fn(|_| rng.random_range(20..230)) };
+    let (shirt, detail, trousers, shoes) = (cloth(), cloth(), cloth().map(|c| c / 2), cloth().map(|c| c / 3));
+    let (long, fringe) = (rng.random::<bool>(), rng.random_range(1..4));
+    let big = width / 64;
     let mut out = vec![0u8; width * height * 4];
-    let patch = width / 16;
-    for by in 0..height / patch {
-        for bx in 0..width / patch {
-            if rng.random_range(0..10) < 2 {
-                continue; // transparent
+    for y in 0..height {
+        for x in 0..width {
+            let (u, v) = (x / big, y / big);
+            // arms and legs are the same on both sides; the second layer of the skin stays empty
+            let c = match (u, v) {
+                (8..16, 0..8) => hair,
+                (16..24, 0..8) => skin,
+                (0..32, 8..16) => match (u, v - 8) {
+                    (8..16, r) if r < fringe => hair,
+                    (9 | 14, 4) => [245, 245, 245],
+                    (10 | 13, 4) => [40, 60, 110],
+                    (11 | 12, 6) => skin.map(|c| c / 3 * 2),
+                    (8..16, _) => skin,
+                    (_, r) if r < 5 => hair,
+                    _ => skin,
+                },
+                (20..36, 16..20) | (16..40, 20..32) => if v == 25 || (27..29).contains(&u) { detail } else { shirt },
+                (44..52, 16..20) | (36..44, 48..52) => shirt,
+                (40..56, 20..32) => if v < if long { 30 } else { 24 } { shirt } else { skin },
+                (32..48, 52..64) => if v < if long { 62 } else { 56 } { shirt } else { skin },
+                (4..12, 16..20) | (20..28, 48..52) => trousers,
+                (0..16, 20..32) => if v < 29 { trousers } else { shoes },
+                (16..32, 52..64) => if v < 61 { trousers } else { shoes },
+                _ => continue,
+            };
+            let shade = rng.random_range(0..4u8) * 5;
+            let at = (y * width + x) * 4;
+            for i in 0..3 {
+                out[at + i] = c[i].saturating_sub(shade);
             }
-            let base = palette[rng.random_range(0..palette.len())];
-            let noisy = rng.random_range(0..10) < 6;
-            for y in 0..patch {
-                for x in 0..patch {
-                    let shade = if noisy { rng.random_range(0..4) * 6 } else { 0 };
-                    let at = ((by * patch + y) * width + bx * patch + x) * 4;
-                    for c in 0..3 {
-                        out[at + c] = base[c].saturating_sub(shade);
-                    }
-                    out[at + 3] = 255;
-                }
-            }
+            out[at + 3] = 255;
         }
     }
     out
@@ -174,8 +195,8 @@ fn geometry(name: &str, cubes: usize, rng: &mut StdRng) -> String {
         .map(|bone| {
             let cubes: Vec<_> = (0..cubes)
                 .map(|_| {
-                    let mut v = || (rng.random_range(-80..80) as f32) / 10.0;
-                    serde_json::json!({"origin": [v(), v() + 16.0, v()], "size": [2, 3, 1], "uv": [v().abs().floor(), v().abs().floor()], "inflate": 0.25})
+                    let mut v = |most: i32| (rng.random_range(-most..most) as f32) / 10.0;
+                    serde_json::json!({"origin": [v(40) - 1.0, v(60) + 17.0, v(20) - 0.5], "size": [2, 3, 1], "uv": [20, 20], "inflate": 0.25})
                 })
                 .collect();
             serde_json::json!({"name": bone, "pivot": [0, 24, 0], "cubes": cubes})

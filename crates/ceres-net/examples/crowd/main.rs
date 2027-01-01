@@ -9,6 +9,8 @@
 //! - `lobby-group=80`, `fight-group=8`, `build-group=6`: players of a part that see each other;
 //! - `join=80`: at most so many come in each second; `churn=0.002`: the share that leaves (and comes
 //!   back) each second; `chat=90`: seconds between one line of chat and the next, of each player;
+//! - `waves=<file>`: nobody comes until a line of it says how many come together (`10`), and `stop` ends it
+//!   all: to watch a server while people arrive, with `echo 10 >> file`;
 //! - `console=<file>`: where the server reads its console, to give items and places to the bots (without
 //!   it they stay at the spawn with nothing in their hands);
 //! - `pid=<number>` and `metrics=<file>`: the server's process and its `metrics` file, to compare what it
@@ -188,6 +190,25 @@ fn join_thread(s: &Shared, parts: &[Part], rate: &Mutex<Instant>, gap: Duration,
     }
 }
 
+/// Lets in as many as each new line of the file says, all together, until `stop` or its end.
+fn waves(s: &Shared, path: &str, bots: usize) {
+    let (mut read, mut next) = (0, 0);
+    loop {
+        let lines: Vec<String> = std::fs::read_to_string(path).unwrap_or_default().lines().skip(read).map(str::to_string).collect();
+        read += lines.len();
+        for l in lines {
+            if l.trim() == "stop" {
+                s.stop.store(true, Relaxed);
+                return;
+            }
+            let until = (next + l.trim().parse::<usize>().unwrap_or(0)).min(bots);
+            s.waiting.lock().unwrap().splice(0..0, (next..until).rev().map(|n| (n, true)));
+            next = until;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
 /// Runs some of the bots: takes what comes for them the moment it comes, and gives each one its 20
 /// ticks a second, spread over the 50 ms.
 fn work(s: &Shared, bots_in: Receiver<Bot>, console: Sender<String>, came: &Mutex<Vec<bool>>) -> (Stats, Vec<(f32, f32)>) {
@@ -298,7 +319,7 @@ fn main() {
         lost: AtomicUsize::new(0),
         measuring: AtomicBool::new(false),
         stop: AtomicBool::new(false),
-        waiting: Mutex::new((0..bots).rev().map(|n| (n, true)).collect()),
+        waiting: Mutex::new(if o.text("waves").is_some() { Vec::new() } else { (0..bots).rev().map(|n| (n, true)).collect() }),
         churn: o.number("churn", 0.002),
         entries: Default::default(),
     });
@@ -334,6 +355,10 @@ fn main() {
         for _ in 0..8 {
             let (s, parts, rate) = (&*shared, &parts[..], &rate);
             scope.spawn(move || join_thread(s, parts, rate, gap, senders));
+        }
+        if let Some(path) = o.text("waves") {
+            waves(&shared, path, bots);
+            return;
         }
         let limit = Duration::from_secs_f32(60.0 + bots as f32 * gap.as_secs_f32() * 3.0);
         let here = |s: &Shared| (s.playing.load(Relaxed), s.lost.load(Relaxed));

@@ -10,6 +10,7 @@ The version goes up when something is added (0.**x**.0) or only fixed (0.0.**x**
 - Plugins: animations that repeat, and animations on players (`animate_loop`, `player.animate`); whoever comes near later sees them too.
 - Plugins: harmless fireworks with real rockets (`World::firework`), particles of an item, and a number the packs read on a player (`mark_variant`), for capes and wings a skin cannot hold.
 - BedWars: cages made of seven blocks (`design:`), like a little house.
+- Load test: `waves=<file>` lets bots in by groups while you watch, and the bots' skins look like people.
 
 ### Fixed
 
