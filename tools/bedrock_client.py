@@ -219,8 +219,8 @@ class Client:
                 if attempt == 3:
                     raise
         assert d[0] == 0x08, d
-        self._frame(b"\x09" + struct.pack(">QQ", guid, 0) + b"\x00")
         for _ in range(5):
+            self._frame(b"\x09" + struct.pack(">QQ", guid, 0) + b"\x00")  # again if it was lost, as the game does
             if any(b[0] == 0x10 for b in self._recv(2)):
                 break
         else:
