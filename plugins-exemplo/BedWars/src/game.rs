@@ -216,7 +216,8 @@ pub struct Game {
     /// told to the other plugins as it is (for effects)
     pub news: Vec<(&'static str, Value)>,
     /// player -> block of their cage, instead of the glass of the team; "entity:my:ship" is a model
-    /// of a mod standing on the floor of the cage, with nobody seeing the walls
+    /// of a mod standing on the floor of the cage, with nobody seeing the walls; "design:" and seven
+    /// blocks with commas (floor, pillar, wall, pane, slab, stairs, roof) is a little house
     pub cage_blocks: BTreeMap<String, String>,
     /// cages standing, what they are made of and the model of those that have one
     cages: Vec<(Spot, String, Option<Entity>)>,
@@ -592,6 +593,15 @@ impl Game {
             let (at, old, model) = self.cages.remove(i);
             self.uncage(at, &old, model);
         }
+        if let Some(parts) = design(block) {
+            for (by, part) in parts {
+                let at = moved(at, by);
+                if let Err(e) = self.world.fill(at, at, &part, Some("minecraft:air")) {
+                    log(&format!("cage {part}: {e}"));
+                }
+            }
+            return self.cages.push((at, block.into(), None));
+        }
         let mut model = None;
         let block = match block.strip_prefix("entity:") {
             Some(kind) => {
@@ -618,6 +628,13 @@ impl Game {
     fn uncage(&self, at: Spot, block: &str, model: Option<Entity>) {
         if let Some(e) = model {
             e.remove();
+        }
+        if let Some(parts) = design(block) {
+            for (by, part) in parts {
+                let at = moved(at, by);
+                let _ = self.world.fill(at, at, "minecraft:air", Some(part.split('[').next().unwrap_or(&part)));
+            }
+            return;
         }
         let _ = self.world.fill(moved(at, [-1, -1, -1]), moved(at, [1, 3, 1]), "minecraft:air", Some(block));
     }
@@ -2440,6 +2457,33 @@ impl GiveMany for Player {
             n -= some;
         }
     }
+}
+
+/// The blocks of a "design:" cage and where each goes, from the feet of the player: a whole floor,
+/// pillars in the corners, glass and then panes between them, a roof of stairs and slabs.
+fn design(kind: &str) -> Option<Vec<([i32; 3], String)>> {
+    let parts: Vec<&str> = kind.strip_prefix("design:")?.split(',').collect();
+    let &[floor, pillar, wall, pane, slab, stairs, roof] = parts.as_slice() else {
+        log(&format!("cage {kind}: seven blocks are needed"));
+        return Some(Vec::new());
+    };
+    let mut out = Vec::new();
+    for y in -1..=2 {
+        for (x, z) in (-1..=1).flat_map(|x| (-1..=1).map(move |z| (x, z))) {
+            let block = match (y, x * x + z * z) {
+                (-1, _) => floor,
+                (2, 0) => roof,
+                (2, 1) => slab,
+                (2, _) => stairs,
+                (_, 0) => continue, // where the player is
+                (0, 1) => wall,
+                (_, 1) => pane,
+                _ => pillar,
+            };
+            out.push(([x, y, z], block.into()));
+        }
+    }
+    Some(out)
 }
 
 fn moved(at: Spot, by: [i32; 3]) -> [i32; 3] {
