@@ -1128,6 +1128,7 @@ pub mod meta_key {
     pub const OWNER_EID: u32 = 5;
     pub const TARGET_EID: u32 = 6;
     pub const AIR: u32 = 7;
+    pub const JUMP_DURATION: u32 = 10;
     pub const SCALE: u32 = 38;
     pub const MAX_AIR: u32 = 42;
     pub const MARK_VARIANT: u32 = 43;

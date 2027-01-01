@@ -172,7 +172,7 @@ impl Player {
     /// Changes several fields at once: `player.set(json!({"max_health": 40, "health": 40}))`.
     /// Fields: health, max_health, absorption, hunger, saturation, xp_level, xp_points, walk_speed,
     /// fly_speed, may_fly, flying, noclip, gamemode, fire_ticks, invisible, immobile, hide_nametag,
-    /// scale, nametag, score_tag, held_slot, spawn, ghost (no one can touch them nor be touched:
+    /// scale, nametag, score_tag, mark_variant (`query.mark_variant` in the packs), held_slot, spawn, ghost (no one can touch them nor be touched:
     /// blocks go where they stand and move them out; walls still stop them), hide_items (others do
     /// not see what is in their hands nor the armor; an invisible player never shows them), locks
     /// (controls that stop working: any of "camera", "move", "sneak", "jump", "dismount"; [] gives
@@ -288,6 +288,20 @@ impl Player {
     /// The same gestures as [`crate::Entity::gesture`], seen by the player and by whoever is around.
     pub fn gesture(&self, gesture: &str) {
         self.ask("player.gesture", json!({"gesture": gesture}));
+    }
+
+    /// Plays an animation of the game or of a pack on the player, seen by everyone and by them (F5).
+    pub fn animate(&self, animation: &str) {
+        self.ask("player.animate", json!({"animation": animation}));
+    }
+
+    /// The same over and over, until another animation or [`Player::stop_animation`].
+    pub fn animate_loop(&self, animation: &str) {
+        self.ask("player.animate", json!({"animation": animation, "loop": true}));
+    }
+
+    pub fn stop_animation(&self) {
+        self.ask("player.animate", json!({}));
     }
 
     pub fn play_sound(&self, sound: &str, volume: f32, pitch: f32) {

@@ -69,7 +69,7 @@ impl Server {
         match op {
             "teleport" if a["relative"] == true => return None,
             "teleport" | "player.teleport" | "player.compass" | "player.aimed" | "player.sound" | "player.particle" | "entity.spawn" | "entity.move" => fields(&mut a, o),
-            "world.explode" | "world.summon" | "world.drop_item" | "world.sound" | "world.particle" | "world.lightning" => fields(&mut a, o),
+            "world.explode" | "world.summon" | "world.drop_item" | "world.sound" | "world.particle" | "world.lightning" | "world.firework" => fields(&mut a, o),
             "player.camera" => {
                 list(a.get_mut("pos"), o);
                 list(a.get_mut("look_at"), o);

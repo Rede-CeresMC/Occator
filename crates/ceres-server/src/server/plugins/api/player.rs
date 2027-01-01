@@ -136,6 +136,12 @@ impl Server {
                 let pk = super::entity::gesture(self.players[&sid].entity_id, text("gesture"))?;
                 self.tell_both(sid, &pk);
             }
+            "player.animate" => {
+                let p = self.players.get_mut(&sid).unwrap();
+                if let Some(pk) = super::entity::animate(p.entity_id, a, &mut p.ext.looping) {
+                    self.tell_both(sid, &pk);
+                }
+            }
             "player.emote" => {
                 let id = super::entity::emote_name(text("emote"))?;
                 let p = &self.players[&sid];
@@ -340,6 +346,7 @@ impl Server {
             "attacker": p.ext.last_attacker.and_then(|(a, _)| self.players.get(&a)).map(|a| a.name.as_str()),
         });
         v["held_slot"] = json!(p.inventory.held_slot);
+        v["mark_variant"] = json!(p.ext.mark_variant);
         v["ghost"] = json!(p.ext.ghost);
         v["vanished"] = json!(p.ext.vanished);
         v["landings"] = json!(p.ext.landings);
@@ -354,7 +361,7 @@ impl Server {
         let mut unknown = Vec::new();
         let (mut vitals, mut state, mut abilities, mut tag) = (false, false, false, false);
         let mut gamemode = None;
-        let mut hands = false;
+        let (mut hands, mut mark) = (false, false);
         let (before, mut sight) = (self.players[&sid].ext.sight.clone(), false);
         // the limits first: health is held to the new max_health, flying to the new may_fly
         let mut list: Vec<(&String, &Value)> = fields.as_object().into_iter().flatten().collect();
@@ -427,6 +434,7 @@ impl Server {
                     state = true;
                 }
                 "score_tag" => put!(p.ext.score_tag, Some(v.as_str().unwrap_or_default().to_string()), tag),
+                "mark_variant" => put!(p.ext.mark_variant, v.as_i64().and_then(|n| i32::try_from(n).ok()), mark),
                 "ghost" => put!(p.ext.ghost, b, state),
                 "vanished" => p.ext.vanished = b.unwrap_or(false),
                 "hide_items" => put!(p.ext.hide_items, b, hands),
@@ -473,6 +481,13 @@ impl Server {
         if tag {
             let p = &self.players[&sid];
             let pk = protocol::set_actor_metadata(p.entity_id, &[protocol::Meta::Str(84, p.ext.score_tag.clone())]);
+            self.tell_watchers(sid, &pk);
+        }
+        if mark {
+            // the player's own game draws them with it too
+            let p = self.players.get_mut(&sid).unwrap();
+            let pk = protocol::set_actor_metadata(p.entity_id, &[protocol::Meta::Int(protocol::meta_key::MARK_VARIANT, p.ext.mark_variant)]);
+            p.out.push(pk.clone());
             self.tell_watchers(sid, &pk);
         }
         Ok(json!({"ok": true, "unknown": unknown}))

@@ -56,7 +56,7 @@ pub use player::{GameMode, PlayerInfo, Slot, Struck};
 pub use skin::{Image, Skin, WearModel};
 pub use storage::Storage;
 pub use view::{CameraLook, Drive, Facing, Hud};
-pub use world::{BlockEffect, Blocks, Body, Explosion, Found, Generator, Particle, Ray, Target, World};
+pub use world::{BlockEffect, Blocks, Body, Explosion, Found, Generator, Particle, Ray, Star, Target, World};
 
 /// A player online (identified by name).
 #[derive(Debug, Clone, PartialEq, Eq)]

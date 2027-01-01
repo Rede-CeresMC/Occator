@@ -545,9 +545,9 @@ impl Server {
         let driven = !m.riders.is_empty() && (m.comps.contains_key("minecraft:input_ground_controlled") || m.comps.contains_key("minecraft:item_controllable"));
         set(44, driven); // WASD_CONTROLLED
         set(45, driven && m.comps.contains_key("minecraft:horse.jump_strength")); // CAN_POWER_JUMP
-        set(64 + 11, m.sleeping); // SLEEPING
-        set(64 + 17, t.captain); // IS_ILLAGER_CAPTAIN
-        set(64 + 18, t.stunned); // STUNNED
+        set(76, m.sleeping); // SLEEPING
+        set(82, t.captain); // IS_ILLAGER_CAPTAIN
+        set(83, t.stunned); // STUNNED
         let mut meta = vec![
             Meta::Long(meta_key::FLAGS, f as u64 as i64),
             Meta::Long(meta_key::FLAGS2, (f >> 64) as u64 as i64),

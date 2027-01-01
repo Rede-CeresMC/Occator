@@ -204,6 +204,9 @@ impl Skin {
     /// The same skin wearing these models. The picture becomes 128x128: the skin in one quarter and
     /// the textures of the models in the others (moved piece by piece when they do not fit whole).
     /// Err: they do not fit together.
+    ///
+    /// A bone "wing_left" of a model is called "c_wing_left" in the skin: an animation of a pack finds it by
+    /// that name (played by the player entity of the pack, or with [`Player::animate_loop`]).
     pub fn wearing(&self, models: &[WearModel]) -> Result<Skin, String> {
         if models.is_empty() {
             return Ok(self.clone());
@@ -245,14 +248,18 @@ impl Skin {
             }
         }
         let known: Vec<String> = bones.iter().map(|b| b["name"].as_str().unwrap_or_default().to_string()).collect();
+        let mut taken: Vec<String> = Vec::new();
         for (i, part) in parts.into_iter().enumerate() {
             let own: Vec<String> = part.bones.iter().filter_map(|b| b["name"].as_str().map(String::from)).collect();
+            // the same bone in two models: the second one gets a number
+            let names: Vec<String> = own.iter().map(|n| if taken.contains(n) { format!("c_{n}_{i}") } else { format!("c_{n}") }).collect();
+            let named = |n: &str| own.iter().position(|o| o == n).map(|at| names[at].clone());
             for mut b in part.bones {
                 let Some(name) = b["name"].as_str().map(String::from) else { continue };
-                b["name"] = json!(format!("w{i}_{name}"));
+                b["name"] = json!(named(&name));
                 let parent = b["parent"].as_str().unwrap_or_default().to_string();
-                b["parent"] = json!(if own.contains(&parent) {
-                    format!("w{i}_{parent}")
+                b["parent"] = json!(if let Some(p) = named(&parent) {
+                    p
                 } else if known.contains(&parent) {
                     parent
                 } else {
@@ -263,6 +270,7 @@ impl Skin {
                 }
                 bones.push(b);
             }
+            taken.extend(own);
         }
         // the client remembers geometries by name: one name for each combination
         let mut names: Vec<String> = models.iter().map(|m| m.name.replace([':', ' ', '.'], "_")).collect();
@@ -602,13 +610,13 @@ mod tests {
     fn small_big_and_many_models_fit() {
         let hat = model("hat", 64, [8, 4], [4, 4, 4], "");
         let s = skin().wearing(std::slice::from_ref(&hat)).unwrap();
-        assert_eq!((s.image.width, seen(&s, "w0_a"), seen(&s, "head")), (128, [8, 4, 99, 255], [200; 4]));
+        assert_eq!((s.image.width, seen(&s, "c_a"), seen(&s, "head")), (128, [8, 4, 99, 255], [200; 4]));
         // fills a corner of a big texture: the skin takes another quarter
         let wings = model("wings", 128, [2, 3], [10, 10, 1], "body");
         let s = skin().wearing(std::slice::from_ref(&wings)).unwrap();
-        assert_eq!((seen(&s, "w0_a"), seen(&s, "head")), ([2, 3, 99, 255], [200; 4]));
+        assert_eq!((seen(&s, "c_a"), seen(&s, "head")), ([2, 3, 99, 255], [200; 4]));
         let s = skin().wearing(&[wings, hat]).unwrap();
-        assert_eq!((seen(&s, "w0_a"), seen(&s, "w1_a"), seen(&s, "head")), ([8, 4, 99, 255], [2, 3, 99, 255], [200; 4]));
+        assert_eq!((seen(&s, "c_a"), seen(&s, "c_a_1"), seen(&s, "head")), ([8, 4, 99, 255], [2, 3, 99, 255], [200; 4]));
         assert!(s.geometry.contains(r#""parent":"body""#) && s.geometry_name.starts_with("geometry.wear.hat.wings"));
         let huge = model("huge", 128, [0, 0], [60, 60, 4], "");
         assert!(skin().wearing(&[huge.clone(), model("x", 128, [0, 0], [64, 64, 0], "")]).is_err());

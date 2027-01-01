@@ -38,6 +38,17 @@ impl Particle {
         Particle(json!({"block": block, "x": pos[0], "y": pos[1], "z": pos[2]}))
     }
 
+    /// A piece of an item, as when it is eaten or wears out.
+    pub fn item(item: &str, pos: [f64; 3]) -> Particle {
+        Particle(json!({"item": {"id": item}, "x": pos[0], "y": pos[1], "z": pos[2]}))
+    }
+
+    /// How big, for "smoke" and the like (0, 1, 2...).
+    pub fn size(mut self, size: u32) -> Particle {
+        self.0["size"] = json!(size);
+        self
+    }
+
     /// 0xRRGGBB, for "dust" and "spell".
     pub fn color(mut self, color: u32) -> Particle {
         self.0["color"] = json!(color);
@@ -563,7 +574,40 @@ impl World {
         }
     }
 
+    /// A firework rocket, only to be seen: it goes up for `life` ticks and bursts into the stars, hurting
+    /// no one.
+    pub fn firework(&self, pos: [f64; 3], life: u32, stars: &[Star]) -> Option<crate::Entity> {
+        let stars: Vec<Value> = stars.iter().map(Star::json).collect();
+        let v = self.at("world.firework", pos, json!({"life": life, "stars": stars})).ok()?;
+        v["entity"].as_i64().map(crate::Entity::from_id)
+    }
+
     pub fn lightning(&self, pos: [f64; 3]) {
         let _ = self.at("world.lightning", pos, json!({}));
+    }
+}
+
+/// One burst of a rocket ([`World::firework`]).
+#[derive(Clone, Debug)]
+pub struct Star<'a> {
+    /// "ball", "large_ball", "star", "creeper" or "burst"
+    pub shape: &'a str,
+    /// dyes: "red", "light_blue"...
+    pub colors: &'a [&'a str],
+    /// the ones it turns into
+    pub fade: &'a [&'a str],
+    pub flicker: bool,
+    pub trail: bool,
+}
+
+impl Default for Star<'_> {
+    fn default() -> Self {
+        Star { shape: "ball", colors: &["white"], fade: &[], flicker: false, trail: false }
+    }
+}
+
+impl Star<'_> {
+    fn json(&self) -> Value {
+        json!({"shape": self.shape, "colors": self.colors, "fade": self.fade, "flicker": self.flicker, "trail": self.trail})
     }
 }

@@ -31,6 +31,28 @@ const SOUND_EFFECTS: [(&str, i32); 22] = [
 /// Particles one `world.particles` may show.
 const MAX_PARTICLES: usize = 500;
 
+/// A star of a firework rocket as its item keeps it: `{"shape": "ball", "large_ball", "star", "creeper" or
+/// "burst", "colors": [dye, ...], "fade": [dye, ...], "flicker", "trail"}`.
+fn star(v: &Value) -> Result<Tag, String> {
+    const SHAPES: [&str; 5] = ["ball", "large_ball", "star", "creeper", "burst"];
+    const DYES: [&str; 16] = [
+        "black", "red", "green", "brown", "blue", "purple", "cyan", "light_gray", "gray", "pink", "lime", "yellow", "light_blue", "magenta", "orange", "white",
+    ];
+    let shape = v["shape"].as_str().unwrap_or("ball");
+    let shape = SHAPES.iter().position(|s| *s == shape).ok_or_else(|| format!("unknown shape {shape:?} ({})", SHAPES.join(", ")))?;
+    let dyes = |k: &str| {
+        let dye = |d: &Value| DYES.iter().position(|n| d == n).map(|i| i as u8).ok_or_else(|| format!("{d} is not a dye"));
+        v[k].as_array().into_iter().flatten().take(8).map(dye).collect::<Result<Vec<u8>, String>>()
+    };
+    Ok(Tag::Compound(vec![
+        ("FireworkType".into(), Tag::Byte(shape as i8)),
+        ("FireworkColor".into(), Tag::ByteArray(dyes("colors")?)),
+        ("FireworkFade".into(), Tag::ByteArray(dyes("fade")?)),
+        ("FireworkFlicker".into(), Tag::Byte((v["flicker"] == true) as i8)),
+        ("FireworkTrail".into(), Tag::Byte((v["trail"] == true) as i8)),
+    ]))
+}
+
 /// The particles of LevelEvent, that take a color or an amount: name and number.
 const SIMPLE_PARTICLES: &[(&str, i32)] = &[
     ("bubble", 1), ("critical", 3), ("smoke", 5), ("explode", 6), ("evaporation", 7), ("flame", 8), ("candle_flame", 9),
@@ -44,13 +66,18 @@ const SIMPLE_PARTICLES: &[(&str, i32)] = &[
 
 impl Server {
     /// One particle: from the packs ("minecraft:totem_particle"), a simple one ("dust", with a color)
-    /// or the pieces of a block.
+    /// or the pieces of a block or of an item.
     fn particle_packet(&self, v: &Value, at: [f32; 3]) -> Result<Vec<u8>, String> {
         const PIECES_NO_SOUND: i32 = 2021;
         const ENDERMAN_TELEPORT: i32 = 2013;
         const SIMPLE: i32 = 0x4000;
+        const ITEM_PIECE: i32 = 14;
         if !v["block"].is_null() {
             return Ok(protocol::level_event(PIECES_NO_SOUND, at, self.block_from(&v["block"])?));
+        }
+        if !v["item"].is_null() {
+            let item = self.item_or_empty(&v["item"])?;
+            return Ok(protocol::level_event(SIMPLE | ITEM_PIECE, at, (item.id as i32) << 16 | item.meta as i32));
         }
         let name = v["name"].as_str().unwrap_or_default();
         if name.contains(':') {
@@ -60,8 +87,8 @@ impl Server {
             return Ok(protocol::level_event(ENDERMAN_TELEPORT, at, 0));
         }
         let id = SIMPLE_PARTICLES.iter().find(|p| p.0 == name).ok_or_else(|| format!("unknown particle {name:?}"))?.1;
-        // opaque ARGB
-        let data = v["color"].as_u64().map_or(0, |c| (0xff00_0000 | c as u32 & 0xff_ffff) as i32);
+        // opaque ARGB, or how big the smoke is
+        let data = v["color"].as_u64().map_or(v["size"].as_u64().unwrap_or(0).min(64) as i32, |c| (0xff00_0000 | c as u32 & 0xff_ffff) as i32);
         Ok(protocol::level_event(SIMPLE | id, at, data))
     }
 
@@ -534,6 +561,13 @@ impl Server {
                     let near = |at: &[f32; 3]| (0..3).map(|i| (at[i] - eye[i]).powi(2)).sum::<f32>() <= range * range;
                     p.out.extend(list.iter().filter(|(at, _)| near(at)).map(|(_, pk)| pk.clone()));
                 }
+            }
+            // {"life": ticks, "stars": [{"shape", "colors", "fade", "flicker", "trail"}]}: only to be seen
+            "world.firework" => {
+                let stars = a["stars"].as_array().into_iter().flatten().take(16).map(star).collect::<Result<_, _>>()?;
+                let life = a["life"].as_u64().unwrap_or(30).clamp(1, 200) as u32;
+                let eid = self.show_firework(world, pos()?, life, stars);
+                return Ok(json!({"entity": eid}));
             }
             "world.lightning" => self.strike_lightning(world, pos()?),
             _ => return Err(format!("unknown request {op}")),

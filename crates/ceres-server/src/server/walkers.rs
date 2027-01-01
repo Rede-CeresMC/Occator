@@ -7,7 +7,7 @@ use serde_json::json;
 
 const GRAVITY: f32 = 0.08;
 const DRAG: f32 = 0.98;
-const JUMP: f32 = 0.42;
+pub(crate) const JUMP: f32 = 0.42;
 /// Ticks without getting closer before it gives up on a place.
 const PATIENCE: u32 = 60;
 
@@ -34,11 +34,16 @@ pub(crate) struct Walk {
     /// it is there (said once, until the goal goes away again)
     pub there: bool,
     pub stuck: u32,
+    /// on its way, and in water
+    pub going: bool,
+    pub swims: bool,
+    /// told to jump: this tick goes up, whatever is ahead
+    pub leaps: bool,
 }
 
 impl Walk {
     pub fn new(goal: Goal, speed: f32, near: f32) -> Walk {
-        Walk { goal, speed, near, path: vec![], made_for: None, fall: 0.0, on_ground: false, there: false, stuck: 0 }
+        Walk { goal, speed, near, path: vec![], made_for: None, fall: 0.0, on_ground: false, there: false, stuck: 0, going: false, swims: false, leaps: false }
     }
 }
 
@@ -52,11 +57,16 @@ impl Server {
         for i in 0..self.puppets.len() {
             let Some(mut w) = self.puppets[i].walk.take() else { continue };
             let said = self.walk_puppet(i, &mut w);
+            // the legs move while it goes somewhere
+            let over = w.goal == Goal::Nothing && w.on_ground;
+            let gait = if over { (false, false) } else { (w.going, w.swims) };
+            if self.puppets[i].gait != gait {
+                self.change_puppet(i, false, |p| p.gait = gait);
+            }
             let p = &mut self.puppets[i];
             if let Some(reached) = said {
                 news.push((p.plugin.clone(), p.eid, reached));
             }
-            let over = w.goal == Goal::Nothing && w.on_ground;
             p.walk = (!over).then_some(w);
         }
         for (plugin, eid, reached) in news {
@@ -123,9 +133,12 @@ impl Server {
         }
         let water = self.class_at(world, cell([pos[0], pos[1] + 0.3, pos[2]])) & mobs::nav::WATER != 0;
         w.fall = if water { (w.fall + 0.05).min(0.12) } else { ((w.fall - GRAVITY) * DRAG).max(-3.0) };
+        (w.going, w.swims) = (way.is_some(), water);
         let climbs = way.is_some_and(|to| to[1] > pos[1] + 0.1);
         let ahead = [pos[0] + step[0], pos[1], pos[2] + step[1]];
-        if climbs && w.on_ground && self.box_blocked(world, ahead, width, height) {
+        if std::mem::take(&mut w.leaps) {
+            w.fall = JUMP;
+        } else if climbs && w.on_ground && self.box_blocked(world, ahead, width, height) {
             w.fall = JUMP;
         }
         let before = pos;
@@ -166,8 +179,10 @@ impl Server {
         } else if way.is_some() {
             w.stuck = w.stuck.saturating_sub(1);
         }
+        let landed = w.on_ground != self.puppets[i].on_ground;
+        self.puppets[i].on_ground = w.on_ground;
         let turned = (yaw - self.puppets[i].yaw + 180.0).rem_euclid(360.0) - 180.0;
-        if pos != before || turned.abs() > 2.0 {
+        if pos != before || turned.abs() > 2.0 || landed {
             self.move_puppet(i, pos, yaw, 0.0);
         }
         // out of the world

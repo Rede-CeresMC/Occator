@@ -210,6 +210,33 @@ for up, held in ((0.42, False), (0.75, False), (0.0, True)):
 grounds = [d[len(uvarint(A))] & 1 for d in got(b, n, 0x12) if d.startswith(uvarint(A))]
 check(grounds == [0, 0, 1], f"in the air while jumping, on the ground after ({grounds})")
 
+print("entities of a plugin")
+api("player.teleport", player=b.name, x=a.pos[0] + 1, y=a.pos[1] - 1.62, z=a.pos[2], yaw=0, pitch=0); pump(0.4)
+n = len(b.received)
+cat = api("entity.spawn", world="world", x=a.pos[0] + 2, y=a.pos[1] - 1.62, z=a.pos[2], look="entity", type="minecraft:cat", name="Cat", name_near=True, pose={"sitting": True}).get("entity")
+pump(0.3); born = [d for d in got(b, n, 0x0d) if b"minecraft:cat" in d]
+check(len(born) == 1 and b"Cat" in born[0], "a cat with a name")
+n = len(b.received); api("entity.pose", entity=cat, sleeping=True, baby=True); pump(0.3)
+state = [metadata(d, len(uvarint(cat))) for d in got(b, n, 0x27) if d.startswith(uvarint(cat))]
+check(state and not state[-1][0] >> 24 & 1 and state[-1][0] >> 11 & 1 and state[-1][92] >> (76 - 64) & 1, "gets up from sitting and sleeps, still small")
+n = len(b.received); api("entity.pose", entity=cat, sleeping=True, baby=True); pump(0.2)
+check(not [d for d in got(b, n, 0x27) if d.startswith(uvarint(cat))], "the same pose again costs nothing")
+n = len(b.received); api("entity.animate", entity=cat, animation="animation.cat.sit", loop=True); pump(0.2)
+check(any(b"animation.cat.sit" in d for d in got(b, n, 0x9e)), "an animation that repeats")
+api("player.show", player=b.name, entities=[cat], visible=False); pump(0.1)
+n = len(b.received); api("player.animate", player=a.name, animation="animation.player.wave", loop=True); pump(0.2)
+check(any(b"animation.player.wave" in d and uvarint(A) in d for d in got(b, n, 0x9e)) and any(b"animation.player.wave" in d for d in a.received[-60:] and [d for p, d in a.received if p == 0x9e]), "one on a player, who sees it too")
+n = len(b.received); m = len(a.received); api("player.set", player=a.name, fields={"mark_variant": 7}); pump(0.2)
+check(info(a)["mark_variant"] == 7 and any(d.startswith(uvarint(A)) and b"\x2b\x02\x02\x0e" in d for d in got(b, n, 0x27)) and any(b"\x2b\x02\x02\x0e" in d for d in got(a, m, 0x27)), "a number for the packs, to the others and to the player")
+n = len(b.received)
+rocket = api("world.firework", world="world", x=a.pos[0], y=a.pos[1] + 2, z=a.pos[2], life=6, stars=[{"shape": "large_ball", "colors": ["red"], "fade": ["yellow"]}])
+hp = info(a)["health"]; pump(0.8)
+check("entity" in rocket and any(b"fireworks_rocket" in d for d in got(b, n, 0x0d)) and any(b"large.blast" in d for d in got(b, n, 0x7b)), f"a rocket with the sound of a large burst ({rocket})")
+check(info(a)["health"] == hp, "that hurts no one")
+n = len(b.received); api("player.teleport", player=a.name, x=a.pos[0], y=a.pos[1] - 1.62, z=a.pos[2], yaw=180, pitch=0); pump(0.3)
+turned = [d[len(uvarint(A)):] for d in got(b, n, 0x12) if d.startswith(uvarint(A))]
+check(any(d[14:16] == bytes([128, 128]) for d in turned), "a teleport turns the player for the others")
+
 print("death")
 n = len(b.received)
 api("player.damage", player=a.name, amount=100); pump(0.4)

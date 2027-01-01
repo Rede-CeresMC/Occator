@@ -124,6 +124,12 @@ impl Server {
         if !p.ext.score_tag.is_empty() {
             out.push(protocol::set_actor_metadata(p.entity_id, &[protocol::Meta::Str(84, p.ext.score_tag.clone())]));
         }
+        if p.ext.mark_variant != 0 {
+            out.push(protocol::set_actor_metadata(p.entity_id, &[protocol::Meta::Int(protocol::meta_key::MARK_VARIANT, p.ext.mark_variant)]));
+        }
+        if let Some(a) = &p.ext.looping {
+            out.push(puppets::animation_packet(p.entity_id, a, true));
+        }
         Some(out)
     }
 

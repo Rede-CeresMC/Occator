@@ -34,7 +34,40 @@ pub(crate) struct Pose {
     pub using: bool,
     pub burning: bool,
     pub invisible: bool,
+    /// for the walking animation of one the plugin moves itself ([`walkers`] says so of the others)
+    pub moving: bool,
+    pub swimming: bool,
+    pub sitting: bool,
+    pub sleeping: bool,
+    pub eating: bool,
+    pub baby: bool,
+    /// in the middle of the hop of a rabbit
+    pub hopping: bool,
 }
+
+impl Pose {
+    /// The bits of FLAGS and of FLAGS2.
+    fn flags(self) -> (i64, i64) {
+        let first = [
+            (self.burning, 0),
+            (self.sneaking, 1),
+            (self.sprinting, 3),
+            (self.using, 4),
+            (self.invisible, 5),
+            (self.baby, 11),
+            (self.sitting, 24),
+            (self.moving, 34),
+            (self.swimming, 57),
+            (self.eating, 63),
+        ];
+        let second = [(self.sleeping, 76), (self.hopping, 103)];
+        let all = |list: &[(bool, i32)], from: i32| list.iter().fold(0i64, |f, (on, bit)| f | (*on as i64) << (bit - from));
+        (all(&first, 0), all(&second, 64))
+    }
+}
+
+/// Ticks of the hop of a rabbit.
+const HOP_TICKS: u8 = 18;
 
 pub(crate) struct Puppet {
     pub eid: i64,
@@ -46,6 +79,8 @@ pub(crate) struct Puppet {
     pub look: Look,
     /// text over it (or the floating text itself); lines split by \n
     pub name: String,
+    /// the name only shows to who aims at it
+    pub name_near: bool,
     pub scale: f32,
     pub hand: ItemDesc,
     pub armor: [ItemDesc; 4],
@@ -76,6 +111,24 @@ pub(crate) struct Puppet {
     pub range: Option<f32>,
     /// on its way somewhere
     pub walk: Option<walkers::Walk>,
+    /// what the walk does now: `moving` and `swimming`, on top of the pose
+    pub gait: (bool, bool),
+    pub on_ground: bool,
+    /// animation it repeats, told to whoever starts seeing it
+    pub looping: Option<String>,
+}
+
+/// The controller of the animations of plugins: a new one takes the place of the last.
+const ANIMATIONS: &str = "ceres_plugin";
+
+/// Plays an animation once, or over and over until another comes.
+pub(crate) fn animation_packet(eid: i64, animation: &str, looping: bool) -> Vec<u8> {
+    protocol::animate_entity(animation, "default", if looping { "0" } else { "query.any_animation_finished" }, ANIMATIONS, 0.0, &[eid])
+}
+
+/// Ends the one that repeats.
+pub(crate) fn animation_over(eid: i64, animation: &str) -> Vec<u8> {
+    protocol::animate_entity(animation, "default", "1", ANIMATIONS, 0.0, &[eid])
 }
 
 impl Puppet {
@@ -130,18 +183,20 @@ impl Puppet {
             m.push(Meta::Byte(CONTROLLING_SEAT, 0));
         }
         if !self.name.is_empty() {
-            flags |= (1 << 14) | (1 << 15); // name shown, from any distance
+            flags |= (1 << 14) | ((!self.name_near as i64) << 15); // name shown, from any distance
         }
-        for (on, bit) in [(self.pose.burning, 0), (self.pose.sneaking, 1), (self.pose.sprinting, 3), (self.pose.using, 4), (self.pose.invisible, 5)] {
-            flags |= (on as i64) << bit;
-        }
+        let pose = Pose { moving: self.pose.moving || self.gait.0, swimming: self.pose.swimming || self.gait.1, ..self.pose };
+        let (first, second) = pose.flags();
+        flags |= first;
         if let Some(f) = self.fuse {
             flags |= 1 << 10; // ignited
             m.push(Meta::Int(meta_key::FUSE_LENGTH, f));
         }
         m.push(Meta::Long(meta_key::FLAGS, flags));
+        m.push(Meta::Long(meta_key::FLAGS2, second));
+        m.push(Meta::Byte(meta_key::JUMP_DURATION, if pose.hopping { HOP_TICKS } else { 0 }));
         m.push(Meta::Str(meta_key::NAMETAG, self.name.clone()));
-        m.push(Meta::Byte(meta_key::ALWAYS_SHOW_NAMETAG, !self.name.is_empty() as u8));
+        m.push(Meta::Byte(meta_key::ALWAYS_SHOW_NAMETAG, (!self.name.is_empty() && !self.name_near) as u8));
         match self.look {
             Look::Text => {
                 // an air block no one can see or hit: only its name is left
@@ -226,6 +281,9 @@ impl Puppet {
             }
             if self.armor.iter().any(|a| !a.is_empty()) {
                 out.push(self.armor_packet());
+            }
+            if let Some(a) = &self.looping {
+                out.push(animation_packet(self.eid, a, true));
             }
         }
         out
@@ -385,8 +443,8 @@ impl Server {
         let p = &self.puppets[i];
         match p.look {
             // a person is moved like a player, by the eyes
-            Look::Person(_) => protocol::move_entity(p.eid, [p.pos[0], p.pos[1] + 1.62, p.pos[2]], pitch, yaw, yaw, true),
-            _ => protocol::move_entity(p.eid, p.pos, pitch, yaw, yaw, true),
+            Look::Person(_) => protocol::move_entity(p.eid, [p.pos[0], p.pos[1] + 1.62, p.pos[2]], pitch, yaw, yaw, p.on_ground),
+            _ => protocol::move_entity(p.eid, p.pos, pitch, yaw, yaw, p.on_ground),
         }
     }
 

@@ -17,6 +17,10 @@ pub(crate) struct PlayerExt {
     pub nametag: Option<String>,
     /// line under the name (health, rank...)
     pub score_tag: String,
+    /// `query.mark_variant` of the player in the packs
+    pub mark_variant: i32,
+    /// animation the player repeats, told to whoever starts seeing them
+    pub looping: Option<String>,
     /// entity ids of players this one does not see
     pub hidden: HashSet<i64>,
     /// players whose body this one was given (audience.rs)
@@ -183,6 +187,8 @@ impl Default for PlayerExt {
             shortcuts: false,
             nametag: None,
             score_tag: String::new(),
+            mark_variant: 0,
+            looping: None,
             hidden: HashSet::new(),
             near: Default::default(),
             things: Default::default(),

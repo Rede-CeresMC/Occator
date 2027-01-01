@@ -2,8 +2,8 @@
 
 use super::*;
 use crate::server::projectiles::Kind;
-use crate::server::puppets::{Look, Pose, Puppet};
-use crate::server::walkers::{Goal, Walk};
+use crate::server::puppets::{Look, Pose, Puppet, animation_over, animation_packet};
+use crate::server::walkers::{Goal, JUMP, Walk};
 
 fn num(v: &Value) -> Option<f32> {
     v.as_f64().filter(|f| f.is_finite() && f.abs() < 3.0e7).map(|f| f as f32)
@@ -72,6 +72,37 @@ pub(super) fn emote_name(id: &str) -> Result<String, String> {
     if fine { Ok(id.to_string()) } else { Err("an emote is a UUID, as on_emote gives".into()) }
 }
 
+fn pose_of(v: &Value) -> Pose {
+    let on = |k: &str| v[k] == true;
+    Pose {
+        sneaking: on("sneaking"),
+        sprinting: on("sprinting"),
+        using: on("using"),
+        burning: on("burning"),
+        invisible: on("invisible"),
+        moving: on("moving"),
+        swimming: on("swimming"),
+        sitting: on("sitting"),
+        sleeping: on("sleeping"),
+        eating: on("eating"),
+        baby: on("baby"),
+        hopping: on("hopping"),
+    }
+}
+
+/// `{"animation", "loop"}`: once, or over and over; no animation ends the one that repeats.
+pub(super) fn animate(eid: i64, a: &Value, looping: &mut Option<String>) -> Option<Vec<u8>> {
+    let old = looping.take();
+    match a["animation"].as_str().filter(|n| !n.is_empty()) {
+        Some(name) => {
+            let again = a["loop"] == true;
+            *looping = again.then(|| name.to_string());
+            Some(animation_packet(eid, name, again))
+        }
+        None => old.map(|o| animation_over(eid, &o)),
+    }
+}
+
 /// What everyone sees a body do for a moment.
 pub(super) fn gesture(eid: i64, name: &str) -> Result<Vec<u8>, String> {
     Ok(match name {
@@ -102,6 +133,7 @@ impl Server {
                 if self.puppets.len() >= 5000 {
                     return Err("too many entities".into());
                 }
+                let mut cape = None;
                 let look = match text("look") {
                     "text" => Look::Text,
                     "item" => Look::Item(self.item_or_empty(&a["item"])?),
@@ -117,6 +149,8 @@ impl Server {
                     })),
                     "person" => {
                         let of = self.player_by_name(text("skin_of")).ok_or("skin_of: not online")?;
+                        // what the pack draws on them goes too
+                        cape = Some(self.players[&of].ext.mark_variant).filter(|m| *m != 0);
                         let mut info = self.players[&of].info.clone().ok_or("skin_of: no skin")?;
                         info.uuid = crate::server::skin::random_uuid();
                         info.name = "npc".into();
@@ -127,7 +161,9 @@ impl Server {
                     _ => return Err("look must be text, item, block, person or have a type".into()),
                 };
                 let armor = self.armor_of(&a["armor"])?;
+                let own = a["size"].as_array().and_then(|s| Some([num(s.first()?)?.clamp(0.0, 64.0), num(s.get(1)?)?.clamp(0.0, 64.0)]));
                 let size = match &look {
+                    _ if own.is_some() => own,
                     Look::Entity(kind) => ceres_world::mods::entity(kind).and_then(|m| m.size),
                     // no one should bump into it, nor hit it instead of who stands behind
                     Look::Person(_) if a["lying"] == true => Some([0.1, 0.1]),
@@ -142,17 +178,18 @@ impl Server {
                     pitch: num(&a["pitch"]).unwrap_or(0.0),
                     look,
                     name: text("name").to_string(),
+                    name_near: a["name_near"] == true,
                     scale: num(&a["scale"]).unwrap_or(1.0).clamp(0.01, 50.0),
                     hand: self.item_or_empty(&a["hand"])?,
                     armor,
                     offhand: self.item_or_empty(&a["offhand"])?,
-                    pose: Pose::default(),
+                    pose: pose_of(&a["pose"]),
                     hittable: a["hittable"] == true,
                     viewers: names(&a["viewers"]),
                     watches: num(&a["watches"]).unwrap_or(0.0).clamp(0.0, 64.0),
                     fuse: a["fuse"].as_i64().map(|f| f.clamp(0, 12_000) as i32),
                     variant: int(&a["variant"]),
-                    mark_variant: int(&a["mark_variant"]),
+                    mark_variant: int(&a["mark_variant"]).or(cape),
                     size,
                     riders: Vec::new(),
                     vehicle: a["vehicle"] == true,
@@ -160,6 +197,9 @@ impl Server {
                     lay_again: Default::default(),
                     range: num(&a["range"]).map(|r| r.clamp(8.0, 512.0)),
                     walk: None,
+                    gait: (false, false),
+                    on_ground: true,
+                    looping: None,
                 };
                 return Ok(json!({"entity": self.add_puppet(pup)}));
             }
@@ -250,15 +290,23 @@ impl Server {
                 self.to_viewers(i, vec![pk]);
             }
             "entity.pose" => {
-                let on = |k: &str| a[k] == true;
-                let pose = Pose { sneaking: on("sneaking"), sprinting: on("sprinting"), using: on("using"), burning: on("burning"), invisible: on("invisible") };
+                let pose = pose_of(a);
                 if self.puppets[i].pose != pose {
                     self.change_puppet(i, false, |p| p.pose = pose);
                 }
             }
             "entity.animate" => {
-                let pk = protocol::animate_entity(text("animation"), "default", "query.any_animation_finished", "ceres_plugin", 0.0, &[eid]);
-                self.to_viewers(i, vec![pk]);
+                if let Some(pk) = animate(eid, a, &mut self.puppets[i].looping) {
+                    self.to_viewers(i, vec![pk]);
+                }
+            }
+            // off the ground, if it stands on it
+            "entity.jump" => {
+                let p = &mut self.puppets[i];
+                let w = p.walk.get_or_insert_with(|| Walk { on_ground: true, ..Walk::new(Goal::Nothing, 0.0, 0.0) });
+                if w.on_ground {
+                    (w.fall, w.on_ground, w.leaps) = (JUMP, false, true);
+                }
             }
             // "seat": blocks to the left, up and to the front of the entity
             "entity.seat" => {

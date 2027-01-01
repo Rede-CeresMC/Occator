@@ -23,6 +23,8 @@ pub(crate) struct Firework {
     owner: SessionId,
     /// shot from a crossbow: flies straight and bursts on what it hits
     shot: bool,
+    /// only to be seen: its stars hurt no one
+    harmless: bool,
 }
 
 /// The "Fireworks" compound of a rocket item (empty when the item has none).
@@ -52,7 +54,18 @@ impl Server {
         self.thing_flies(eid, world, pos, pk, owner);
         let center = pos;
         self.tell_world(world, &protocol::level_sound_event("launch", center, -1));
-        self.fireworks.push(Firework { entity_id: eid, world, pos, motion, life, age: 0, data, rider, owner, shot: false });
+        self.fireworks.push(Firework { entity_id: eid, world, pos, motion, life, age: 0, data, rider, owner, shot: false, harmless: false });
+    }
+
+    /// A rocket of a plugin, only to be seen: `life` ticks up, then its stars.
+    pub(crate) fn show_firework(&mut self, world: usize, pos: [f32; 3], life: u32, stars: Vec<Tag>) -> i64 {
+        let data = Tag::Compound(vec![("Explosions".into(), Tag::List(10, stars)), ("Flight".into(), Tag::Byte(1))]);
+        let jitter = || (rand::random::<f32>() - 0.5) * 0.004;
+        self.spawn_firework(projectiles::NO_OWNER, world, pos, [jitter(), 0.05, jitter()], data, None);
+        self.fireworks.last_mut().map_or(0, |f| {
+            (f.life, f.harmless) = (life, true);
+            f.entity_id
+        })
     }
 
     /// A rocket used on a block: it takes off from the clicked face.
@@ -111,11 +124,14 @@ impl Server {
         let sound = if f.data.get("Explosions").and_then(|l| l.as_list()).is_some_and(|l| {
             l.iter().any(|e| e.get("FireworkType").and_then(|v| v.as_i64()) == Some(1))
         }) {
-            "large_blast"
+            "large.blast"
         } else {
             "blast"
         };
         self.tell_world(world, &protocol::level_sound_event(sound, f.pos, -1));
+        if f.harmless {
+            return;
+        }
         // rockets with stars hurt whoever is close: 5 + 2 per star, less with distance
         let force = (count * 2 + 5) as f32;
         let near: Vec<(SessionId, f32)> = self

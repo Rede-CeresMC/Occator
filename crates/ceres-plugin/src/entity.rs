@@ -67,6 +67,21 @@ impl Entity {
         self.ask("entity.animate", json!({"animation": animation}));
     }
 
+    /// The same over and over, until another animation or [`Entity::stop_animation`]. Whoever comes
+    /// near later sees it too.
+    pub fn animate_loop(self, animation: &str) {
+        self.ask("entity.animate", json!({"animation": animation, "loop": true}));
+    }
+
+    pub fn stop_animation(self) {
+        self.ask("entity.animate", json!({}));
+    }
+
+    /// Jumps as high as a player, if it is on the ground. It falls back by itself.
+    pub fn jump(self) {
+        self.ask("entity.jump", json!({}));
+    }
+
     /// Swings the arm.
     pub fn swing(self) {
         self.ask("entity.gesture", json!({"gesture": "swing"}));
@@ -83,11 +98,9 @@ impl Entity {
         self.ask("entity.gesture", json!({"gesture": gesture}));
     }
 
-    /// How a person holds their body. Costs nothing when it did not change.
+    /// How it holds its body: what the animations of the game and of packs look at. Costs nothing when it did not change.
     pub fn set_pose(self, pose: Pose) {
-        self.ask("entity.pose", json!({
-            "sneaking": pose.sneaking, "sprinting": pose.sprinting, "using": pose.using, "burning": pose.burning, "invisible": pose.invisible,
-        }));
+        self.ask("entity.pose", pose.json());
     }
 
     /// Helmet, chestplate, leggings and boots.
@@ -182,6 +195,27 @@ pub struct Pose {
     pub using: bool,
     pub burning: bool,
     pub invisible: bool,
+    /// for the walk of one you move with [`Entity::move_to`]: `walk_to` and `follow` do it by themselves
+    pub moving: bool,
+    pub swimming: bool,
+    /// cats, foxes, wolves...
+    pub sitting: bool,
+    pub sleeping: bool,
+    /// a sheep eating grass, an entity of a pack that looks at `query.is_eating`
+    pub eating: bool,
+    pub baby: bool,
+    /// the hop of a rabbit, up to 18 ticks (the height comes from [`Entity::jump`])
+    pub hopping: bool,
+}
+
+impl Pose {
+    fn json(self) -> Value {
+        json!({
+            "sneaking": self.sneaking, "sprinting": self.sprinting, "using": self.using, "burning": self.burning, "invisible": self.invisible,
+            "moving": self.moving, "swimming": self.swimming, "sitting": self.sitting, "sleeping": self.sleeping, "eating": self.eating,
+            "baby": self.baby, "hopping": self.hopping,
+        })
+    }
 }
 
 /// What an entity shoots ([`Entity::shoot`]).
@@ -215,6 +249,22 @@ impl EntityBuilder {
 
     pub fn name(self, text: &str) -> Self {
         self.with("name", json!(text))
+    }
+
+    /// The name only shows to who aims at it.
+    pub fn name_near(self, text: &str) -> Self {
+        self.name(text).with("name_near", json!(true))
+    }
+
+    /// How it holds its body from the start ([`Entity::set_pose`]).
+    pub fn pose(self, pose: Pose) -> Self {
+        self.with("pose", pose.json())
+    }
+
+    /// Width and height of its body, before the scale: what is clicked, and what walks between blocks.
+    /// The ones of mods bring their own; the others are as big as a player.
+    pub fn size(self, width: f32, height: f32) -> Self {
+        self.with("size", json!([width, height]))
     }
 
     pub fn scale(self, scale: f32) -> Self {
