@@ -2,6 +2,23 @@
 
 The version goes up when something is added (0.**x**.0) or only fixed (0.0.**x**). Until 1.0, a version that adds may also change the plugin API; what breaks is said here.
 
+## Next
+
+### New
+
+- Plugins: entities that sit, sleep, eat, hop, swim and move their legs (`Pose`), jump (`entity.jump`), have a name only for who aims at them (`name_near`) and a body of their own size (`size`).
+- Plugins: animations that repeat, and animations on players (`animate_loop`, `player.animate`); whoever comes near later sees them too.
+- Plugins: harmless fireworks with real rockets (`World::firework`), particles of an item, and a number the packs read on a player (`mark_variant`), for capes and wings a skin cannot hold.
+- BedWars: cages made of seven blocks (`design:`), like a little house.
+
+### Fixed
+
+- After a plugin deleted a world (the copy of an arena, say), every backup failed until a restart.
+- A backup that had to start over could write over a file of the live world.
+- After a teleport, the others kept seeing the player turned the old way until they moved.
+- The large burst of a firework made no sound.
+- Sleeping, captains of a raid and the stunned ravager used the flag of something else.
+
 ## 0.2.0 (January 2027)
 
 The first version with ready-made files. Two full servers made with Occator were gone through command by command, menu by menu and rank by rank, by bots and in the original Minecraft; most of what follows came out of that.

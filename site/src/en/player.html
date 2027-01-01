@@ -96,6 +96,7 @@ let mine: Vec&lt;&amp;Hat&gt; = self.hats.iter().filter(|h| may.has(&amp;h.permi
 let crown = WearModel::read("crown", "hats/crown.geo.json", "hats/crown.png")?;
 let skin = player.skin().ok_or("no skin")?;
 player.set_skin(&amp;skin.wearing(&amp;[crown])?)?;</code></pre>
+<p>A bone <code>wing_left</code> of the model is called <code>c_wing_left</code> in the skin: an animation of a pack moves it by that name. For what a skin cannot hold, such as a cape with depth, <code>player.set(json!({"mark_variant": 7}))</code> gives the packs a number to read in <code>query.mark_variant</code>.</p>
 <p>The game only takes skins up to 128x128, so the textures of the skin and the models are packed into that space; what does not fit is an error, not a broken skin. <code>skin.cape = Some(image)</code> puts a cape on (64x32), <code>Image::read_png</code> opens a PNG of the plugin's folder and <code>Entity::person_skin(&amp;skin)</code> makes a person with it.</p>
 
 <p>For bones of your own on the body (wings, a jet pack), <code>skin.with_bones(name, picture, &amp;bones, reach)</code> returns the same body with them: the names stay, so an animation of a pack moves the body and them together. <code>picture</code> is 128x128 and leaves its first quarter to the skin. <code>None</code> for skins of the character creator.</p>
@@ -196,6 +197,7 @@ player.set_bossbar(&amp;format!("§eEvent starts in {}s", self.seconds_left), le
   <tr><td><code>shake(intensity, seconds)</code></td><td>shakes the screen; <code>0</code> stops it</td></tr>
   <tr><td><code>show_hud(&amp;[Hud], visible)</code></td><td>hides parts of the screen or shows them again; <code>Hud::ALL</code> is everything</td></tr>
   <tr><td><code>emote(uuid)</code></td><td>everyone sees the player do the emote; <code>entity.emote(uuid)</code> is the same for an entity made with <code>Entity::person</code></td></tr>
+  <tr><td><code>animate("animation.…")</code>, <code>animate_loop(…)</code>, <code>stop_animation()</code></td><td>an animation of the game or of a pack on the player, seen by everyone and by them (F5)</td></tr>
 </table>
 <pre><code class="language-rust">// the camera flies over the arena before the match
 player.show_hud(&amp;Hud::ALL, false);

@@ -96,6 +96,7 @@ let mine: Vec&lt;&amp;Hat&gt; = self.hats.iter().filter(|h| may.has(&amp;h.permi
 let crown = WearModel::read("crown", "hats/crown.geo.json", "hats/crown.png")?;
 let skin = player.skin().ok_or("sem skin")?;
 player.set_skin(&amp;skin.wearing(&amp;[crown])?)?;</code></pre>
+<p>Um osso <code>wing_left</code> do modelo vira <code>c_wing_left</code> na skin: a animação de um pacote mexe nele por esse nome. Para o que não cabe na skin, como uma capa com profundidade, <code>player.set(json!({"mark_variant": 7}))</code> dá aos pacotes um número para ler em <code>query.mark_variant</code>.</p>
 <p>O jogo só aceita skins de até 128x128, então as texturas da skin e dos modelos são arrumadas nesse espaço; o que não couber é um erro, não uma skin quebrada. <code>skin.cape = Some(image)</code> põe uma capa (64x32), <code>Image::read_png</code> abre um PNG da pasta do plugin e <code>Entity::person_skin(&amp;skin)</code> cria uma pessoa com ela.</p>
 
 <p>Para ossos seus no corpo (asas, mochila a jato), <code>skin.with_bones(name, picture, &amp;bones, reach)</code> devolve o mesmo corpo com eles: os nomes continuam, então uma animação de pacote move o corpo e eles juntos. <code>picture</code> tem 128x128 e deixa o primeiro quarto para a skin. <code>None</code> para skins do criador de personagens.</p>
@@ -196,6 +197,7 @@ player.set_bossbar(&amp;format!("§eO evento começa em {}s", self.segundos), re
   <tr><td><code>shake(intensity, seconds)</code></td><td>treme a tela; <code>0</code> para</td></tr>
   <tr><td><code>show_hud(&amp;[Hud], visible)</code></td><td>esconde partes da tela ou mostra de novo; <code>Hud::ALL</code> é tudo</td></tr>
   <tr><td><code>emote(uuid)</code></td><td>todos veem o jogador fazer o emote; <code>entity.emote(uuid)</code> é o mesmo para uma entidade feita com <code>Entity::person</code></td></tr>
+  <tr><td><code>animate("animation.…")</code>, <code>animate_loop(…)</code>, <code>stop_animation()</code></td><td>uma animação do jogo ou de um pacote no jogador, vista por todos e por ele mesmo (F5)</td></tr>
 </table>
 <pre><code class="language-rust">// a câmera passa por cima da arena antes da partida
 player.show_hud(&amp;Hud::ALL, false);

@@ -19,6 +19,7 @@
 <table>
   <tr><th>Method</th><th>What it does</th></tr>
   <tr><td><code>.name(text)</code></td><td>text over it</td></tr>
+  <tr><td><code>.name_near(text)</code></td><td>text over it only for who aims at it</td></tr>
   <tr><td><code>.scale(1.5)</code></td><td>size</td></tr>
   <tr><td><code>.facing(yaw, pitch)</code></td><td>where it looks</td></tr>
   <tr><td><code>.watching(8.0)</code></td><td>turns to whoever is closer than this</td></tr>
@@ -28,6 +29,8 @@
   <tr><td><code>.hittable()</code></td><td>a body in a fight: <a href="#fighters">below</a></td></tr>
   <tr><td><code>.only_for(&amp;[player])</code></td><td>nobody else sees it</td></tr>
   <tr><td><code>.seen_from(128.0)</code></td><td>seen from that many blocks, even by players with a shorter <code>entity-distance</code>: for landmarks</td></tr>
+  <tr><td><code>.pose(Pose { sitting: true, ..Default::default() })</code></td><td>how it holds its body from the start (<code>set_pose</code>, below)</td></tr>
+  <tr><td><code>.size(0.6, 0.7)</code></td><td>width and height of its body: what is clicked, and what walks between blocks</td></tr>
 </table>
 <pre><code class="language-rust">let shop = Entity::of_type("minecraft:villager_v2")
     .name("§6§lSHOP\n§7Click to buy")
@@ -47,6 +50,8 @@ self.shop = Some(shop);</code></pre>
   <tr><td><code>entity.swing()</code>, <code>entity.hurt()</code></td><td>swings the arm, flashes red</td></tr>
   <tr><td><code>entity.gesture("critical")</code></td><td>also <code>"magic"</code> (sparks of an enchanted weapon), <code>"totem"</code>, <code>"swing"</code> and <code>"hurt"</code>. <code>player.gesture</code> does the same on a player</td></tr>
   <tr><td><code>entity.animate("animation.…")</code></td><td>plays an animation of the game or of a pack</td></tr>
+  <tr><td><code>entity.animate_loop("animation.…")</code>, <code>entity.stop_animation()</code></td><td>the same over and over; whoever comes near later sees it too</td></tr>
+  <tr><td><code>entity.jump()</code></td><td>as high as a player, if it is on the ground</td></tr>
   <tr><td><code>entity.position()</code></td><td>world and place, also of a projectile; <code>None</code> when it is gone</td></tr>
   <tr><td><code>entity.remove()</code></td><td>takes it away</td></tr>
 </table>
@@ -116,7 +121,7 @@ fn strike(&amp;self, guard: Entity, player: &amp;Player) {
   <tr><td><code>player.hit_by(entity, amount, push)</code></td><td>a hit of the entity: red flash, sound and push; armor and the <code>hit_delay</code> of the world count. <code>true</code> when it landed</td></tr>
   <tr><td><code>player.struck_by(entity, amount, push)</code></td><td>the same, but a hit that would kill takes nothing and answers <code>Struck::Lethal</code></td></tr>
   <tr><td><code>entity.shoot(&amp;Shot { projectile: "arrow", direction, speed: 3.0, ..Default::default() })</code></td><td>shoots from its eyes; also takes <code>gravity</code>, <code>power</code> and <code>critical</code>. <code>"fishing_rod"</code> throws the hook of a rod. Who it hits gets it as damage with <code>event.entity</code>, and <code>on_projectile_hit</code> brings it as <code>shooter</code></td></tr>
-  <tr><td><code>entity.set_pose(Pose { sprinting: true, ..Default::default() })</code></td><td><code>sneaking</code>, <code>sprinting</code>, <code>using</code> (bow, food, shield), <code>burning</code>, <code>invisible</code>. Free when nothing changed</td></tr>
+  <tr><td><code>entity.set_pose(Pose { sprinting: true, ..Default::default() })</code></td><td><code>sneaking</code>, <code>sprinting</code>, <code>using</code> (bow, food, shield), <code>burning</code>, <code>invisible</code>, <code>swimming</code>, <code>sitting</code>, <code>sleeping</code>, <code>eating</code>, <code>baby</code>, <code>hopping</code>, and <code>moving</code> for the legs of one you move with <code>move_to</code>. Free when nothing changed</td></tr>
   <tr><td><code>entity.set_armor([...])</code>, <code>entity.set_offhand(Some(&amp;item))</code></td><td>changes what it wears and holds in the other hand</td></tr>
   <tr><td><code>world.block_effect(at, BlockEffect::Cracks(20))</code></td><td>what is seen and heard when somebody works on a block: <code>Placed</code>, <code>Broken</code>, <code>Hit</code> and <code>Cracks(ticks)</code>. The world does not change</td></tr>
   <tr><td><code>world.break_seconds(at, Some(&amp;pickaxe))</code></td><td>how long a player takes to break it with that in hand, so the entity takes as long</td></tr>
