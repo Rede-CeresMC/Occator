@@ -111,7 +111,12 @@ fn copy_changes(from: &Path, to: &Path, done: &mut Copied) -> std::io::Result<(u
                 Some(f) if f.link || (f.settled && (f.len, f.date) == (len, date)) => continue,
                 _ => {}
             }
-            let link = immutable(&src) && !dst.exists() && std::fs::hard_link(&src, &dst).is_ok();
+            // what an earlier try left there may be a link: writing over it would empty the original
+            match std::fs::remove_file(&dst) {
+                Err(e) if e.kind() != ErrorKind::NotFound => return Err(e),
+                _ => {}
+            }
+            let link = immutable(&src) && std::fs::hard_link(&src, &dst).is_ok();
             if !link {
                 std::fs::copy(&src, &dst)?;
             }
@@ -155,7 +160,8 @@ impl Server {
         let _ = std::fs::remove_dir_all(&partial);
         let (mut copied, mut linked) = (0u64, 0u64);
         let mut run = || -> std::io::Result<()> {
-            for w in &self.worlds.worlds {
+            // a world that was deleted stays in the list, with no folder
+            for w in self.worlds.worlds.iter().filter(|w| w.dir.is_dir()) {
                 let (c, l) = copy_tree(&w.dir, &partial.join("worlds").join(&w.folder))?;
                 copied += c;
                 linked += l;
@@ -235,6 +241,20 @@ mod tests {
         let s = stamp();
         assert_eq!(s.len(), 20, "{s}");
         assert!(s.starts_with("20") && s.ends_with('Z'), "{s}");
+    }
+
+    #[test]
+    fn starting_over_does_not_empty_the_original() {
+        let base = std::env::temp_dir().join(format!("occator-backup-again-{}", std::process::id()));
+        let (src, to) = (base.join("src"), base.join("to"));
+        std::fs::create_dir_all(&src).unwrap();
+        std::fs::write(src.join("1.ldb"), b"table").unwrap();
+        for _ in 0..2 {
+            copy_tree(&src, &to).unwrap();
+        }
+        assert_eq!(std::fs::read(src.join("1.ldb")).unwrap(), b"table");
+        assert_eq!(std::fs::read(to.join("1.ldb")).unwrap(), b"table");
+        std::fs::remove_dir_all(&base).unwrap();
     }
 
     #[test]

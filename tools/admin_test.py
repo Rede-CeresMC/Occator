@@ -1,6 +1,6 @@
 """Admin tools (python tools/admin_test.py [run folder]): /tps shows the metrics and /backup
 makes a backup folder with the worlds and players (LevelDB tables as hard links)."""
-import sys, os, struct
+import json, sys, os, struct
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from bedrock_client import Client, uvarint, string
 
@@ -23,6 +23,10 @@ c.join()
 c.pump(0.5)
 out = command(c, "/tps")
 check(b"TPS" in out and b"Mem" in out and b"Chunks" in out, "/tps shows TPS, memory and chunks")
+# a world that was made and deleted: the backups after it must still work
+for op in ({"op": "world.create", "world": "backup_gone"}, {"op": "world.unload", "world": "backup_gone"}, {"op": "world.delete", "world": "backup_gone"}):
+    out = command(c, "/api " + json.dumps(op), 1.5)
+check(b'"ok"' in out and not os.path.isdir(os.path.join(RUN, "worlds", "backup_gone")), f"a world made by a plugin is deleted ({out[-80:]!r})")
 before = set(os.listdir(os.path.join(RUN, "backups"))) if os.path.isdir(os.path.join(RUN, "backups")) else set()
 out = command(c, "/backup", 5.0)
 check(b"backup" in out and b"feito" in out, f"/backup reports the backup ({out[-120:]!r})")
