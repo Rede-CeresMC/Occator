@@ -147,6 +147,7 @@ if world.chunk_ready(section[0], section[2]) &amp;&amp; world.read_section(secti
   <tr><td><code>Storage::read_json(file) / write_json(file, &amp;value)</code></td><td>JSON; <code>null</code> when there is no file</td></tr>
   <tr><td><code>Storage::list(folder), Storage::delete(file)</code></td><td>names in a folder, and removing</td></tr>
   <tr><td><code>Storage::read_bytes(file, gunzip) / write_bytes(file, bytes, gzip)</code></td><td>files that are not text, up to 64 MB, compressed or not</td></tr>
+  <tr><td><code>Storage::read_bytes_later(file, gunzip)</code></td><td>the same by another thread, for big files: ask its <code>take()</code> in a task until it comes</td></tr>
   <tr><td><code>Storage::list_dated(folder)</code></td><td>the same names, with when each file was written</td></tr>
 </table>
 <pre><code class="language-rust">let file = format!("players/{}.json", player.name.to_lowercase());

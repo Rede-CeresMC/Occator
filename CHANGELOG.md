@@ -2,7 +2,7 @@
 
 The version goes up when something is added (0.**x**.0) or only fixed (0.0.**x**). Until 1.0, a version that adds may also change the plugin API; what breaks is said here.
 
-## Unreleased (0.4.0)
+## 0.4.0 (January 2027)
 
 What [WorldEdit](https://github.com/Rede-CeresMC/Occator-WorldEdit) needed, for every plugin.
 
@@ -13,16 +13,19 @@ What [WorldEdit](https://github.com/Rede-CeresMC/Occator-WorldEdit) needed, for 
 - Plugins: the world as it was made, a tree before it is placed, and a backup opened beside the world (`read_fresh_section`, `World::grow`, `open_backup`).
 - Plugins: lines and boxes only one player sees (`Player::draw`), and whole buildings before they are in the world, moved with one call (`Player::show_preview`).
 - Plugins: commands that read their words by themselves (`Command::free`), names like `//set`, and a permission written `a|b`, where one of them is enough.
-- Plugins: `on_item_use_on` says the block and the side that were clicked; `Player::language`; files that are not text (`Storage::read_bytes`).
+- Plugins: `on_item_use_on` says the block and the side that were clicked; `Player::language`; files that are not text (`Storage::read_bytes`), the big ones read by another thread (`read_bytes_later`).
 - Trees and other features of Java work in every server, without files of the game.
 
 ### Lighter
 
 - Menus of 54 slots open with the click: the chest is ready before it is needed (`expect_menu` for the first one). The page of a menu that is open changes without closing it.
+- A preview that moves is on the screen again in half the time, and the files plugins write are compressed outside the tick.
+- The memory of a plugin grows without being copied (Linux).
 
 ### Fixed
 
 - Biomes changed in a world are saved and shown with the right number.
+- The network numbers of the panel and of `/metrics` count the players who came in by NetherNet: they said 0 KB/s.
 
 ## 0.3.0 (January 2027)
 

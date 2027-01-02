@@ -147,6 +147,7 @@ if world.chunk_ready(section[0], section[2]) &amp;&amp; world.read_section(secti
   <tr><td><code>Storage::read_json(file) / write_json(file, &amp;value)</code></td><td>JSON; <code>null</code> quando não há arquivo</td></tr>
   <tr><td><code>Storage::list(folder), Storage::delete(file)</code></td><td>nomes em uma pasta, e apagar</td></tr>
   <tr><td><code>Storage::read_bytes(arquivo, gunzip) / write_bytes(arquivo, bytes, gzip)</code></td><td>arquivos que não são texto, de até 64 MB, comprimidos ou não</td></tr>
+  <tr><td><code>Storage::read_bytes_later(arquivo, gunzip)</code></td><td>o mesmo em outra thread, para arquivos grandes: pergunte ao <code>take()</code> dele numa tarefa até chegar</td></tr>
   <tr><td><code>Storage::list_dated(pasta)</code></td><td>os mesmos nomes, com quando cada arquivo foi escrito</td></tr>
 </table>
 <pre><code class="language-rust">let file = format!("players/{}.json", player.name.to_lowercase());
