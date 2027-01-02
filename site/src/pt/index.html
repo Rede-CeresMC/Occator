@@ -1,15 +1,14 @@
 <!-- title: Occator -->
-<section class="sky"><img class="ceres" src="../assets/ceres.svg" alt="" width="1120" height="1120">
-<div class="in"><h1>Um servidor Bedrock em que os plugins decidem o jogo</h1><p class="lead">Feito em Rust, para Minecraft: Bedrock Edition. Um arquivo só para abrir, sem instalar Java nem PHP, e plugins que não conseguem derrubar o servidor.</p>
-<p class="btns"><a class="go" href="download.html">Baixar {{VERSION}}</a><a class="go line" href="docs.html">Ler a documentação</a></p><p class="small">Minecraft 1.26.70, 1.26.60 e 1.26.50 · Linux e Windows · grátis, GPL-3.0</p></div></section>
+<section class="sky night stars"><div class="in"><img class="ceres" src="../assets/ceres.svg" alt="" width="1120" height="1120">
+<h1>Um servidor Bedrock em que os plugins decidem o jogo</h1><p class="lead">Feito em Rust, para Minecraft: Bedrock Edition. Um arquivo só para abrir, sem instalar Java nem PHP, e plugins que não conseguem derrubar o servidor.</p>
+<p class="btns"><a class="go" href="download.html">Baixar {{VERSION}}</a><a class="go line" href="docs.html">Ler a documentação</a></p><p class="small">Minecraft 1.26.70, 1.26.60 e 1.26.50 · Linux e Windows · grátis, GPL-3.0</p>
+<div class="nums"><ul><li><b>2.500</b>bots ao mesmo tempo, a 20 ticks por segundo</li><li><b>37 ms</b>dos 50 ms de um tick, com todos eles</li><li><b>1,2 GB</b>de memória, com todos eles</li></ul><p class="small">Bots que andam, lutam, constroem, conversam, entram e saem, com o ping de conexões reais, num Ryzen 5 5500 que também roda os bots, e sem plugins. Não são jogadores de verdade: <a href="performance.html">veja como é medido</a> e meça o seu.</p></div></div></section>
 
-<section class="part nums"><h2>2.500 jogadores, 20 ticks por segundo</h2><ul><li><b>2.500</b>bots ao mesmo tempo, a 20,0 ticks por segundo</li><li><b>37 ms</b>dos 50 ms de um tick, com todos eles</li><li><b>1,2 GB</b>de memória, com todos eles</li></ul><p class="small">Bots que andam, lutam, constroem, conversam, entram e saem, com o ping de conexões reais, num Ryzen 5 5500 que também roda os bots, e sem plugins. Não são jogadores de verdade: <a href="performance.html">veja como é medido</a> e meça o seu.</p></section>
+<section class="part side"><div><h2>Veja o que está acontecendo</h2><p>O servidor abre num painel no terminal: quem está jogando, quanto dura cada tick e quanto dele cada plugin gasta. Role com o mouse, complete comandos com Tab, também por SSH.</p><p><a href="console.html">Sobre o painel</a></p></div><img src="../assets/console-pt.png" alt="Veja o que está acontecendo" width="1136" height="604"></section>
 
-<section class="part side"><div><h2>Veja o que está acontecendo</h2><p>O servidor abre num painel no terminal: quem está jogando, quanto dura cada tick e quanto dele cada plugin gasta. Role com o mouse, complete comandos com Tab, também por SSH.</p></div><img src="../assets/console-pt.png" alt="Veja o que está acontecendo" width="1136" height="604" loading="lazy"></section>
+<section class="part"><h2>O que já vem pronto</h2><ul class="feats"><li>{{icon:shield}}<a href="getting-started.html">Plugins isolados</a><p>Rust compilado para WebAssembly. O que falha é desligado e os jogadores continuam jogando. O <code>/reload</code> troca o código sem reiniciar.</p></li><li>{{icon:eye}}<a href="anticheat.html">Anti-cheat que entende lag</a><p>Ele refaz o que quem bateu tinha na tela antes de julgar o golpe. Os plugins escolhem a punição.</p></li><li>{{icon:cube}}<a href="mods.html">Itens, blocos e mobs seus</a><p>Um arquivo JSON e as suas texturas; o servidor monta o pacote e manda para os jogadores.</p></li><li>{{icon:layers}}<a href="worlds.html">Vários mundos ao mesmo tempo</a><p>Abra, copie, resete e feche mundos com gente jogando. Uma pasta solta em <code>worlds/</code> não pede reinício.</p></li><li>{{icon:link}}<a href="server.html">Três versões, duas redes</a><p>Três versões do Minecraft ao mesmo tempo, por RakNet e NetherNet, com contas Xbox conferidas.</p></li><li>{{icon:key}}<a href="commands.html">Permissões, bans e backups</a><p>Grupos, ban por nome e endereço, whitelist, backup por horário e um relatório de onde o tempo vai.</p></li></ul></section>
 
-<section class="part"><h2>O que já vem pronto</h2><ul class="feats"><li><a href="getting-started.html">Plugins isolados</a><p>Rust compilado para WebAssembly. O que falha é desligado e os jogadores continuam jogando. O <code>/reload</code> troca o código sem reiniciar.</p></li><li><a href="anticheat.html">Anti-cheat que entende lag</a><p>Ele refaz o que quem bateu tinha na tela antes de julgar o golpe. Os plugins escolhem a punição.</p></li><li><a href="mods.html">Itens, blocos e mobs seus</a><p>Um arquivo JSON e as suas texturas; o servidor monta o pacote e manda para os jogadores.</p></li><li><a href="worlds.html">Vários mundos ao mesmo tempo</a><p>Abra, copie, resete e feche mundos com gente jogando. Uma pasta solta em <code>worlds/</code> não pede reinício.</p></li><li><a href="server.html">Três versões, duas redes</a><p>Três versões do Minecraft ao mesmo tempo, por RakNet e NetherNet, com contas Xbox conferidas.</p></li><li><a href="commands.html">Permissões, bans e backups</a><p>Grupos, ban por nome e endereço, whitelist, backup por horário e um relatório de onde o tempo vai.</p></li></ul></section>
-
-<section class="part side code"><div><h2>Um plugin inteiro</h2><p>Solte a pasta em <code>plugins/</code> e ligue o servidor: ele compila e carrega sozinho.</p><p><a href="getting-started.html">Faça o seu primeiro plugin</a></p></div><pre><code class="language-rust">use ceres_plugin::*;
+<section class="part side"><div><h2>Um plugin inteiro num arquivo só</h2><p>Comandos, menus de baú, eventos, mundos, placares e bancos de dados, em Rust simples. Solte a pasta em <code>plugins/</code> e ligue o servidor: ele compila e carrega sozinho.</p><p><a href="getting-started.html">Faça o seu primeiro plugin</a></p></div><div class="tabs"><div role="tablist"><button type="button" role="tab" id="t0" aria-controls="p0" aria-selected="true">Um comando</button><button type="button" role="tab" id="t1" aria-controls="p1" aria-selected="false">Um menu de baú</button><button type="button" role="tab" id="t2" aria-controls="p2" aria-selected="false">Um evento</button></div><div role="tabpanel" id="p0" aria-labelledby="t0"><pre><code class="language-rust">use ceres_plugin::*;
 
 #[derive(Default)]
 struct Ola;
@@ -24,8 +23,56 @@ impl Plugin for Ola {
     }
 }
 
-ceres_plugin::plugin!(Ola);</code></pre></section>
+ceres_plugin::plugin!(Ola);</code></pre></div><div role="tabpanel" id="p1" aria-labelledby="t1" hidden><pre><code class="language-rust">use ceres_plugin::*;
+
+#[derive(Default)]
+struct Loja;
+
+impl Plugin for Loja {
+    fn on_enable(&amp;mut self) {
+        register_command("loja", "Abre a loja");
+    }
+
+    fn on_command(&amp;mut self, player: &amp;Player, _command: &amp;str, _args: &amp;[String]) {
+        let mut menu = Menu::new("loja", "Loja", MenuSize::Chest);
+        menu.set(13, Item::new("diamond_pickaxe").name("§bPicareta").lore(&amp;["§7Clique para pegar"]));
+        player.open_menu(&amp;menu);
+    }
+
+    fn on_menu_click(&amp;mut self, player: &amp;Player, _menu: &amp;str, slot: u32) {
+        if slot == 13 {
+            player.give(&amp;Item::new("diamond_pickaxe"));
+            player.close_menu();
+        }
+    }
+}
+
+ceres_plugin::plugin!(Loja);</code></pre></div><div role="tabpanel" id="p2" aria-labelledby="t2" hidden><pre><code class="language-rust">use ceres_plugin::*;
+
+#[derive(Default)]
+struct Spawn;
+
+impl Plugin for Spawn {
+    fn on_join(&amp;mut self, player: &amp;Player) {
+        player.send_title("§bBem-vindo", "Divirta-se!");
+    }
+
+    // false: o bloco fica onde está
+    fn on_block_break(&amp;mut self, player: &amp;Player, _block: &amp;Block) -&gt; bool {
+        if player.has_permission("spawn.build") {
+            return true;
+        }
+        player.send_actionbar("§cAqui não dá para quebrar blocos.");
+        false
+    }
+}
+
+ceres_plugin::plugin!(Spawn);</code></pre></div></div></section>
 
 <section class="part"><h2>Plugins da comunidade</h2><p>Cada plugin daqui vem direto do autor, no GitHub.</p><div class="tiles">{{FEW}}</div><p class="btns"><a class="go" href="plugins.html">Todos os plugins</a><a class="go line" href="publish.html">Publicar o seu</a></p></section>
 
 <section class="part pair"><div><h2>Em que pé está</h2><p>Modos de jogo inteiros já rodam nele, e bots testaram cada comando e cada menu. Ainda falta um teste longo com muitos jogadores de verdade, e o survival vanilla está incompleto e vem desligado. <a href="roadmap.html">O que está pronto e o que falta</a>.</p></div><div><h2>O ponto brilhante de Ceres</h2><p>Occator é uma cratera de 92 km no planeta anão Ceres, e dentro dela fica o ponto mais brilhante daquele mundo: sal deixado por uma salmoura que subiu de baixo. A rede que faz este servidor se chama CeresMC; o Occator é o que brilha nela.</p></div></section>
+
+<section class="start night stars"><div class="in"><div><h2>Abra o seu servidor</h2><p>Três linhas numa máquina Linux. No Windows, extraia o arquivo e abra. Ele pergunta o nome, a porta e o mundo, e está ligado.</p><p><a href="download.html">Downloads e primeiros passos</a></p></div><pre><code class="language-sh">mkdir occator && cd occator
+curl -L {{REPO}}/releases/latest/download/occator-linux-x64.tar.gz | tar xz
+./occator   # ele pergunta o resto</code></pre></div></section>

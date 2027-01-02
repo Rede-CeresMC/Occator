@@ -124,8 +124,10 @@ class Clean(HTMLParser):
 
     def link(self, url: str, picture: bool):
         url = (url or "").strip()
-        if not url or url.startswith("#"):
+        if not url:
             return None
+        if url.startswith("#"):
+            return url if not picture and re.fullmatch(r"#[\w%-]{1,120}", url) else None
         whole = urllib.parse.urljoin(self.base[0 if picture else 1], url.lstrip("/") if url.startswith("/") and not url.startswith("//") else url)
         return whole if urllib.parse.urlsplit(whole).scheme == "https" else None
 
@@ -137,7 +139,7 @@ class Clean(HTMLParser):
         a, more = dict(attrs), ""
         if tag == "a":
             url = self.link(a.get("href"), False)
-            more = f' href="{escape(url)}" rel="nofollow noopener ugc"' if url else ""
+            more = "" if not url else f' href="{escape(url)}"' if url.startswith("#") else f' href="{escape(url)}" rel="nofollow noopener ugc"'
         elif tag == "img":
             url = self.link(a.get("src"), True)
             if not url:
@@ -148,7 +150,7 @@ class Clean(HTMLParser):
                     more += f' {k}="{a[k]}"'
         # the page already has its h1
         name = {"h1": "h2"}.get(tag, tag)
-        self.out.append(f"<{name}{more}>")
+        self.out.append(f"<{name}{' class=top' if tag == 'h1' else ''}{more}>")
         if tag not in self.VOID:
             self.open.append(name)
 
