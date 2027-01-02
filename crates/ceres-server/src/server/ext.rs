@@ -81,6 +81,8 @@ pub(crate) struct PlayerExt {
     /// blocks only they see, and the ones that come next (preview.rs)
     pub preview: Option<preview::Preview>,
     pub preview_next: Option<preview::Model>,
+    /// chunks in the queue are only to show it somewhere else: they go faster
+    pub preview_moved: bool,
     /// opens menus of 54 slots, or is about to: a chest is kept waiting
     pub opens_double: bool,
     /// tick the window the server closed is gone from the screen
@@ -230,6 +232,7 @@ impl Default for PlayerExt {
             ready_chest: None,
             preview: None,
             preview_next: None,
+            preview_moved: false,
             opens_double: false,
             window_gone: 0,
             mining_since: 0,

@@ -216,6 +216,7 @@ impl Server {
         let mut chunks: Vec<(i32, i32)> = chunks.into_iter().collect();
         // the closest first
         chunks.sort_unstable_by_key(|c| std::cmp::Reverse((c.0 - x).pow(2) + (c.1 - z).pow(2)));
+        p.ext.preview_moved |= !chunks.is_empty();
         for c in chunks {
             p.sent.remove(&c);
             p.queue.push_front(c);

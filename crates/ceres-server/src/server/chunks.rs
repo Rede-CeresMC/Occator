@@ -7,6 +7,8 @@ use ceres_world::Weather;
 /// Time of a tick that goes to reading chunks that came from the disk.
 const POLL_BUDGET: Duration = Duration::from_millis(5);
 const FORGET_EVERY: u64 = 20;
+/// Time of a tick for showing moved previews faster than other chunks go, all players together.
+const PREVIEW_TIME: Duration = Duration::from_millis(8);
 
 impl Server {
     /// Re-queues chunks when the player crosses a chunk border.
@@ -163,11 +165,15 @@ impl Server {
     }
 
     fn send_chunks(&mut self) {
+        let mut spare = PREVIEW_TIME;
         for p in self.players.values_mut().filter(|p| matches!(p.state, State::PreSpawn | State::Spawned)) {
             if p.queue.is_empty() && p.spawn_sent {
                 continue;
             }
-            let budget = if p.spawn_sent { self.cfg.chunks_per_tick } else { self.cfg.chunks_per_tick * 4 };
+            // what a preview changes is already in memory and on the screen: a building of millions of blocks
+            // moves in a fraction of a second, as long as it takes little of the tick
+            let hurry = p.ext.preview_moved.then(Instant::now);
+            let budget = if p.spawn_sent && hurry.is_none() { self.cfg.chunks_per_tick } else { self.cfg.chunks_per_tick * 4 };
             let world = &mut self.worlds.worlds[p.world];
             let (center, near) = (p.center.unwrap_or_default(), p.ext.sight.plants.unwrap_or(i32::MAX));
             // chunks the Java generator is still making wait in the queue, in order
@@ -176,6 +182,9 @@ impl Server {
             for _ in 0..p.queue.len() {
                 // and not everything at once: what is asked for takes memory until it is sent
                 if sent >= budget || waiting.len() >= budget * 4 {
+                    break;
+                }
+                if sent >= self.cfg.chunks_per_tick && hurry.is_some_and(|began| began.elapsed() > spare) {
                     break;
                 }
                 let Some((x, z)) = p.queue.pop_front() else { break };
@@ -202,6 +211,8 @@ impl Server {
             for c in waiting.into_iter().rev() {
                 p.queue.push_front(c);
             }
+            spare = spare.saturating_sub(hurry.map_or(Duration::ZERO, |began| began.elapsed()));
+            p.ext.preview_moved &= !p.queue.is_empty();
             if p.queue.is_empty() && !p.spawn_sent {
                 p.spawn_sent = true;
                 p.out.push(protocol::play_status(play_status::PLAYER_SPAWN));
