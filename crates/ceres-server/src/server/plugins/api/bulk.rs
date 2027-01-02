@@ -33,6 +33,8 @@ pub(crate) mod what {
     pub const FRESH_READY: u32 = 10;
     /// added to WRITE: fences, walls... stay as they were given
     pub const RAW: u32 = 16;
+    /// a piece of what a player is going to be shown (preview.rs): the name is theirs
+    pub const PREVIEW: u32 = 11;
 }
 
 /// What plugins wrote this tick and nobody was told of yet.
@@ -74,6 +76,9 @@ impl Server {
     /// Readings fill `cells` and answer 1, plus 2 when there is something in the second layer and 4 when
     /// something in it holds data; writings answer how many changed. -1: no such world or height.
     pub(crate) fn section_request(&mut self, op: u32, world: &str, at: [i32; 3], cells: &mut Cells) -> i32 {
+        if op == what::PREVIEW {
+            return self.preview_piece(world, at, cells);
+        }
         let Some(world) = self.world_index(world) else { return -1 };
         if at.iter().any(|c| c.abs() > 1_875_000) {
             return -1;
@@ -167,6 +172,7 @@ impl Server {
             }
             for (pos, id, layer) in c.blocks {
                 self.tell_world(world, &protocol::update_block_layer(pos, id, layer));
+                self.keep_previews(world, pos);
             }
         }
     }

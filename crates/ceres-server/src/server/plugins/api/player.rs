@@ -225,6 +225,11 @@ impl Server {
                 p.out.push(protocol::stop_sound(text("sound")));
             }
             "player.shapes" => return self.show_shapes(sid, a),
+            // {"x", "y", "z"}: where the pieces that came go, or what is shown moves to; without them, it goes away
+            "player.preview" => {
+                let at = if a["x"].is_null() { None } else { Some(super::world::block_pos(a)?) };
+                self.show_preview(sid, at);
+            }
             "player.particle" => {
                 let p = self.players.get_mut(&sid).unwrap();
                 let pos = at(p);

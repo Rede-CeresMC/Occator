@@ -97,6 +97,7 @@ if world.chunk_ready(section[0], section[2]) &amp;&amp; world.read_section(secti
   <tr><td><code>World::grow(recurso, posições)</code></td><td>os blocos de uma árvore ou de outro recurso do Java, antes de serem colocados</td></tr>
   <tr><td><code>World::backups, open_backup</code></td><td>um mundo como estava num backup, aberto ao lado do verdadeiro</td></tr>
   <tr><td><code>Player::draw(formas, segundos)</code></td><td>linhas e caixas que só um jogador vê</td></tr>
+  <tr><td><code>Player::preview_section, show_preview</code></td><td>uma construção que só um jogador vê, antes de estar no mundo. As seções vão para o servidor uma vez; depois, mover é uma chamada só, mesmo com milhões de blocos. Quem está dentro atravessa</td></tr>
   <tr><td><code>blocks::find, about, states, tagged</code></td><td>de nomes para números, e o que é cada número</td></tr>
   <tr><td><code>blocks::turn(ids, lados)</code></td><td>os mesmos blocos girados ou espelhados: escadas, portas e tochas continuam viradas para o lado certo</td></tr>
   <tr><td><code>blocks::from_java, to_java</code></td><td>nomes do Java, para os schematics dele</td></tr>

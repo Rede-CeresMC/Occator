@@ -517,6 +517,7 @@ impl Server {
             }
         }
         p.world = world;
+        (p.ext.preview, p.ext.preview_next) = (None, None);
         p.sent.clear();
         p.queue.clear();
         p.ext.far.clear();

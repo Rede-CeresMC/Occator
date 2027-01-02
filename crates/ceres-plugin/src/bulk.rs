@@ -79,6 +79,7 @@ const FRESH_SECOND: u32 = 8;
 const FRESH_BIOMES: u32 = 9;
 const FRESH_READY: u32 = 10;
 const RAW: u32 = 16;
+const PREVIEW: u32 = 11;
 
 impl World {
     /// The blocks of a section. None: the world is not loaded, or that is above or below it.
@@ -205,9 +206,35 @@ impl Player {
     }
 }
 
+impl Player {
+    /// Gives a section of a building to be shown only to this player, before it is in the world. `at`: its
+    /// place in the building, divided by 16, from 0. [`blocks::NOTHING`] is where the building has nothing. The
+    /// server keeps the sections, and shows them at the next [`Player::show_preview`]. False: no such player,
+    /// or too much (8192 sections).
+    pub fn preview_section(&self, at: [i32; 3], cells: &Cells) -> bool {
+        host::section(PREVIEW, &self.name, at, &mut cells.clone()) > 0
+    }
+
+    /// Shows the sections given since the last time, in place of what was being shown, with the lowest corner
+    /// of the building at this block. With no new ones, moves what is there: millions of blocks go from one
+    /// place to another with this alone. Only this player sees them, goes through them, and nothing of the
+    /// world changes. In another world it ends.
+    pub fn show_preview(&self, at: [i32; 3]) {
+        call(json!({"op": "player.preview", "player": self.name, "x": at[0], "y": at[1], "z": at[2]}));
+    }
+
+    /// Takes it away, and the sections that were waiting.
+    pub fn hide_preview(&self) {
+        call(json!({"op": "player.preview", "player": self.name}));
+    }
+}
+
 /// What the numbers of the blocks mean.
 pub mod blocks {
     use super::*;
+
+    /// In the sections of a preview: nothing of it is there, and the world is seen ([`Player::preview_section`]).
+    pub const NOTHING: i32 = -1;
 
     #[derive(Clone, Debug, Default, PartialEq, Eq)]
     pub struct About {

@@ -72,6 +72,7 @@ mod music;
 mod plants;
 mod players;
 mod potions;
+mod preview;
 mod projectiles;
 mod puppets;
 mod walkers;

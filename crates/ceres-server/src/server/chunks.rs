@@ -133,6 +133,7 @@ impl Server {
         time("tick: menus", || self.tick_menus());
         time("tick: form images", || self.tick_form_images());
         time("tick: puppets", || self.tick_puppets());
+        time("tick: previews", || self.tick_previews());
         time("tick: sight", || self.tick_sight());
         time("tick: walkers", || self.tick_walkers());
         time("tick: poll plugin reload", || self.poll_plugin_reload());
@@ -184,7 +185,11 @@ impl Server {
                 }
                 sent += 1;
                 let bare = near != i32::MAX && (x - center.0).pow(2) + (z - center.1).pow(2) > near * near;
-                p.out.share(world.chunk_batch(x, z, &self.gd, p.protocol, bare));
+                let batch = match &p.ext.preview {
+                    Some(v) => world.chunk_batch_under(x, z, &self.gd, p.protocol, bare, |at, cells| v.lay(at, cells)),
+                    None => None,
+                };
+                p.out.share(batch.unwrap_or_else(|| world.chunk_batch(x, z, &self.gd, p.protocol, bare)));
                 p.sent.insert((x, z));
                 // the chunk has what is really there, not the chest that waited for a menu
                 p.ext.ready_chest.take_if(|c| c.in_chunk(x, z));

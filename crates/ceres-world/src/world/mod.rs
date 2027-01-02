@@ -566,6 +566,44 @@ impl World {
         batch
     }
 
+    /// The same with something only one player sees over it: `lay` changes the blocks of a section (its
+    /// position divided by 16) and answers whether it did. None: nothing was changed.
+    pub fn chunk_batch_under(&mut self, x: i32, z: i32, gd: &GameData, protocol: u32, bare: bool, mut lay: impl FnMut([i32; 3], &mut Cells) -> bool) -> Option<protocol::SharedBatch> {
+        self.shape_chunk(x, z, gd);
+        let dim = self.bedrock_dimension();
+        let (first, sections) = dimension_sections(dim);
+        let mut over: Option<Column> = None;
+        let mut cells = [gd.air_id; 4096];
+        for s in first..first + sections {
+            let y = s as i32 + MIN_SUBCHUNK;
+            let col = over.as_mut().unwrap_or_else(|| self.column(x, z, gd));
+            match col.subs[s].as_ref().and_then(|sub| sub.layers.first()) {
+                Some(l) => l.read_all(&mut cells),
+                None => cells.fill(gd.air_id),
+            }
+            if !lay([x, y, z], &mut cells) {
+                continue;
+            }
+            let col = over.get_or_insert_with(|| self.column(x, z, gd).clone());
+            let sub = col.subs[s].get_or_insert_with(|| SubChunk { layers: Vec::new() });
+            if sub.layers.is_empty() {
+                sub.layers.push(Storage::filled(gd.entry(gd.air_id)));
+            }
+            for (i, _) in sub.layers[0].replace(&cells, gd) {
+                let i = i as i32;
+                // no water of the block that was there, and nothing of what it held
+                if let Some(wet) = sub.layers.get_mut(1) {
+                    wet.set(i as usize, gd.entry(gd.air_id));
+                }
+                col.block_entities.remove(&[x * 16 + (i >> 8), y * 16 + (i & 15), z * 16 + (i >> 4 & 15)]);
+            }
+        }
+        let ids = gd.client_blocks(protocol);
+        let (count, payload) = over?.network_payload_range(gd, ids, first, sections, bare);
+        let pk = protocol::level_chunk(x, z, dim as i32, count, &payload);
+        Some(protocol::SharedBatch::new(vec![protocol::compat::layout(protocol, &pk).unwrap_or(pk)]))
+    }
+
     /// Works out the look of the fences, walls, stairs... of a chunk saved before it was part of the
     /// block. Only in memory: the map on disk stays as it is until something in it changes.
     fn shape_chunk(&mut self, x: i32, z: i32, gd: &GameData) {

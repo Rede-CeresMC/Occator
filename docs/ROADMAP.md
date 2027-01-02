@@ -30,7 +30,7 @@ Atualizado em 01/01/2027. "Feito" quer dizer testado com bots nas três versões
 - [~] Mensagens do servidor em português e inglês (`language=`) · prontos: painel, primeira vez e `/timings`; faltam as respostas dos comandos
 - [x] `server.log` recomeça quando passa de 32 MB
 - [ ] `occator novo-plugin`: cria um plugin que já funciona
-- [x] WorldEdit completo, como plugin ([Occator-WorldEdit](https://github.com/Rede-CeresMC/Occator-WorldEdit)) · falta ver a construção antes de colar
+- [x] WorldEdit completo, como plugin ([Occator-WorldEdit](https://github.com/Rede-CeresMC/Occator-WorldEdit)) · com prévia da construção antes de colar (`//preview`)
 - [ ] Receitas e encantamentos criados por plugins
 - [ ] Arquivos YML nos plugins (JSON e MySQL já existem)
 - [ ] Ver e mudar o inventário de quem está offline

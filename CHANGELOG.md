@@ -11,7 +11,7 @@ What [WorldEdit](https://github.com/Rede-CeresMC/Occator-WorldEdit) needed, for 
 - Plugins: whole sections of a world read and written at once (`World::read_section`, `write_section`), with their water, biomes and what the chests and signs hold; a million blocks in about a third of a second.
 - Plugins: blocks by number, turned, mirrored and translated from and to Java (`blocks::find`, `turn`, `from_java`).
 - Plugins: the world as it was made, a tree before it is placed, and a backup opened beside the world (`read_fresh_section`, `World::grow`, `open_backup`).
-- Plugins: lines and boxes only one player sees (`Player::draw`).
+- Plugins: lines and boxes only one player sees (`Player::draw`), and whole buildings before they are in the world, moved with one call (`Player::show_preview`).
 - Plugins: commands that read their words by themselves (`Command::free`), names like `//set`, and a permission written `a|b`, where one of them is enough.
 - Plugins: `on_item_use_on` says the block and the side that were clicked; `Player::language`; files that are not text (`Storage::read_bytes`).
 - Trees and other features of Java work in every server, without files of the game.

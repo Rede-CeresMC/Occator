@@ -75,7 +75,11 @@ impl Server {
 
     /// Tells one player what is really at `pos` (undoes a client prediction we rejected).
     pub(crate) fn resync(&mut self, sid: SessionId, pos: [i32; 3]) {
-        let Some(world) = self.players.get(&sid).map(|p| p.world) else { return };
+        let Some(p) = self.players.get(&sid) else { return };
+        let world = p.world;
+        if p.ext.preview.as_ref().is_some_and(|v| v.get(pos).is_some()) {
+            return self.tell_seen(sid, pos);
+        }
         let id = self.worlds.worlds[world].get_block(pos, &self.gd);
         let be = self.worlds.worlds[world].get_block_entity(pos, &self.gd);
         if let Some(p) = self.players.get_mut(&sid) {
@@ -97,6 +101,7 @@ impl Server {
         }
         let pk = protocol::update_block(pos, id);
         self.tell_world(world, &pk);
+        self.keep_previews(world, pos);
         self.queue_gravity(world, pos);
         self.queue_liquid(world, pos);
         self.update_connections(world, pos);

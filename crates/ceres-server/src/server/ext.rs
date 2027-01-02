@@ -78,6 +78,9 @@ pub(crate) struct PlayerExt {
     pub last_puppet_click: u64,
     /// the double chest waiting for the next menu (menus.rs)
     pub ready_chest: Option<menus::ReadyChest>,
+    /// blocks only they see, and the ones that come next (preview.rs)
+    pub preview: Option<preview::Preview>,
+    pub preview_next: Option<preview::Model>,
     /// opens menus of 54 slots, or is about to: a chest is kept waiting
     pub opens_double: bool,
     /// tick the window the server closed is gone from the screen
@@ -225,6 +228,8 @@ impl Default for PlayerExt {
             rod_ready: 0,
             last_puppet_click: 0,
             ready_chest: None,
+            preview: None,
+            preview_next: None,
             opens_double: false,
             window_gone: 0,
             mining_since: 0,
