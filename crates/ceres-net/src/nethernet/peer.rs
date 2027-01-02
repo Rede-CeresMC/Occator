@@ -149,6 +149,7 @@ impl PeerConnectionEventHandler for H {
                 match ev {
                     DataChannelEvent::OnOpen => mark_open(&h),
                     DataChannelEvent::OnMessage(msg) => {
+                        counters::add(&NET.datagram_bytes_in, msg.data.len());
                         if !reliable {
                             continue; // the game does not use the unreliable channel
                         }

@@ -236,6 +236,7 @@ async fn send_mail(id: SessionId, dc: Arc<dyn DataChannel>, max: usize, mut mail
             }
         });
         for m in messages {
+            counters::add(&NET.datagram_bytes_out, m.len());
             if let Err(e) = dc.send(m).await {
                 eprintln!("[NetherNet] session {id}: send failed: {e}");
                 break;

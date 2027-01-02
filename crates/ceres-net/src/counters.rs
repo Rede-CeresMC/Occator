@@ -38,6 +38,7 @@ counters! {
     /// RakNet datagrams and their bytes, headers of RakNet included (not the 28 bytes of IP and UDP)
     datagrams_in,
     datagrams_out,
+    /// the messages of NetherNet too, without what WebRTC puts around them
     datagram_bytes_in,
     datagram_bytes_out,
     /// datagrams sent again: the peer said they were missing, or never confirmed them
