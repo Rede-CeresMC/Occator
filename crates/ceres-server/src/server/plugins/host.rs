@@ -10,7 +10,7 @@ const FUEL_PER_EVENT: u64 = 4_000_000_000;
 pub(super) const MEMORY: usize = 128;
 /// the most it may ask for
 const MOST_MEMORY: usize = 1024;
-const MAX_REQUEST: usize = 8 * 1024 * 1024;
+const MAX_REQUEST: usize = 65 * 1024 * 1024;
 
 struct HostState {
     /// The server, only while an event is being delivered (null otherwise).
@@ -40,31 +40,44 @@ pub(crate) struct Runtime {
     event: TypedFunc<(u32, u32), ()>,
 }
 
-fn answer_request(state: &mut HostState, bytes: &[u8]) -> Value {
-    let request: Value = match serde_json::from_slice(bytes) {
-        Ok(v) => v,
-        Err(e) => return json!({"error": format!("bad request: {e}")}),
+/// A request is JSON and so is its answer. Only bytes go without becoming text: after a zero at the end of
+/// the request (`file.put`), and as the answer of `file.take`.
+fn answer_request(state: &mut HostState, bytes: &[u8]) -> Vec<u8> {
+    let (text, raw) = match bytes.iter().position(|b| *b == 0) {
+        Some(end) => (&bytes[..end], &bytes[end + 1..]),
+        None => (bytes, &[][..]),
     };
-    match request["op"].as_str().unwrap_or_default() {
-        "" => json!({"error": "no op"}),
-        "cancel" => {
-            state.outcome.cancelled = true;
-            json!({"ok": true})
-        }
-        // changes fields of the event being handled
-        "event.set" => {
-            if let Some(m) = request["fields"].as_object() {
-                state.outcome.set.extend(m.clone());
+    let answer = match serde_json::from_slice::<Value>(text) {
+        Err(e) => json!({"error": format!("bad request: {e}")}),
+        Ok(request) => match request["op"].as_str().unwrap_or_default() {
+            "" => json!({"error": "no op"}),
+            "cancel" => {
+                state.outcome.cancelled = true;
+                json!({"ok": true})
             }
-            json!({"ok": true})
-        }
-        _ if state.server.is_null() => json!({"error": "no event is being handled"}),
-        op => {
-            // SAFETY: see HostState::server
-            let server = unsafe { &mut *state.server };
-            server.plugin_request(state.plugin, op, &request)
-        }
-    }
+            // changes fields of the event being handled
+            "event.set" => {
+                if let Some(m) = request["fields"].as_object() {
+                    state.outcome.set.extend(m.clone());
+                }
+                json!({"ok": true})
+            }
+            _ if state.server.is_null() => json!({"error": "no event is being handled"}),
+            op => {
+                // SAFETY: see HostState::server
+                let server = unsafe { &mut *state.server };
+                match op {
+                    "file.take" => match server.file_take(state.plugin, &request) {
+                        Ok(bytes) => return bytes,
+                        Err(e) => json!({"error": e}),
+                    },
+                    "file.put" => server.file_put(state.plugin, &request, raw).map_or_else(|e| json!({"error": e}), |()| json!({"ok": true})),
+                    _ => server.plugin_request(state.plugin, op, &request),
+                }
+            }
+        },
+    };
+    serde_json::to_vec(&answer).unwrap_or_default()
 }
 
 impl Runtime {
@@ -97,8 +110,7 @@ impl Runtime {
                     return 0;
                 }
                 let state = caller.data_mut();
-                let answer = answer_request(state, &buf);
-                state.answer = serde_json::to_vec(&answer).unwrap_or_default();
+                state.answer = answer_request(state, &buf);
                 state.answer.len() as u32
             })
             .map_err(|e| e.to_string())?;

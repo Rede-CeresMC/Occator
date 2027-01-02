@@ -1,6 +1,6 @@
 //! The plugin's own files, in `plugin_data/<Plugin>/`.
 
-use crate::{Value, call, json, try_call};
+use crate::{Value, call, host, json, serde_json, try_call};
 
 pub struct Storage;
 
@@ -30,8 +30,20 @@ impl Storage {
         v["bytes"].as_str().map(|t| Ok(crate::skin::from_base64(t))).transpose()
     }
 
+    /// The same by another thread: the server does not wait for a big one. Ask the [`Reading`] in a task.
+    pub fn read_bytes_later(file: &str, gunzip: bool) -> Result<Reading, String> {
+        let v = try_call(json!({"op": "file.begin", "file": file, "gunzip": gunzip}))?;
+        Ok(Reading(v["id"].as_u64()))
+    }
+
+    /// Another thread compresses (`gzip`) and writes it.
     pub fn write_bytes(file: &str, bytes: &[u8], gzip: bool) -> Result<(), String> {
-        try_call(json!({"op": "file.write_bytes", "file": file, "bytes": crate::skin::to_base64(bytes), "gzip": gzip})).map(|_| ())
+        let mut request = json!({"op": "file.put", "file": file, "gzip": gzip}).to_string().into_bytes();
+        request.reserve_exact(bytes.len() + 1);
+        request.push(0);
+        request.extend_from_slice(bytes);
+        let answer: Value = serde_json::from_slice(&host::call(&request)).unwrap_or(Value::Null);
+        answer["error"].as_str().map_or(Ok(()), |e| Err(e.into()))
     }
 
     pub fn delete(file: &str) {
@@ -49,5 +61,45 @@ impl Storage {
         let v = call(json!({"op": "file.list", "file": folder}));
         let times = v["times"].as_array().into_iter().flatten().map(|t| t.as_u64().unwrap_or(0));
         v["files"].as_array().into_iter().flatten().filter_map(|f| f.as_str().map(String::from)).zip(times).collect()
+    }
+}
+
+/// A file on its way ([`Storage::read_bytes_later`]). Dropped, nobody waits for it any more.
+pub struct Reading(Option<u64>);
+
+/// How a [`Reading`] is.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Came {
+    NotYet,
+    /// there is no such file
+    Nothing,
+    Bytes(Vec<u8>),
+}
+
+impl Reading {
+    /// The bytes come only once.
+    pub fn take(&mut self) -> Result<Came, String> {
+        let Some(id) = self.0 else { return Ok(Came::Nothing) };
+        let mut bytes = host::call(json!({"op": "file.take", "id": id}).to_string().as_bytes());
+        let came = match bytes.pop() {
+            Some(0) => return Ok(Came::NotYet),
+            Some(1) => Ok(Came::Nothing),
+            Some(2) => Ok(Came::Bytes(bytes)),
+            last => {
+                bytes.extend(last);
+                let answer: Value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+                Err(answer["error"].as_str().unwrap_or("the file could not be read").into())
+            }
+        };
+        self.0 = None;
+        came
+    }
+}
+
+impl Drop for Reading {
+    fn drop(&mut self) {
+        if let Some(id) = self.0 {
+            call(json!({"op": "file.take", "id": id, "forget": true}));
+        }
     }
 }

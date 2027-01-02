@@ -56,7 +56,7 @@ pub use outside::{HttpRequest, HttpResponse, SqlResult, http_get, sql};
 pub use packet::{PacketEvent, PacketReader, PacketWriter, listen_packets};
 pub use player::{GameMode, PlayerInfo, Slot, Struck};
 pub use skin::{Image, Skin, WearModel};
-pub use storage::Storage;
+pub use storage::{Came, Reading, Storage};
 pub use view::{CameraLook, Drive, Facing, Hud};
 pub use world::{BlockEffect, Blocks, Body, Explosion, Found, Generator, Particle, Ray, Star, Target, World};
 

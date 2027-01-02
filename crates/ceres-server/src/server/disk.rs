@@ -6,9 +6,17 @@ use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex};
 
+/// What a file will have.
+#[derive(Clone)]
+struct File {
+    bytes: Arc<Vec<u8>>,
+    /// compressed by the thread, and not by who handed it over
+    gzip: bool,
+}
+
 #[derive(Default)]
 struct Waiting {
-    files: HashMap<PathBuf, Arc<Vec<u8>>>,
+    files: HashMap<PathBuf, File>,
     order: VecDeque<PathBuf>,
     /// the last one could not be written (a full disk)
     failing: bool,
@@ -34,8 +42,17 @@ impl Disk {
 
     /// The newest bytes win: a file changed twice while waiting is written once.
     pub(crate) fn write(&self, path: PathBuf, bytes: Vec<u8>) {
+        self.hand_over(path, bytes, false);
+    }
+
+    /// The same, compressed on the way to the disk.
+    pub(crate) fn write_gzip(&self, path: PathBuf, bytes: Vec<u8>) {
+        self.hand_over(path, bytes, true);
+    }
+
+    fn hand_over(&self, path: PathBuf, bytes: Vec<u8>, gzip: bool) {
         let mut w = self.waiting.0.lock().unwrap();
-        if w.files.insert(path.clone(), Arc::new(bytes)).is_none() {
+        if w.files.insert(path.clone(), File { bytes: Arc::new(bytes), gzip }).is_none() {
             w.order.push_back(path);
         }
         self.waiting.1.notify_all();
@@ -51,9 +68,9 @@ impl Disk {
         drop(self.waiting.1.wait_while(w, |w| !w.files.is_empty()));
     }
 
-    /// The bytes of a file still waiting to be written.
+    /// The bytes of a file still waiting to be written, as they were handed over.
     pub(crate) fn waiting(&self, path: &Path) -> Option<Arc<Vec<u8>>> {
-        self.waiting.0.lock().unwrap().files.get(path).cloned()
+        self.waiting.0.lock().unwrap().files.get(path).map(|f| f.bytes.clone())
     }
 
     /// Writes it here and now: the only way to know whether it worked.
@@ -76,22 +93,29 @@ fn work((waiting, changed): &(Mutex<Waiting>, Condvar)) {
             w = changed.wait(w).unwrap();
             continue;
         };
-        let Some(bytes) = w.files.get(&path).cloned() else { continue };
+        let Some(file) = w.files.get(&path).cloned() else { continue };
         drop(w);
-        let done = put(&path, &bytes);
+        let done = if file.gzip { gzip(&file.bytes).and_then(|b| put(&path, &b)) } else { put(&path, &file.bytes) };
         if let Err(e) = &done {
             eprintln!("[Server] could not write {}: {e}", path.display());
         }
         w = waiting.lock().unwrap();
         w.failing = done.is_err();
         // changed while it was being written: once more, with the new bytes
-        if w.files.get(&path).is_some_and(|b| Arc::ptr_eq(b, &bytes)) {
+        if w.files.get(&path).is_some_and(|f| Arc::ptr_eq(&f.bytes, &file.bytes)) {
             w.files.remove(&path);
         } else {
             w.order.push_back(path);
         }
         changed.notify_all();
     }
+}
+
+pub(crate) fn gzip(bytes: &[u8]) -> std::io::Result<Vec<u8>> {
+    use std::io::Write;
+    let mut w = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+    w.write_all(bytes)?;
+    w.finish()
 }
 
 fn put(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
@@ -123,6 +147,13 @@ mod tests {
         for file in 0..5 {
             assert_eq!(std::fs::read(dir.join(format!("{file}.nbt"))).unwrap(), 199u32.to_le_bytes());
         }
+        let path = dir.join("0.nbt");
+        d.write_gzip(path.clone(), vec![7; 5000]);
+        assert_eq!(d.read(&path).unwrap(), [7; 5000], "what waits is read as it came");
+        d.flush();
+        let mut open = Vec::new();
+        std::io::Read::read_to_end(&mut flate2::read::GzDecoder::new(&std::fs::read(&path).unwrap()[..]), &mut open).unwrap();
+        assert_eq!(open, [7; 5000]);
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 5, "a temporary file was left");
         let _ = std::fs::remove_dir_all(&dir);
     }

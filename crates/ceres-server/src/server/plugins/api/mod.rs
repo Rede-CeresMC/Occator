@@ -46,6 +46,7 @@ impl Server {
             Some("entity") => self.entity_api(&plugin, op, a),
             Some("http") | Some("sql") => self.outside_api(&plugin, op, a),
             Some("plugin") => self.plugin_link_api(&plugin, op, a),
+            Some("file") if op == "file.begin" => self.file_begin(idx, a),
             Some("file") => storage::file_api(&plugin, op, a),
             _ => return self.player_request(&plugin, op, a),
         };

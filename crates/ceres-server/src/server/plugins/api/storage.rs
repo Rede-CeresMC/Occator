@@ -3,7 +3,7 @@
 use super::*;
 use crate::server::disk::disk;
 use base64::Engine;
-use std::io::{BufRead, Read, Write};
+use std::io::{BufRead, Read};
 
 const ROOT: &str = "plugin_data";
 const MAX_FILE: usize = 4 * 1024 * 1024;
@@ -37,6 +37,100 @@ pub(super) fn open_path(plugin: &str, file: &str, allow_root: bool) -> Result<Pa
     Ok(path)
 }
 
+/// None: there is no such file.
+fn read_bytes(path: &Path, gunzip: bool) -> Result<Option<Vec<u8>>, String> {
+    disk().flush();
+    let raw = match std::fs::File::open(path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        f => f.map_err(|e| e.to_string())?,
+    };
+    let mut raw = std::io::BufReader::new(raw);
+    let squeezed = raw.fill_buf().map_err(|e| e.to_string())?.starts_with(&[0x1f, 0x8b]);
+    let mut bytes = Vec::new();
+    let n = match gunzip && squeezed {
+        true => flate2::read::GzDecoder::new(raw).take(MAX_BYTES + 1).read_to_end(&mut bytes),
+        false => raw.take(MAX_BYTES + 1).read_to_end(&mut bytes),
+    };
+    if n.map_err(|e| e.to_string())? as u64 > MAX_BYTES {
+        return Err(format!("more than {MAX_BYTES} bytes"));
+    }
+    Ok(Some(bytes))
+}
+
+fn write_bytes(path: PathBuf, bytes: Vec<u8>, gzip: bool) -> std::io::Result<()> {
+    match (disk().failing(), gzip) {
+        (true, true) => disk().write_now(&path, &crate::server::disk::gzip(&bytes)?)?,
+        (true, false) => disk().write_now(&path, &bytes)?,
+        (false, true) => disk().write_gzip(path, bytes),
+        (false, false) => disk().write(path, bytes),
+    }
+    Ok(())
+}
+
+/// Files one plugin may be waiting for at the same time.
+const MOST_READINGS: usize = 16;
+
+/// What `file.take` answers: one of these and, after the last, the bytes.
+mod came {
+    pub const NOT_YET: u8 = 0;
+    pub const NO_FILE: u8 = 1;
+    pub const BYTES: u8 = 2;
+}
+
+impl Server {
+    /// `file.begin` has another thread read (and open) a file; `file.take` gets it when it is there.
+    pub(super) fn file_begin(&mut self, idx: usize, a: &Value) -> Result<Value, String> {
+        let number = self.ticks << 16 | rand::random::<u16>() as u64;
+        let p = self.plugins.list.get_mut(idx).ok_or("unknown plugin")?;
+        let (file, gunzip) = (a["file"].as_str().unwrap_or_default().to_string(), a["gunzip"] == true);
+        let path = open_path(&p.name, &file, false)?;
+        if p.readings.len() >= MOST_READINGS {
+            return Err(format!("{file}: {MOST_READINGS} other files are still being read"));
+        }
+        let (tell, heard) = std::sync::mpsc::channel();
+        let work = move || {
+            let answer = match read_bytes(&path, gunzip) {
+                Ok(None) => vec![came::NO_FILE],
+                Ok(Some(mut bytes)) => {
+                    bytes.push(came::BYTES);
+                    bytes
+                }
+                Err(e) => json!({"error": format!("{file}: {e}")}).to_string().into_bytes(),
+            };
+            let _ = tell.send(answer);
+        };
+        std::thread::Builder::new().name("plugin files".into()).spawn(work).map_err(|e| e.to_string())?;
+        p.readings.push((number, heard));
+        Ok(json!({"id": number}))
+    }
+
+    /// The last byte says what it is ([`came`]); an error is JSON as any other.
+    pub(in crate::server::plugins) fn file_take(&mut self, idx: usize, a: &Value) -> Result<Vec<u8>, String> {
+        use std::sync::mpsc::TryRecvError;
+        let p = self.plugins.list.get_mut(idx).ok_or("unknown plugin")?;
+        let n = p.readings.iter().position(|(id, _)| a["id"].as_u64() == Some(*id)).ok_or("nobody is reading that")?;
+        if a["forget"] == true {
+            p.readings.remove(n);
+            return Ok(vec![came::NOT_YET]);
+        }
+        match p.readings[n].1.try_recv() {
+            Err(TryRecvError::Empty) => return Ok(vec![came::NOT_YET]),
+            done => {
+                p.readings.remove(n);
+                done.map_err(|_| "the file could not be read".into())
+            }
+        }
+    }
+
+    /// Bytes of a plugin to a file, compressed (or not) by the thread that writes it.
+    pub(in crate::server::plugins) fn file_put(&mut self, idx: usize, a: &Value, bytes: &[u8]) -> Result<(), String> {
+        let p = self.plugins.list.get(idx).ok_or("unknown plugin")?;
+        let file = a["file"].as_str().unwrap_or_default();
+        let path = open_path(&p.name, file, false)?;
+        write_bytes(path, bytes.to_vec(), a["gzip"] == true).map_err(|e| format!("{file}: {e}"))
+    }
+}
+
 pub(super) fn file_api(plugin: &str, op: &str, a: &Value) -> Result<Value, String> {
     let file = a["file"].as_str().unwrap_or_default();
     let path = open_path(plugin, file, op == "file.list")?;
@@ -67,35 +161,14 @@ pub(super) fn file_api(plugin: &str, op: &str, a: &Value) -> Result<Value, Strin
         }
         // bytes, in base64; "gunzip" opens a compressed one
         "file.read_bytes" => {
-            disk().flush();
-            let raw = match std::fs::File::open(&path) {
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(json!({"bytes": Value::Null})),
-                f => f.map_err(err)?,
+            let Some(bytes) = read_bytes(&path, a["gunzip"] == true).map_err(|e| format!("{file}: {e}"))? else {
+                return Ok(json!({"bytes": Value::Null}));
             };
-            let mut raw = std::io::BufReader::new(raw);
-            let squeezed = raw.fill_buf().map_err(err)?.starts_with(&[0x1f, 0x8b]);
-            let mut bytes = Vec::new();
-            let n = match a["gunzip"] == true && squeezed {
-                true => flate2::read::GzDecoder::new(raw).take(MAX_BYTES + 1).read_to_end(&mut bytes),
-                false => raw.take(MAX_BYTES + 1).read_to_end(&mut bytes),
-            };
-            if n.map_err(err)? as u64 > MAX_BYTES {
-                return Err(format!("{file}: more than {MAX_BYTES} bytes"));
-            }
             Ok(json!({"bytes": base64::engine::general_purpose::STANDARD.encode(bytes)}))
         }
         "file.write_bytes" => {
-            let mut bytes = base64::engine::general_purpose::STANDARD.decode(a["bytes"].as_str().ok_or("no bytes")?).map_err(|e| e.to_string())?;
-            if a["gzip"] == true {
-                let mut w = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
-                w.write_all(&bytes).map_err(err)?;
-                bytes = w.finish().map_err(err)?;
-            }
-            if disk().failing() {
-                disk().write_now(&path, &bytes).map_err(err)?;
-            } else {
-                disk().write(path, bytes);
-            }
+            let bytes = base64::engine::general_purpose::STANDARD.decode(a["bytes"].as_str().ok_or("no bytes")?).map_err(|e| e.to_string())?;
+            write_bytes(path, bytes, a["gzip"] == true).map_err(err)?;
             Ok(json!({"ok": true}))
         }
         // a picture of the plugin, as RGBA

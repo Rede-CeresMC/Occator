@@ -89,6 +89,8 @@ pub(crate) struct LoadedPlugin {
     pub packets: HashSet<u32>,
     pub tasks: Vec<Task>,
     next_task: u32,
+    /// files another thread is reading for it: (number, what comes)
+    pub readings: Vec<(u64, std::sync::mpsc::Receiver<Vec<u8>>)>,
     /// the WebAssembly instance; None while it is handling an event
     rt: Option<host::Runtime>,
     /// how much it costs: events handled and time spent, since it was loaded
@@ -142,6 +144,7 @@ impl LoadedPlugin {
             packets: HashSet::new(),
             tasks: Vec::new(),
             next_task: 1,
+            readings: Vec::new(),
             rt: Some(rt),
             events: 0,
             busy: Duration::ZERO,
@@ -157,6 +160,7 @@ impl LoadedPlugin {
         self.tasks.clear();
         self.listen.clear();
         self.packets.clear();
+        self.readings.clear();
     }
 }
 
