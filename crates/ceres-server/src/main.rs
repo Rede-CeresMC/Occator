@@ -22,6 +22,7 @@ mod crypto;
 mod embedded;
 mod lang;
 mod logfile;
+mod memory;
 mod packs;
 mod prof;
 mod server;
@@ -33,7 +34,7 @@ use config::Config;
 use lang::tr;
 
 #[global_allocator]
-static MEMORY: mimalloc::MiMalloc = mimalloc::MiMalloc;
+static MEMORY: memory::Memory = memory::Memory;
 
 fn fail(what: &str, e: impl std::fmt::Display) -> ! {
     eprintln!("{what}: {e}");

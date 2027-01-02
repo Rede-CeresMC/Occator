@@ -84,7 +84,23 @@ fn block_map() -> &'static BlockMap {
 }
 
 pub(crate) fn warm_up() {
-    block_map();
+    java_names();
+}
+
+/// Bedrock state key -> how Java writes it.
+fn java_names() -> &'static HashMap<String, String> {
+    static BACK: OnceLock<HashMap<String, String>> = OnceLock::new();
+    BACK.get_or_init(|| {
+        let mut states: Vec<(&String, &String)> = block_map().states.iter().collect();
+        // of many that look the same here, the plainest: not waterlogged, not powered...
+        let plain = |t: &str| t.matches("=true").count();
+        states.sort_by(|a, b| (plain(a.0), a.0).cmp(&(plain(b.0), b.0)));
+        let mut back = HashMap::new();
+        for (java, bedrock) in states {
+            back.entry(bedrock.clone()).or_insert_with(|| java.clone());
+        }
+        back
+    })
 }
 
 /// The Bedrock runtime id of a Java block state (missing properties take the block's defaults).
@@ -121,20 +137,8 @@ pub fn block_of_java(text: &str, gd: &GameData) -> Option<i32> {
 
 /// How Java writes a block: the first of its states that looks like it ("minecraft:air" for none).
 pub fn java_of_block(id: i32, gd: &GameData) -> String {
-    static BACK: OnceLock<HashMap<String, String>> = OnceLock::new();
-    let back = BACK.get_or_init(|| {
-        let mut states: Vec<(&String, &String)> = block_map().states.iter().collect();
-        // of many that look the same here, the plainest: not waterlogged, not powered...
-        let plain = |t: &str| t.matches("=true").count();
-        states.sort_by(|a, b| (plain(a.0), a.0).cmp(&(plain(b.0), b.0)));
-        let mut back = HashMap::new();
-        for (java, bedrock) in states {
-            back.entry(bedrock.clone()).or_insert_with(|| java.clone());
-        }
-        back
-    });
     let Some(info) = gd.block_states.get(&id) else { return "minecraft:air".into() };
-    back.get(&nbt::state_key(&info.name, Some(&info.states))).cloned().unwrap_or_else(|| info.name.clone())
+    java_names().get(&nbt::state_key(&info.name, Some(&info.states))).cloned().unwrap_or_else(|| info.name.clone())
 }
 
 /// Bedrock biome id for a Java biome (custom biomes: the closest vanilla one).
