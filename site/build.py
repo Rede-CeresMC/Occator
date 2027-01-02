@@ -261,7 +261,7 @@ def plugin_page(lang: str, p: dict, all_of: list[dict]) -> str:
     more = [x for x in all_of if x["owner"]["login"] == o["login"] and x is not p][:3]
     return f"""<section class="sheet">
 <div class="title">{face(p)}<div><h1>{e(p["name"])}</h1><p>{e(p["description"][lang])}</p></div>{button}</div>
-<div class="two"><article class="readme">{p["readme"]}</article>
+<div class="two"><article class="readme">{lang == "pt" and p.get("readme_pt") or p["readme"]}</article>
 <aside>
 <h2>{t["how"]}</h2>{how}
 <a class="who" href="{author_url(o["login"])}"><img src="{e(o["avatar"])}" alt="" width="44" height="44"><span>{e(", ".join(p["authors"]))}<small>@{e(o["login"])}</small></span></a>

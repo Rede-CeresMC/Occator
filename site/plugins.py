@@ -174,6 +174,12 @@ class Clean(HTMLParser):
         return "".join(self.out) + "".join(f"</{t}>" for t in reversed(self.open))
 
 
+def cleaned(html: bytes, repo: str, branch: str) -> str:
+    clean = Clean(repo, branch)
+    clean.feed(html.decode("utf-8", "replace"))
+    return clean.done()
+
+
 def icon(data: bytes) -> bool:
     if not data or len(data) < 24 or data[:8] != b"\x89PNG\r\n\x1a\n" or data[12:16] != b"IHDR":
         return False
@@ -232,15 +238,14 @@ def look(r: dict) -> dict:
         notes.append("icon")
         picture = None
     html = get(f"https://api.github.com/repos/{repo}/readme", "application/vnd.github.html+json") or b""
-    clean = Clean(repo, branch)
-    clean.feed(html.decode("utf-8", "replace"))
+    html_pt = get(f"https://api.github.com/repos/{repo}/contents/README.pt.md", "application/vnd.github.html+json") or b""
     profile = api(f"/users/{owner['login']}") or {}
     out["owner"].update(name=profile.get("name") or owner["login"], about=profile.get("bio") or "", since=(profile.get("created_at") or "")[:10])
     out.update(
         name=name, version=version, description={"en": about, "pt": y.get("description-pt") or about}, authors=authors[:8], category=y["category"],
         needs=names(y.get("depend", "")), occator=y.get("occator", ""), license=r["license"]["spdx_id"], stars=r["stargazers_count"],
         updated=r["pushed_at"][:10], issues=r["has_issues"], official=owner["login"] == OFFICIAL,
-        icon="data:image/png;base64," + base64.b64encode(picture).decode() if picture else None, readme=clean.done(), download=None, downloads=0, versions=[],
+        icon="data:image/png;base64," + base64.b64encode(picture).decode() if picture else None, readme=cleaned(html, repo, branch), readme_pt=cleaned(html_pt, repo, branch), download=None, downloads=0, versions=[],
     )
     releases = [x for x in api(f"/repos/{repo}/releases?per_page=30") or [] if not x["draft"]]
     wanted = f"{name}.zip"
