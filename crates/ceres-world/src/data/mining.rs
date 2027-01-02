@@ -138,7 +138,18 @@ impl GameData {
     /// A full opaque block (stone, dirt, planks...): it keeps a chest lid shut.
     pub fn is_opaque_cube(&self, block: i32) -> bool {
         let name = self.block_name(block);
-        self.break_info(block).is_some_and(|b| b.opacity >= 1.0) && !name.ends_with("_slab")
+        // the game's table says how much light a block takes away: of wool, little, and of a button, all
+        name.ends_with("_wool")
+            || self.break_info(block).is_some_and(|b| b.opacity >= 1.0)
+                && !["_slab", "_button", "_bed", "chorus_flower"].iter().any(|end| name.ends_with(end))
+    }
+
+    /// A full block nothing is seen through: also the ones that shine.
+    pub fn hides_what_is_behind(&self, block: i32) -> bool {
+        let name = self.block_name(block);
+        self.is_opaque_cube(block)
+            || name.ends_with("_froglight")
+            || matches!(name, "minecraft:sea_lantern" | "minecraft:glowstone" | "minecraft:redstone_lamp" | "minecraft:lit_redstone_lamp")
     }
 
     /// Whether the held item lets the block drop anything.

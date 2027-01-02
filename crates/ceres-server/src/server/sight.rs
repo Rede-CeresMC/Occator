@@ -21,18 +21,21 @@ pub(crate) struct Device {
     pub graphics: i64,
     /// how much smaller than the largest that fits the interface is drawn: 0, -1, -2
     pub gui_scale: i64,
+    /// of the game: "pt_BR"
+    pub language: String,
 }
 
 impl Device {
     pub(crate) fn read(cd: &serde_json::Value) -> Device {
         let n = |k: &str| cd[k].as_i64().unwrap_or(0);
-        Device { os: n("DeviceOS"), memory: n("MemoryTier"), max_view: n("MaxViewDistance"), graphics: n("GraphicsMode"), gui_scale: n("GuiScale") }
+        let language = cd["LanguageCode"].as_str().unwrap_or_default().chars().take(16).collect();
+        Device { os: n("DeviceOS"), memory: n("MemoryTier"), max_view: n("MaxViewDistance"), graphics: n("GraphicsMode"), gui_scale: n("GuiScale"), language }
     }
 }
 
 impl Device {
     pub(crate) fn to_json(&self) -> serde_json::Value {
-        serde_json::json!({"os": self.os, "memory": self.memory, "max_view": self.max_view, "graphics": self.graphics, "gui_scale": self.gui_scale})
+        serde_json::json!({"os": self.os, "memory": self.memory, "max_view": self.max_view, "graphics": self.graphics, "gui_scale": self.gui_scale, "language": self.language})
     }
 }
 

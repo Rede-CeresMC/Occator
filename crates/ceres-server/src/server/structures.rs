@@ -151,6 +151,124 @@ pub(crate) fn turn_block(id: i32, turn: u8, gd: &GameData) -> i32 {
     id
 }
 
+/// Sides as the game counts them: down, up, north, south, west, east.
+pub(crate) const SAME: [u8; 6] = [0, 1, 2, 3, 4, 5];
+const SIDE_WORDS: [&str; 6] = ["down", "up", "north", "south", "west", "east"];
+const SIDE_STEPS: [[i32; 3]; 6] = [[0, -1, 0], [0, 1, 0], [0, 0, -1], [0, 0, 1], [-1, 0, 0], [1, 0, 0]];
+
+/// Where a step ends up when each side goes to `sides`.
+fn carry(d: [i32; 3], sides: [u8; 6]) -> [i32; 3] {
+    let mut out = [0; 3];
+    for (axis, (minus, plus)) in [(4, 5), (0, 1), (2, 3)].into_iter().enumerate() {
+        let to = SIDE_STEPS[sides[if d[axis] < 0 { minus } else { plus }] as usize];
+        (0..3).for_each(|i| out[i] += to[i] * d[axis].abs());
+    }
+    out
+}
+
+/// A mirror, not a turn.
+fn mirrors(sides: [u8; 6]) -> bool {
+    let [e, u, s] = [5, 1, 3].map(|i| SIDE_STEPS[sides[i] as usize]);
+    e[0] * (u[1] * s[2] - u[2] * s[1]) - e[1] * (u[0] * s[2] - u[2] * s[0]) + e[2] * (u[0] * s[1] - u[1] * s[0]) < 0
+}
+
+/// Sixteenths of a turn from the south, clockwise: signs, skulls and banners on the ground.
+fn carry_angle(sixteenths: f32, sides: [u8; 6]) -> Option<f32> {
+    let (sin, cos) = (sixteenths * std::f32::consts::PI / 8.0).sin_cos();
+    let (s, w) = (SIDE_STEPS[sides[3] as usize], SIDE_STEPS[sides[4] as usize]);
+    if s[1] != 0 || w[1] != 0 {
+        return None; // lying down
+    }
+    let (x, z) = (s[0] as f32 * cos + w[0] as f32 * sin, s[2] as f32 * cos + w[2] as f32 * sin);
+    Some(((-x).atan2(z) * 8.0 / std::f32::consts::PI).rem_euclid(16.0))
+}
+
+/// The state of a block when each side of the space goes to `sides`; `None`: this one stays.
+fn carry_state(block: &str, key: &str, value: &Tag, sides: [u8; 6]) -> Option<(String, Tag)> {
+    let to = |side: usize| sides[side] as usize;
+    let word = |w: &str| SIDE_WORDS.iter().position(|s| *s == w).map(|i| SIDE_WORDS[to(i)]);
+    let upside_down = to(1) == 0;
+    if let Some(side) = key.strip_prefix("wall_connection_type_") {
+        let new = word(side).filter(|w| !matches!(*w, "up" | "down"))?;
+        return Some((format!("wall_connection_type_{new}"), value.clone()));
+    }
+    if let Tag::String(s) = value {
+        let axis = |side: usize| ["y", "z", "x"][to(side) / 2];
+        let along = |s: &str| if (to(if s == "east_west" { 5 } else { 3 }) / 2) == 2 { "east_west" } else { "north_south" };
+        let new = match (key, s.as_str()) {
+            ("pillar_axis" | "portal_axis", "x") => axis(5).to_string(),
+            ("pillar_axis", "y") => axis(1).to_string(),
+            ("pillar_axis" | "portal_axis", "z") => axis(3).to_string(),
+            ("minecraft:vertical_half", "top") if upside_down => "bottom".to_string(),
+            ("minecraft:vertical_half", "bottom") if upside_down => "top".to_string(),
+            // levers on the floor and the ceiling: along which axis
+            (_, s) if s.ends_with("east_west") || s.ends_with("north_south") => {
+                let (face, line) = s.split_at(s.len() - if s.ends_with("east_west") { 9 } else { 11 });
+                format!("{}_{}", word(face.trim_end_matches('_'))?, along(line))
+            }
+            (_, s) => s.split('_').map(|w| word(w).unwrap_or(w)).collect::<Vec<_>>().join("_"),
+        };
+        return (new != *s).then(|| (key.to_string(), Tag::String(new)));
+    }
+    let v = value.as_i64()? as usize;
+    // the sides a state counts, in its order
+    let of = |list: &[usize]| list.iter().position(|s| *s == to(list[v])).map(|i| i as i32);
+    // a side it would have and cannot (a vine on the ceiling): it stays as it was
+    let bits = |list: &[(usize, usize)]| {
+        let mine = list.iter().filter(|(bit, _)| v & bit != 0);
+        mine.map(|(_, side)| list.iter().find(|(_, s)| *s == to(*side)).map(|(bit, _)| *bit as i32)).sum::<Option<i32>>()
+    };
+    let (d, u, n, s, w, e) = (0, 1, 2, 3, 4, 5);
+    let new = match key {
+        "facing_direction" if v < 6 => to(v) as i32,
+        "weirdo_direction" if v < 4 => of(&[e, w, s, n])?,
+        "direction" if v < 4 && block.ends_with("trapdoor") => of(&[e, w, s, n])?,
+        "direction" if v < 4 => of(&[s, w, n, e])?,
+        "coral_direction" if v < 4 => of(&[w, e, n, s])?,
+        "coral_fan_direction" if v < 2 => (if to(e) / 2 == 2 { v } else { 1 - v }) as i32,
+        "ground_sign_direction" => carry_angle(v as f32, sides)?.round() as i32 % 16,
+        "upside_down_bit" | "top_slot_bit" | "upper_block_bit" if upside_down && !block.ends_with("_door") => 1 - v as i32,
+        "door_hinge_bit" if mirrors(sides) && to(u) == u => 1 - v as i32,
+        "rail_direction" if v < 10 => {
+            const RAILS: [(usize, usize); 10] = [(2, 3), (4, 5), (5, 5), (4, 4), (2, 2), (3, 3), (3, 5), (3, 4), (2, 4), (2, 5)];
+            let (a, b) = (to(RAILS[v].0), to(RAILS[v].1));
+            RAILS.iter().position(|r| *r == (a, b) || *r == (b, a))? as i32
+        }
+        "vine_direction_bits" => bits(&[(1, s), (2, w), (4, n), (8, e)])?,
+        "multi_face_direction_bits" => bits(&[(1, d), (2, u), (4, s), (8, w), (16, n), (32, e)])?,
+        _ => return None,
+    };
+    Some((key.to_string(), if matches!(value, Tag::Byte(_)) { Tag::Byte(new as i8) } else { Tag::Int(new) }))
+}
+
+/// The block when each side of the space goes to `sides`: any turn and any mirror. What a block cannot
+/// do (a sign lying down) stays as it was.
+pub(crate) fn reorient(id: i32, sides: [u8; 6], gd: &GameData) -> i32 {
+    let Some(info) = gd.block_states.get(&id).filter(|_| sides != SAME) else { return id };
+    let states = info.states.as_compound().unwrap_or(&[]);
+    let changes: Vec<(String, Tag)> = states.iter().filter_map(|(k, v)| carry_state(&info.name, k, v, sides)).collect();
+    let changes: Vec<(&str, Tag)> = changes.iter().map(|(k, v)| (k.as_str(), v.clone())).collect();
+    if changes.is_empty() { id } else { gd.with_states(id, &changes).unwrap_or(id) }
+}
+
+/// `move_tile`, for any turn and mirror.
+pub(crate) fn carry_tile(tag: &mut Tag, to: [i32; 3], sides: [u8; 6]) {
+    let int = |t: &Tag, k: &str| t.get(k).and_then(Tag::as_i64).map(|v| v as i32);
+    if let (Some(px), Some(pz), Some(x), Some(z)) = (int(tag, "pairx"), int(tag, "pairz"), int(tag, "x"), int(tag, "z")) {
+        let d = carry([px - x, 0, pz - z], sides);
+        tag.set("pairx", Tag::Int(to[0] + d[0]));
+        tag.set("pairz", Tag::Int(to[2] + d[2]));
+    }
+    if let Some(Tag::Float(r)) = tag.get("Rotation") {
+        if let Some(r) = carry_angle((r + 180.0) / 22.5 + 8.0, sides) {
+            tag.set("Rotation", Tag::Float((r * 22.5).rem_euclid(360.0) - if r * 22.5 >= 180.0 { 360.0 } else { 0.0 }));
+        }
+    }
+    for (k, v) in ["x", "y", "z"].iter().zip(to) {
+        tag.set(k, Tag::Int(v));
+    }
+}
+
 /// What a block holds, moved from the structure to the world: the other half of a double chest and
 /// the turn of a skull go along.
 pub(crate) fn move_tile(tag: &mut Tag, to: [i32; 3], turn: u8) {
@@ -224,6 +342,37 @@ mod tests {
         assert_eq!(turn_state("b", "vine_direction_bits", &Tag::Int(1)).unwrap().1.as_i64(), Some(2));
         assert_eq!(turn_state("b", "multi_face_direction_bits", &Tag::Int(4)).unwrap().1.as_i64(), Some(8));
         assert_eq!(turn_state("b", "wall_connection_type_east", &Tag::String("tall".into())).unwrap().0, "wall_connection_type_south");
+    }
+
+    #[test]
+    fn a_quarter_turn_is_one_of_the_turns_of_space() {
+        let gd = GameData::load(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data")).unwrap();
+        // north looks east
+        let quarter = [0, 1, 5, 4, 2, 3];
+        let wrong: Vec<String> = (gd.block_states.keys().filter(|id| turn_block(**id, 1, &gd) != reorient(**id, quarter, &gd)))
+            .map(|id| format!("{}: {} or {}", block_text(*id, &gd), block_text(turn_block(*id, 1, &gd), &gd), block_text(reorient(*id, quarter, &gd), &gd)))
+            .collect();
+        assert!(wrong.is_empty(), "{} blocks: {:#?}", wrong.len(), &wrong[..wrong.len().min(8)]);
+        // the mirrors, and a tumble forward and back
+        for (sides, back) in [([0, 1, 2, 3, 5, 4], [0, 1, 2, 3, 5, 4]), ([0, 1, 3, 2, 4, 5], [0, 1, 3, 2, 4, 5]), ([1, 0, 2, 3, 4, 5], [1, 0, 2, 3, 4, 5]), ([2, 3, 1, 0, 4, 5], [3, 2, 0, 1, 4, 5])] {
+            let odd: Vec<String> = (gd.block_states.keys().filter(|id| {
+                let there = reorient(**id, sides, &gd);
+                there != **id && reorient(there, back, &gd) != **id
+            }))
+            .map(|id| format!("{} -> {} -> {}", block_text(*id, &gd), block_text(reorient(*id, sides, &gd), &gd), block_text(reorient(reorient(*id, sides, &gd), back, &gd), &gd)))
+            .collect();
+            assert!(odd.is_empty(), "{sides:?} {} blocks: {:#?}", odd.len(), &odd[..odd.len().min(8)]);
+        }
+        let to = |t: &str, sides| {
+            let id = gd.default_block(t.split('[').next().unwrap()).unwrap();
+            let states = t.trim_end_matches(']').split_once('[').map_or("", |s| s.1);
+            block_text(reorient(gd.with_states(id, &read_states(states)).unwrap(), sides, &gd), &gd)
+        };
+        assert!(to("oak_stairs[weirdo_direction=0]", [0, 1, 2, 3, 5, 4]).contains("weirdo_direction=1"));
+        assert!(to("oak_stairs[upside_down_bit=false]", [1, 0, 2, 3, 4, 5]).contains("upside_down_bit=true"));
+        assert!(to("oak_log[pillar_axis=y]", [2, 3, 1, 0, 4, 5]).contains("pillar_axis=z"));
+        assert!(to("standing_sign[ground_sign_direction=3]", [0, 1, 2, 3, 5, 4]).contains("ground_sign_direction=13"));
+        assert!(to("rail[rail_direction=6]", [0, 1, 2, 3, 5, 4]).contains("rail_direction=7"));
     }
 
     #[test]

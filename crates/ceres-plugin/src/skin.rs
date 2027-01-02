@@ -522,7 +522,7 @@ pub(crate) fn to_base64(data: &[u8]) -> String {
     String::from_utf8(out).unwrap_or_default()
 }
 
-fn from_base64(text: &str) -> Vec<u8> {
+pub(crate) fn from_base64(text: &str) -> Vec<u8> {
     let mut out = Vec::with_capacity(text.len() / 4 * 3);
     let (mut n, mut bits) = (0u32, 0);
     for c in text.bytes() {

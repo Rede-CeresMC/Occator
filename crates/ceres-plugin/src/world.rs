@@ -163,6 +163,9 @@ pub struct Found {
     /// the plugin that put it there; None: an animal or a monster
     pub plugin: Option<String>,
     pub pos: [f64; 3],
+    /// it has an owner
+    pub tamed: bool,
+    pub baby: bool,
 }
 
 /// The blocks of a box as they were when [`World::read_blocks`] was called.
@@ -323,6 +326,8 @@ impl World {
             name: e["name"].as_str().unwrap_or_default().to_string(),
             plugin: e["plugin"].as_str().map(String::from),
             pos: ["x", "y", "z"].map(|k| e[k].as_f64().unwrap_or(0.0)),
+            tamed: e["tamed"] == true,
+            baby: e["baby"] == true,
         };
         v["entities"].as_array().into_iter().flatten().map(read).collect()
     }
@@ -349,6 +354,12 @@ impl World {
     pub fn clear_loose(&self, from: [i32; 3], to: [i32; 3]) -> u32 {
         let p = |p: [i32; 3]| json!({"x": p[0], "y": p[1], "z": p[2]});
         self.ask("world.clear_entities", json!({"from": p(from), "to": p(to)})).ok().and_then(|v| v["cleared"].as_u64()).unwrap_or(0) as u32
+    }
+
+    /// [`World::clear_loose`] for one kind of thing: "items", "xp", "projectiles" or "falling" (blocks).
+    pub fn clear_loose_of(&self, from: [i32; 3], to: [i32; 3], kind: &str) -> u32 {
+        let p = |p: [i32; 3]| json!({"x": p[0], "y": p[1], "z": p[2]});
+        self.ask("world.clear_entities", json!({"from": p(from), "to": p(to), "only": kind})).ok().and_then(|v| v["cleared"].as_u64()).unwrap_or(0) as u32
     }
 
     /// Name of a block ("minecraft:stone"); None when the world is not loaded.

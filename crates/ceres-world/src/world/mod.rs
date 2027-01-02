@@ -8,7 +8,7 @@ use ceres_codec::nbt::{self, Flavor, Tag};
 use ceres_protocol as protocol;
 use ceres_protocol::compat::BlockIds;
 use rusty_leveldb::{CompressorList, DB, Options, WriteBatch};
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -17,13 +17,16 @@ use std::sync::Arc;
 mod chunk;
 mod column;
 pub mod generator;
+mod bulk;
 pub mod java_gen;
 mod leveldb;
 mod manager;
 mod palette;
 pub mod place;
+pub mod plant;
 mod store;
 
+pub use bulk::Cells;
 pub use generator::Generator;
 pub use manager::{WorldManager, valid_folder};
 
@@ -107,6 +110,8 @@ pub struct World {
     pub generator: Generator,
     /// the Java generator's dimension and workers (made when first needed)
     java: Option<java_gen::JavaGen>,
+    /// what `read_fresh` is reading
+    fresh: Option<bulk::Fresh>,
     /// fluids in chunks just generated that must start flowing (springs); the server drains it
     pub fluid_ticks: Vec<[i32; 3]>,
     /// chunks players see in this world, instead of what the server says
@@ -169,6 +174,7 @@ impl World {
             flat_template: None,
             generator,
             java: None,
+            fresh: None,
             fluid_ticks: Vec::new(),
             now: 0,
             changes: Default::default(),
@@ -424,6 +430,7 @@ impl World {
         self.flat = false;
         self.do_daylight_cycle = false;
         self.weather = Weather::Clear;
+        self.fresh = None;
         self.folder.clear();
         self.origin = (0, 0);
         self.areas.clear();
@@ -493,6 +500,7 @@ impl World {
     /// Takes in the chunks the other threads finished, for at most `budget`.
     pub fn poll_chunks(&mut self, gd: &Arc<GameData>, budget: std::time::Duration) -> usize {
         let start = std::time::Instant::now();
+        self.forget_fresh();
         if let (Some(j), Some(db)) = (self.java.as_mut(), &self.db) {
             while let Some(p) = j.take_done() {
                 // a chunk made meanwhile on this thread wins

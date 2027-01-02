@@ -71,16 +71,23 @@ pub struct BiomeInfo {
     pub rain: bool,
 }
 
-/// Biome id -> name, tags and temperature, from biome_definitions.nbt.
-pub(crate) fn biome_infos(root: &Tag) -> HashMap<i32, BiomeInfo> {
+/// name -> number, without "minecraft:".
+pub(crate) fn biome_numbers(dir: &Path) -> HashMap<String, i32> {
+    std::fs::read(dir.join("biome_id_map.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+}
+
+/// Biome id -> name, tags and temperature, from biome_definitions.nbt. The ones of the game come there
+/// without a number: `numbers` is the list of them, by name.
+pub(crate) fn biome_infos(root: &Tag, numbers: &HashMap<String, i32>) -> HashMap<i32, BiomeInfo> {
     let mut out = HashMap::new();
     let strings: Vec<&str> =
         root.get("biomeStringList").and_then(|t| t.as_list()).unwrap_or(&[]).iter().map(|t| t.as_str().unwrap_or("")).collect();
     let lookup = |i: i64| strings.get((i & 0xffff) as usize).copied().unwrap_or("").to_string();
     for e in root.get("biomeData").and_then(|t| t.as_list()).unwrap_or(&[]) {
         let Some(d) = e.get("data") else { continue };
-        let id = d.get("id").and_then(|t| t.as_i64()).unwrap_or(0) as i32;
         let name = lookup(e.get("index").and_then(|t| t.as_i64()).unwrap_or(0));
+        let own = d.get("id").and_then(|t| t.as_i64()).map(|id| id & 0xffff).filter(|id| *id != 0xffff);
+        let Some(id) = own.map(|id| id as i32).or_else(|| numbers.get(name.strip_prefix("minecraft:").unwrap_or(&name)).copied()) else { continue };
         let tags = d
             .get("tags")
             .and_then(|t| t.get("tags"))

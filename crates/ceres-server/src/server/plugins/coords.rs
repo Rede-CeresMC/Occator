@@ -78,8 +78,15 @@ impl Server {
             "entity.walk" => list(a.get_mut("to"), o),
             "world.set" => list(a.get_mut("fields").and_then(|f| f.get_mut("spawn")), o),
             "world.particles" => each(a.get_mut("particles")).for_each(|p| fields(p, o)),
+            "player.shapes" => each(a.get_mut("shapes")).for_each(|s| {
+                for k in ["line", "to", "box"] {
+                    list(s.get_mut(k), o);
+                }
+            }),
+            "block.put_tiles" => each(a.get_mut("tiles")).for_each(|t| list(Some(t), o)),
+            "block.grow" => each(a.get_mut("at")).for_each(|p| list(Some(p), o)),
             "player.show_blocks" | "block.set_many" => each(a.get_mut("blocks")).for_each(|b| list(Some(b), o)),
-            "block.fill" | "block.save_area" | "block.read" | "world.clear_entities" => {
+            "block.fill" | "block.save_area" | "block.read" | "block.tiles" | "world.clear_entities" => {
                 for k in ["from", "to"] {
                     a.get_mut(k).into_iter().for_each(|c| fields(c, o));
                 }
@@ -94,7 +101,7 @@ impl Server {
     pub(super) fn answer_to_plugin(&self, op: &str, a: &Value, answer: &mut Value) {
         let o = match op {
             "player.get" | "entity.get" => self.origin_of(&answer["world"]),
-            "world.get" | "world.entities" | "world.bodies" | "block.ray" => self.origin_of(&a["world"]),
+            "world.get" | "world.entities" | "world.bodies" | "block.ray" | "block.tiles" | "block.grow" => self.origin_of(&a["world"]),
             _ => return,
         };
         if o == [0, 0] {
@@ -105,6 +112,8 @@ impl Server {
             "world.get" => list(answer.get_mut("spawn"), o),
             "world.entities" => each(answer.get_mut("entities")).for_each(|e| fields(e, o)),
             "world.bodies" => each(answer.get_mut("bodies")).for_each(|b| fields(b, o)),
+            "block.tiles" => each(answer.get_mut("tiles")).for_each(|t| list(Some(t), o)),
+            "block.grow" => each(answer.get_mut("blocks")).for_each(|b| list(Some(b), o)),
             "block.ray" => {
                 list(answer.get_mut("pos"), o);
                 list(answer.get_mut("at"), o);

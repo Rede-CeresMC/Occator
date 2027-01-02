@@ -31,16 +31,25 @@ pub(crate) struct PluginCommand {
     pub name: String,
     pub description: String,
     pub aliases: Vec<String>,
-    /// who may see and use it (None: everyone)
+    /// who may see and use it (None: everyone); in "a|b" one of them is enough
     pub permission: Option<String>,
     /// takes the place of a built-in command with the same name
     pub replace: bool,
+    /// the forms are only shown to who types: the plugin gets the words, whatever they are
+    pub free: bool,
     /// ways of using it; none: any words, split on spaces
     pub forms: Vec<Vec<Arg>>,
 }
 
+/// `/wand` is what players type as `//wand`, and `/` alone as `//`.
 fn valid_name(name: &str) -> bool {
-    !name.is_empty() && name.len() <= 32 && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+    let word = name.strip_prefix('/').unwrap_or(name);
+    !name.is_empty() && name.len() <= 32 && word.chars().all(|c| c.is_ascii_alphanumeric() || "_-.,;!".contains(c))
+}
+
+/// Names like `/;` work when typed, but the game does not complete them.
+fn is_listed(name: &str) -> bool {
+    name.chars().any(|c| c.is_ascii_alphanumeric()) && !name.contains(['.', ',', ';', '!'])
 }
 
 impl PluginCommand {
@@ -91,6 +100,7 @@ impl PluginCommand {
             aliases,
             permission: a["permission"].as_str().map(String::from),
             replace: a["replace"] == true,
+            free: a["free"] == true,
             forms,
         })
     }
@@ -247,6 +257,9 @@ fn split_tildes(word: &str) -> Vec<String> {
 }
 
 fn arguments(command: &PluginCommand, typed_name: &str, around: &Around) -> Result<Vec<String>, String> {
+    if command.free {
+        return Ok(words(around.line).into_iter().map(|(_, w)| w).collect());
+    }
     if command.forms.is_empty() {
         return Ok(around.line.split_whitespace().map(String::from).collect());
     }
@@ -282,7 +295,7 @@ impl Server {
     /// Whether this one may see and use a command, built-in or not.
     pub(crate) fn may_run(&mut self, sender: commands::Sender, name: &str) -> bool {
         match (self.plugin_command(name), sender) {
-            (Some((_, c)), commands::Sender::Player(sid)) => c.permission.is_none_or(|node| self.player_has(sid, &node)),
+            (Some((_, c)), commands::Sender::Player(sid)) => c.permission.is_none_or(|nodes| nodes.split('|').any(|node| self.player_has(sid, node))),
             (Some(_), commands::Sender::Console) => true,
             (None, _) => self.can_use_command(sender, name),
         }
@@ -312,7 +325,7 @@ impl Server {
                 overloads.push(vec![Param::opt("args", ParamType::Message)]);
             }
             for name in std::iter::once(&c.name).chain(&c.aliases) {
-                if self.plugin_command(name).is_none_or(|(_, owner)| owner.name != c.name) {
+                if !is_listed(name) || self.plugin_command(name).is_none_or(|(_, owner)| owner.name != c.name) {
                     continue; // a built-in one, or of another plugin
                 }
                 commands.retain(|x| x.name != *name);
@@ -414,6 +427,10 @@ mod tests {
         assert!(read(json!([{"name": "a", "type": "int", "optional": true}, {"name": "b", "type": "int"}])).is_err());
         assert!(read(json!([{"name": "a", "type": "cor"}])).is_err());
         assert!(PluginCommand::read(&json!({"name": "dois nomes"})).is_err());
+        assert!(PluginCommand::read(&json!({"name": ""})).is_err());
+        // "//", "/;" and the like of who comes from other servers
+        assert!(PluginCommand::read(&json!({"name": "/", "aliases": ["/set", ";", "!", ".s"]})).is_ok());
+        assert!(is_listed("/set") && is_listed("brush") && !is_listed("/") && !is_listed(".s"));
     }
 
     #[test]

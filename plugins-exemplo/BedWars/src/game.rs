@@ -9,6 +9,8 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 /// Server ticks between two calls of [`Game::tick`].
 pub const STEP: u64 = 2;
 pub const SECOND: u64 = 20;
+/// The shop does not repeat the same words to the same player sooner than this.
+const SAME_MESSAGE: u64 = 5;
 
 const RESPAWN_SECONDS: u32 = 5;
 /// How loud a "levelup" is, for each five levels.
@@ -137,6 +139,8 @@ struct Member {
     ready_at: HashMap<&'static str, u64>,
     /// open shop: category, or None for the upgrades one; and what is on the screen
     shop: Option<(Option<usize>, shop::Slots)>,
+    /// the last thing the shop told them, and when
+    shop_said: Option<(u64, String)>,
     favorites: Favorites,
     warned_at: u64,
     hearts: i32,
@@ -422,6 +426,7 @@ impl Game {
             invisible_until: 0,
             ready_at: HashMap::new(),
             shop: None,
+            shop_said: None,
             favorites: Favorites::load(&player.name),
             warned_at: 0,
             hearts: 0,
@@ -1810,11 +1815,26 @@ impl Game {
         };
         match done {
             Err(why) => {
-                player.send_message(&format!("§c{why}"));
-                player.sound_effect("door_bump");
+                let why = format!("§c{why}");
+                if self.shop_says(i, &why) {
+                    player.send_message(&why);
+                    player.sound_effect("door_bump");
+                }
             }
             Ok(()) if matches!(click, Click::Upgrade(_)) => player.sound_event("levelup", LEVEL * 2),
-            Ok(()) => player.sound_effect("orb"),
+            Ok(()) => {
+                let text = match click {
+                    Click::Buy(p) if matches!(p.goods, Goods::Armor(_)) => "§aArmadura permanente melhorada.",
+                    Click::Buy(p) if matches!(p.goods, Goods::Tool(_)) => "§aFerramenta melhorada.",
+                    _ => "§aCompra realizada.",
+                };
+                if self.shop_says(i, text) {
+                    if matches!(click, Click::Buy(_)) {
+                        player.send_message(text);
+                    }
+                    player.sound_effect("orb");
+                }
+            }
         }
         self.redraw_shop(i, category);
         // teammates looking at the same upgrades see them change
@@ -1825,6 +1845,17 @@ impl Game {
                 }
             }
         }
+    }
+
+    /// Whether to tell the player this now: who clicks many times a second buys with each click, but
+    /// does not need the same message and sound for all of them.
+    fn shop_says(&mut self, i: usize, text: &str) -> bool {
+        let m = &mut self.members[i];
+        let again = m.shop_said.as_ref().is_some_and(|(at, said)| said == text && self.now < at + SAME_MESSAGE);
+        if !again {
+            m.shop_said = Some((self.now, text.to_string()));
+        }
+        !again
     }
 
     fn pay(&self, i: usize, prices: &[shop::Price]) -> Result<(), String> {
@@ -1883,11 +1914,6 @@ impl Game {
                 }
             }
         }
-        player.send_message(match product.goods {
-            Goods::Armor(_) => "§aArmadura permanente melhorada.",
-            Goods::Tool(_) => "§aFerramenta melhorada.",
-            _ => "§aCompra realizada.",
-        });
         Ok(())
     }
 

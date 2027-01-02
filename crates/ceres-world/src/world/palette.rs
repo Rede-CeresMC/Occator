@@ -110,7 +110,7 @@ pub(crate) fn bits_for(len: usize) -> u8 {
     BIT_SIZES.into_iter().find(|b| (1usize << b) >= len).unwrap_or(16)
 }
 
-fn unpack(words: &[u8], bits: u8, palette_len: usize) -> Box<[u16; 4096]> {
+pub(crate) fn unpack(words: &[u8], bits: u8, palette_len: usize) -> Box<[u16; 4096]> {
     let mut idx = Box::new([0u16; 4096]);
     if bits == 0 {
         return idx;
@@ -203,6 +203,54 @@ impl Storage {
 
     pub(crate) fn get(&self, i: usize) -> i32 {
         self.palette[self.idx.get(i)].id
+    }
+
+    /// Every block, in order.
+    pub(crate) fn read_all(&self, out: &mut [i32; 4096]) {
+        for (o, i) in out.iter_mut().zip(self.idx.unpack().iter()) {
+            *o = self.palette[*i as usize].id;
+        }
+    }
+
+    /// Takes these blocks in place of its own, and tells which were different. The ones that stay keep
+    /// what they were saved with; ids that are of no block are skipped.
+    pub(crate) fn replace(&mut self, new: &[i32; 4096], gd: &GameData) -> Vec<(u16, i32)> {
+        let old = self.idx.unpack();
+        let (mut palette, mut idx) = (Vec::new(), Box::new([0u16; 4096]));
+        let mut kept = vec![u16::MAX; self.palette.len()];
+        let mut came = ceres_codec::FastMap::<i32, u16>::default();
+        let mut changed = Vec::new();
+        for (i, id) in new.iter().enumerate() {
+            let before = old[i] as usize;
+            let same = self.palette[before].id == *id || !(came.contains_key(id) || gd.state_nbt.contains_key(id));
+            idx[i] = if same {
+                if kept[before] == u16::MAX {
+                    kept[before] = palette.len() as u16;
+                    palette.push(self.palette[before].clone());
+                }
+                kept[before]
+            } else {
+                changed.push((i as u16, *id));
+                *came.entry(*id).or_insert_with(|| {
+                    palette.push(gd.entry(*id));
+                    palette.len() as u16 - 1
+                })
+            };
+        }
+        if !changed.is_empty() {
+            self.idx = Packed::from(&idx, palette.len());
+            self.palette = palette;
+        }
+        changed
+    }
+
+    /// The blocks a test says yes to: (index, block). It is asked once for each kind.
+    pub(crate) fn having(&self, test: impl Fn(i32) -> bool) -> Vec<(usize, i32)> {
+        let wanted: Vec<bool> = self.palette.iter().map(|e| test(e.id)).collect();
+        if !wanted.contains(&true) {
+            return Vec::new();
+        }
+        self.idx.unpack().iter().enumerate().filter(|(_, p)| wanted[**p as usize]).map(|(i, p)| (i, self.palette[*p as usize].id)).collect()
     }
 
     pub(crate) fn set(&mut self, i: usize, entry: PaletteEntry) {

@@ -113,6 +113,21 @@ impl Dimension {
                 .and_then(|p| p["dimensions"].get(&id).cloned())
                 .ok_or_else(|| format!("no dimension {id} in the packs"))?,
         };
+        Dimension::of(registry, id, &def, seed)
+    }
+
+    /// A dimension that generates nothing, for features placed by hand ([`crate::feature`]): it needs no
+    /// packs.
+    pub fn bare(registry: &Registry) -> Result<Dimension, String> {
+        let def = serde_json::json!({"generator": {
+            "type": "noise",
+            "settings": {"noise": {"min_y": -64, "height": 384}, "sea_level": 63, "default_block": {"Name": "minecraft:stone"}, "default_fluid": {"Name": "minecraft:water"}},
+            "biome_source": {"type": "minecraft:fixed", "biome": "minecraft:plains"},
+        }});
+        Dimension::of(registry, "occator:bare".into(), &def, 0)
+    }
+
+    fn of(registry: &Registry, id: String, def: &Value, seed: i64) -> Result<Dimension, String> {
         let generator = &def["generator"];
         if generator["type"].as_str().map(|t| t.trim_start_matches("minecraft:")) != Some("noise") {
             return Err(format!("{id}: generator {} is not a noise generator", generator["type"]));

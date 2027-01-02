@@ -29,6 +29,7 @@
 
 pub use serde_json::{self, Value, json};
 
+mod bulk;
 mod command;
 mod entity;
 mod event;
@@ -42,6 +43,7 @@ mod storage;
 mod view;
 mod world;
 
+pub use bulk::{Cells, Planted, SectionExtras, Shape, Tile, blocks, cell_index};
 pub use command::{Command, Param};
 pub use entity::{Entity, EntityBuilder, Pose, Shot};
 pub use event::{
@@ -170,6 +172,12 @@ impl Player {
             "free": menu.free,
             "items": menu.items.iter().map(|(slot, item)| item.to_json(*slot)).collect::<Vec<_>>(),
         }));
+    }
+
+    /// This player is about to open a menu of 54 slots: the server gets it ready, and it opens with
+    /// no wait. Only needed the first time, and not for the ones opened by clicking an entity.
+    pub fn expect_menu(&self) {
+        call(json!({"op": "menu_soon", "player": self.name}));
     }
 
     /// Changes one slot of the menu this player has open.
@@ -522,6 +530,11 @@ pub trait Plugin {
     fn on_item_use(&mut self, player: &Player, item: &str) -> bool {
         unused();
         true
+    }
+    /// The same when it is used on a block: `face` is the side that was clicked (0 down, 1 up, 2 north, 3
+    /// south, 4 west, 5 east). Asks [`Plugin::on_item_use`] when not written.
+    fn on_item_use_on(&mut self, player: &Player, item: &str, block: &Block, face: u8) -> bool {
+        self.on_item_use(player, item)
     }
     /// A player throws an item on the ground (the drop key, or dragging it out of the inventory).
     /// `item` is its identifier. Return false to keep it in the inventory.
@@ -923,6 +936,13 @@ mod host {
         fn host_call(ptr: *const u8, len: usize) -> usize;
         /// copies the last answer to `ptr`
         fn take_answer(ptr: *mut u8);
+        /// 4096 numbers of a section of a world, both ways (bulk.rs)
+        #[link_name = "section"]
+        fn host_section(what: u32, world: *const u8, len: usize, x: i32, y: i32, z: i32, cells: *mut i32) -> i32;
+    }
+
+    pub fn section(what: u32, world: &str, at: [i32; 3], cells: &mut [i32; 4096]) -> i32 {
+        unsafe { host_section(what, world.as_ptr(), world.len(), at[0], at[1], at[2], cells.as_mut_ptr()) }
     }
 
     pub fn call(request: &[u8]) -> Vec<u8> {
@@ -940,6 +960,10 @@ mod host {
     /// outside the server (unit tests of a plugin) requests go nowhere
     pub fn call(_request: &[u8]) -> Vec<u8> {
         b"null".to_vec()
+    }
+
+    pub fn section(_what: u32, _world: &str, _at: [i32; 3], _cells: &mut [i32; 4096]) -> i32 {
+        -1
     }
 }
 
@@ -1215,6 +1239,9 @@ fn route(plugin: &mut dyn Plugin, e: &Value) {
                 "block_place" => plugin.on_block_place(&player(), &block()),
                 "block_interact" => plugin.on_block_interact(&player(), &block()),
                 "block_punch" => plugin.on_block_punch(&player(), &block()),
+                "item_use" if e["world"].is_string() => {
+                    plugin.on_item_use_on(&player(), e["item"].as_str().unwrap_or_default(), &block(), e["face"].as_u64().unwrap_or(1).min(5) as u8)
+                }
                 "item_use" => plugin.on_item_use(&player(), e["item"].as_str().unwrap_or_default()),
                 _ => plugin.on_item_drop(&player(), e["item"].as_str().unwrap_or_default()),
             };

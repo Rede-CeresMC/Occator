@@ -129,3 +129,58 @@ pub(crate) fn biome_in(data: Option<&[u8]>, x: i32, y: i32, z: i32) -> i32 {
     }
     prev
 }
+
+/// The biomes of section `want`, one for each block (plains when there is nothing saved).
+pub(crate) fn decode_biomes(data: Option<&[u8]>, want: usize) -> Box<[i32; 4096]> {
+    let mut out = Box::new([BIOME_PLAINS; 4096]);
+    let Some(d) = data.filter(|d| d.len() > 512) else { return out };
+    let mut r = R::new(&d[512..]);
+    let mut last = None;
+    for _ in 0..=want {
+        let Ok(header) = r.u8() else { break };
+        let bits = header >> 1;
+        // the same as the one below
+        if bits == 127 {
+            continue;
+        }
+        let Some(words) = words_len(bits).ok().and_then(|n| r.take(n).ok()) else { break };
+        let size = if bits == 0 { 1 } else { r.i32_le().unwrap_or(0).clamp(0, 4096) as usize };
+        let palette: Vec<i32> = (0..size).map(|_| r.i32_le().unwrap_or(BIOME_PLAINS)).collect();
+        if palette.is_empty() {
+            break;
+        }
+        last = Some((words, bits, palette));
+    }
+    if let Some((words, bits, palette)) = last {
+        for (o, i) in out.iter_mut().zip(unpack(words, bits, palette.len()).iter()) {
+            *o = palette[*i as usize];
+        }
+    }
+    out
+}
+
+/// Data3D as it is saved: the heights, then each section.
+pub(crate) fn encode_biomes(mut heights: Vec<u8>, sections: &[Box<[i32; 4096]>]) -> Vec<u8> {
+    let mut w = W::new();
+    for s in sections {
+        let mut palette: Vec<i32> = Vec::new();
+        let mut idx = Box::new([0u16; 4096]);
+        for (i, id) in idx.iter_mut().zip(s.iter()) {
+            *i = palette.iter().position(|p| p == id).unwrap_or_else(|| {
+                palette.push(*id);
+                palette.len() - 1
+            }) as u16;
+        }
+        let bits = bits_for(palette.len());
+        w.u8(bits << 1);
+        pack(&mut w, &idx, bits);
+        if bits != 0 {
+            w.i32_le(palette.len() as i32);
+        }
+        for id in palette {
+            w.i32_le(id);
+        }
+    }
+    heights.extend(w.0);
+    heights
+}

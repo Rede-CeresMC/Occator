@@ -43,7 +43,7 @@ pub struct Registry {
     /// where the packs were read from, in order
     pub sources: Vec<String>,
     /// the pack paths, in order (for files that are not JSON: structure templates)
-    paths: Vec<PathBuf>,
+    pub paths: Vec<PathBuf>,
 }
 
 fn registry_of(rel: &str) -> Option<(&'static str, String)> {

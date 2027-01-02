@@ -74,6 +74,35 @@ for (turn, at) in [[100, 64, 0], [0, 64, 100], [-100, 64, 0], [0, 64, -100]].int
 // 4 by 2 blocks, facing south; the corner is the upper left one, for who looks at it
 World::new("Lobby").hang_picture("season", &amp;image, [10, 75, 20], Facing::South, [4, 2])?;</code></pre>
 
+<h2 id="many-blocks">Many blocks at once</h2>
+<p>For builders, generators and everything that changes thousands of blocks. The world is read and written in <em>sections</em> of 16 by 16 by 16: one call for 4096 blocks, with no text in between. A million blocks take about a third of a second, which a plugin should spread over several ticks. (from 0.4.0)</p>
+<pre><code class="language-rust">use ceres_plugin::{blocks, cell_index};
+
+let world = World::new("Lobby");
+let found = blocks::find(&amp;["stone", "glass"]); // blocks are numbers here
+let (Some(stone), Some(glass)) = (found[0], found[1]) else { return };
+let (section, mut cells) = ([0, 4, 0], [0; 4096]); // x 0 to 15, y 64 to 79, z 0 to 15
+if world.chunk_ready(section[0], section[2]) &amp;&amp; world.read_section(section, &amp;mut cells).is_some() {
+    cells.iter_mut().filter(|c| **c == stone).for_each(|c| *c = glass);
+    cells[cell_index(8, 15, 8)] = stone;
+    world.write_section(section, &amp;cells);
+}</code></pre>
+<table>
+  <tr><td><code>World::chunk_ready(x, z)</code></td><td>whether the chunk is in memory; if not, another thread brings it, and the server does not wait</td></tr>
+  <tr><td><code>World::read_section, write_section</code></td><td>the blocks of a section. Nothing flows or falls when written; fences, walls, panes and stairs join. <code>write_section_raw</code> puts them exactly as they come</td></tr>
+  <tr><td><code>World::read_second, write_second</code></td><td>the water in the same place as another block</td></tr>
+  <tr><td><code>World::read_biomes, write_biomes</code></td><td>the biome of each block</td></tr>
+  <tr><td><code>World::tiles, put_tiles</code></td><td>what chests, signs and the like hold, to copy from one place to another</td></tr>
+  <tr><td><code>World::set_fresh, fresh_ready, read_fresh_section</code></td><td>the world as its generator makes it, with this seed or another, without changing anything</td></tr>
+  <tr><td><code>World::grow(feature, positions)</code></td><td>the blocks of a tree or of another feature of Java, before they are placed</td></tr>
+  <tr><td><code>World::backups, open_backup</code></td><td>a world as it was in a backup, opened beside the real one</td></tr>
+  <tr><td><code>Player::draw(shapes, seconds)</code></td><td>lines and boxes only one player sees</td></tr>
+  <tr><td><code>blocks::find, about, states, tagged</code></td><td>from names to numbers, and what each number is</td></tr>
+  <tr><td><code>blocks::turn(ids, sides)</code></td><td>the same blocks turned or mirrored: stairs, doors and torches keep looking the right way</td></tr>
+  <tr><td><code>blocks::from_java, to_java</code></td><td>names of Java Edition, for its schematics</td></tr>
+</table>
+<p>The plugin <a href="https://github.com/Rede-CeresMC/Occator-WorldEdit">WorldEdit</a> is made with this.</p>
+
 <h2 id="rules">Rules</h2>
 <p>Each world has its own, set with <code>set_rules</code>; the ones you do not name stay as they were. <em>survival</em> means: on only with <code>survival=on</code>.</p>
 <table>
@@ -116,6 +145,8 @@ World::new("Lobby").hang_picture("season", &amp;image, [10, 75, 20], Facing::Sou
   <tr><td><code>Storage::read(file) / write(file, text)</code></td><td>text; a write replaces the whole file, and a crash in the middle leaves the old one</td></tr>
   <tr><td><code>Storage::read_json(file) / write_json(file, &amp;value)</code></td><td>JSON; <code>null</code> when there is no file</td></tr>
   <tr><td><code>Storage::list(folder), Storage::delete(file)</code></td><td>names in a folder, and removing</td></tr>
+  <tr><td><code>Storage::read_bytes(file, gunzip) / write_bytes(file, bytes, gzip)</code></td><td>files that are not text, up to 64 MB, compressed or not</td></tr>
+  <tr><td><code>Storage::list_dated(folder)</code></td><td>the same names, with when each file was written</td></tr>
 </table>
 <pre><code class="language-rust">let file = format!("players/{}.json", player.name.to_lowercase());
 let mut data = Storage::read_json(&amp;file);

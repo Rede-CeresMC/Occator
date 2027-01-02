@@ -126,6 +126,10 @@ impl Server {
         time("tick: check sleep", || self.check_sleep());
         time("tick: hoppers", || self.tick_hoppers());
         time("tick: punch effects", || self.tick_punch_effects());
+        time("tick: written blocks", || {
+            self.tell_written();
+            self.tell_tiles();
+        });
         time("tick: menus", || self.tick_menus());
         time("tick: form images", || self.tick_form_images());
         time("tick: puppets", || self.tick_puppets());
@@ -182,6 +186,8 @@ impl Server {
                 let bare = near != i32::MAX && (x - center.0).pow(2) + (z - center.1).pow(2) > near * near;
                 p.out.share(world.chunk_batch(x, z, &self.gd, p.protocol, bare));
                 p.sent.insert((x, z));
+                // the chunk has what is really there, not the chest that waited for a menu
+                p.ext.ready_chest.take_if(|c| c.in_chunk(x, z));
                 if bare {
                     p.ext.bare.insert((x, z));
                 } else {

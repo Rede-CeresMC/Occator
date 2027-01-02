@@ -165,6 +165,11 @@ impl Player {
         })
     }
 
+    /// The language of their game, like "pt_BR" ("" when it did not say).
+    pub fn language(&self) -> String {
+        self.ask("player.get", json!({}))["device"]["language"].as_str().unwrap_or_default().to_string()
+    }
+
     pub fn is_online(&self) -> bool {
         self.info().is_some()
     }

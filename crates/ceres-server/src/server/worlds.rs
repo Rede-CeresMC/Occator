@@ -39,16 +39,17 @@ impl Server {
 
     /// Removes what is loose in a box (items, experience, arrows, pearls, falling blocks), both corners
     /// included, and what its liquids were about to do. Mobs and what plugins put there stay. For a map with
-    /// many matches: one ends without touching the others.
-    pub(crate) fn clear_loose(&mut self, world: usize, lo: [i32; 3], hi: [i32; 3]) -> usize {
+    /// many matches: one ends without touching the others. `only`: "items", "xp", "projectiles" or "falling".
+    pub(crate) fn clear_loose(&mut self, world: usize, lo: [i32; 3], hi: [i32; 3], only: Option<&str>) -> usize {
+        let is = |kind: &str| only.is_none_or(|o| o == kind);
         let within = |w: usize, p: [f32; 3]| w == world && (0..3).all(|i| p[i] >= lo[i] as f32 && p[i] < hi[i] as f32 + 1.0);
         let mut gone = Vec::new();
-        self.items.retain(|e| !within(e.world, e.pos) || { gone.push(e.entity_id); false });
-        self.xp_orbs.retain(|e| !within(e.world, e.at()) || { gone.push(e.entity_id); false });
-        self.projectiles.retain(|e| !within(e.world, e.at()) || { gone.push(e.eid()); false });
-        self.mob_projectiles.retain(|e| !within(e.world, e.pos) || { gone.push(e.entity_id); false });
-        self.falling.retain(|e| !within(e.world, e.at()) || { gone.push(e.eid()); false });
-        self.liquid_queue.retain(|(w, p), _| !within(*w, p.map(|v| v as f32)));
+        self.items.retain(|e| !is("items") || !within(e.world, e.pos) || { gone.push(e.entity_id); false });
+        self.xp_orbs.retain(|e| !is("xp") || !within(e.world, e.at()) || { gone.push(e.entity_id); false });
+        self.projectiles.retain(|e| !is("projectiles") || !within(e.world, e.at()) || { gone.push(e.eid()); false });
+        self.mob_projectiles.retain(|e| !is("projectiles") || !within(e.world, e.pos) || { gone.push(e.entity_id); false });
+        self.falling.retain(|e| !is("falling") || !within(e.world, e.at()) || { gone.push(e.eid()); false });
+        self.liquid_queue.retain(|(w, p), _| only.is_some() || !within(*w, p.map(|v| v as f32)));
         gone.iter().for_each(|eid| self.thing_goes(*eid));
         gone.len()
     }

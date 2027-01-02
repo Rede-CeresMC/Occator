@@ -4,6 +4,8 @@
 use super::*;
 
 mod area;
+mod bulk;
+pub(crate) use bulk::Written;
 mod entity;
 mod general;
 mod inventory;
@@ -39,6 +41,7 @@ impl Server {
             Some("inv") => self.inventory_api(op, a),
             Some("world") => self.world_api(op, a),
             Some("block") => self.block_api(&plugin, op, a),
+            Some("blocks") => self.blocks_api(op, a),
             Some("map") => self.map_api(&plugin, op, a),
             Some("entity") => self.entity_api(&plugin, op, a),
             Some("http") | Some("sql") => self.outside_api(&plugin, op, a),
@@ -218,6 +221,11 @@ impl Server {
                         }
                     }
                     self.open_menu(sid, plugin, &text("id"), &text("title"), items, free);
+                }
+            }
+            "menu_soon" => {
+                if let Some(p) = target.and_then(|s| self.players.get_mut(&s)) {
+                    p.ext.opens_double = true;
                 }
             }
             "menu_set" => {

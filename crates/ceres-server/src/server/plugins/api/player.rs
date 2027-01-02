@@ -224,6 +224,7 @@ impl Server {
                 let p = self.players.get_mut(&sid).unwrap();
                 p.out.push(protocol::stop_sound(text("sound")));
             }
+            "player.shapes" => return self.show_shapes(sid, a),
             "player.particle" => {
                 let p = self.players.get_mut(&sid).unwrap();
                 let pos = at(p);

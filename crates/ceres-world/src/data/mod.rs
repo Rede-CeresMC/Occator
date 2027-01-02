@@ -430,7 +430,7 @@ impl GameData {
         // ---- biomes
         let biome_root = load_gz_nbt(&dir.join("biome_definitions.nbt"))?;
         let biome_definitions = encode_biomes(&biome_root)?;
-        let biomes = biome_infos(&biome_root);
+        let biomes = biome_infos(&biome_root, &biome_numbers(dir));
 
         // ---- voxel shapes
         let voxel_shapes = encode_voxel_shapes(&dir.join("voxel_shapes.json"))?;

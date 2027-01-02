@@ -76,6 +76,12 @@ pub(crate) struct PlayerExt {
     /// tick from which the rod of this player can hit again
     pub rod_ready: u64,
     pub last_puppet_click: u64,
+    /// the double chest waiting for the next menu (menus.rs)
+    pub ready_chest: Option<menus::ReadyChest>,
+    /// opens menus of 54 slots, or is about to: a chest is kept waiting
+    pub opens_double: bool,
+    /// tick the window the server closed is gone from the screen
+    pub window_gone: u64,
     /// input of the player in which the mining started
     pub mining_since: u32,
     /// when it connected
@@ -218,6 +224,9 @@ impl Default for PlayerExt {
             spared: false,
             rod_ready: 0,
             last_puppet_click: 0,
+            ready_chest: None,
+            opens_double: false,
+            window_gone: 0,
             mining_since: 0,
             since: Instant::now(),
             saved: Default::default(),

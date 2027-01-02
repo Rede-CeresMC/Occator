@@ -539,8 +539,21 @@ impl Server {
         self.plugin_event_all(ev);
     }
 
+    /// `//wand` is the command `/wand` of a plugin; any other slash at the start is only how commands are
+    /// typed. `/wand` is taken for it too when nothing is called `wand`.
+    fn without_slash<'a>(&self, line: &'a str) -> &'a str {
+        let bare = line.trim_start_matches('/');
+        let start = line.len() - bare.len();
+        if start == 0 {
+            return line;
+        }
+        let name = bare.split_whitespace().next().unwrap_or_default().to_ascii_lowercase();
+        let double = self.plugin_command(&format!("/{name}")).is_some();
+        if double && (start > 1 || (self.plugin_command(&name).is_none() && !self.is_builtin_command(&name))) { &line[start - 1..] } else { bare }
+    }
+
     pub(crate) fn run_command(&mut self, sender: Sender, line: &str) {
-        let line = line.trim().trim_start_matches('/');
+        let line = self.without_slash(line.trim());
         let Some(name) = line.split_whitespace().next().map(|s| s.to_ascii_lowercase()) else { return };
         if let Sender::Player(sid) = sender {
             if let Some(p) = self.players.get(&sid) {

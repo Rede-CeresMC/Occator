@@ -859,14 +859,14 @@ impl Server {
             }
             use_item_action::CLICK_BLOCK => {
                 self.guard_click(sid, &u);
-                if self.item_use_allowed(sid) {
+                if self.item_use_allowed(sid, Some((u.block_pos, u.face))) {
                     self.place_block(sid, u);
                 } else {
                     self.resync(sid, u.block_pos);
                 }
             }
             use_item_action::CLICK_AIR => {
-                if self.item_use_allowed(sid) {
+                if self.item_use_allowed(sid, None) {
                     self.on_click_air(sid);
                 }
             }

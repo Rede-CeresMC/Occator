@@ -107,6 +107,7 @@ pub fn place_feature(v: &Value, reg: &mut Region, r: &mut AnyRandom, pos: Pos, c
         "coral_tree" => super::ocean::coral_tree(def, reg, r, pos, ctx, depth),
         "coral_claw" => super::ocean::coral_claw(def, reg, r, pos, ctx, depth),
         "iceberg" => super::ocean::iceberg(def, reg, r, pos),
+        "chorus_plant" => chorus_plant(reg, r, pos),
         _ => false,
     }
 }
@@ -129,6 +130,56 @@ pub fn place_placed(v: &Value, reg: &mut Region, r: &mut AnyRandom, pos: Pos, ct
     let feature = &def["feature"];
     place::each_position(mods, reg, r, pos, ctx, &mut |reg, r, p| any |= place_feature(feature, reg, r, p, ctx, depth + 1));
     any
+}
+
+/// As vanilla's ChorusFlowerBlock.generatePlant: a stem of 1 to 4 that branches up to four times.
+fn chorus_plant(reg: &mut Region, r: &mut AnyRandom, pos: Pos) -> bool {
+    if !is_air(reg, pos) || reg.state(pos[0], pos[1] - 1, pos[2]).name != "minecraft:end_stone" {
+        return false;
+    }
+    let plant = BlockState::new("minecraft:chorus_plant");
+    let mut flower = BlockState::new("minecraft:chorus_flower");
+    place::set_prop(&mut flower, "age", "5");
+    reg.set_state(pos[0], pos[1], pos[2], &plant);
+    chorus_branch(reg, r, pos, pos, 0, &plant, &flower);
+    true
+}
+
+/// Air on the four sides, without looking at the one it came from.
+fn alone(reg: &mut Region, p: Pos, except: Option<Pos>) -> bool {
+    HORIZONTAL.iter().all(|(_, d)| Some(*d) == except || is_air(reg, add(p, *d)))
+}
+
+fn chorus_branch(reg: &mut Region, r: &mut AnyRandom, at: Pos, start: Pos, depth: i32, plant: &BlockState, flower: &BlockState) {
+    let mut height = r.next_int_bounded(4) + 1;
+    if depth == 0 {
+        height += 1;
+    }
+    for i in 1..=height {
+        let p = [at[0], at[1] + i, at[2]];
+        if !alone(reg, p, None) {
+            return;
+        }
+        reg.set_state(p[0], p[1], p[2], plant);
+    }
+    let top = [at[0], at[1] + height, at[2]];
+    let mut branched = false;
+    if depth < 4 {
+        let n = r.next_int_bounded(4) + (depth == 0) as i32;
+        for _ in 0..n {
+            let d = HORIZONTAL[r.next_int_bounded(4) as usize].1;
+            let p = add(top, d);
+            let near = (p[0] - start[0]).abs() < 8 && (p[2] - start[2]).abs() < 8;
+            if near && is_air(reg, p) && is_air(reg, [p[0], p[1] - 1, p[2]]) && alone(reg, p, Some([-d[0], 0, -d[2]])) {
+                branched = true;
+                reg.set_state(p[0], p[1], p[2], plant);
+                chorus_branch(reg, r, p, start, depth + 1, plant, flower);
+            }
+        }
+    }
+    if !branched {
+        reg.set_state(top[0], top[1], top[2], flower);
+    }
 }
 
 fn is_air(reg: &mut Region, p: Pos) -> bool {

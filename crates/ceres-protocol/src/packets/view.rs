@@ -203,3 +203,65 @@ mod tests {
         assert!(r.u8().is_err());
     }
 }
+
+/// A shape only drawn on the screen of who gets it, through the blocks too.
+pub struct Shape {
+    /// the same number again replaces it
+    pub id: u64,
+    /// ARGB
+    pub color: u32,
+    /// None: until it is taken away
+    pub seconds: Option<f32>,
+    pub kind: ShapeKind,
+}
+
+pub enum ShapeKind {
+    Line { from: [f32; 3], to: [f32; 3] },
+    Box { at: [f32; 3], size: [f32; 3] },
+    Gone,
+}
+
+/// PrimitiveShapes: lines and boxes of any size.
+pub fn primitive_shapes(shapes: &[Shape]) -> Vec<u8> {
+    const PRIMITIVE_SHAPES: u32 = 0x148;
+    const LINE: u8 = 0;
+    const BOX: u8 = 1;
+    let vec3 = |w: &mut W, v: &[f32; 3]| v.iter().for_each(|c| w.f32_le(*c));
+    packet(PRIMITIVE_SHAPES, |w| {
+        w.uvarint(shapes.len() as u32);
+        for s in shapes {
+            w.uvarlong(s.id);
+            let (kind, at) = match &s.kind {
+                ShapeKind::Line { from, .. } => (Some(LINE), Some(from)),
+                ShapeKind::Box { at, .. } => (Some(BOX), Some(at)),
+                ShapeKind::Gone => (None, None),
+            };
+            w.bool(kind.is_some());
+            kind.iter().for_each(|k| w.u8(*k));
+            w.bool(at.is_some());
+            at.iter().for_each(|at| vec3(w, at));
+            w.bool(false); // scale
+            w.bool(false); // rotation
+            w.bool(s.seconds.is_some());
+            s.seconds.iter().for_each(|t| w.f32_le(*t));
+            w.bool(false); // how far it is seen
+            w.bool(kind.is_some());
+            if kind.is_some() {
+                w.u32_le(s.color);
+            }
+            w.bool(false); // dimension
+            w.bool(false); // entity it is attached to
+            match &s.kind {
+                ShapeKind::Line { to, .. } => {
+                    w.uvarint(4);
+                    vec3(w, to);
+                }
+                ShapeKind::Box { size, .. } => {
+                    w.uvarint(3);
+                    vec3(w, size);
+                }
+                ShapeKind::Gone => w.uvarint(0),
+            }
+        }
+    })
+}

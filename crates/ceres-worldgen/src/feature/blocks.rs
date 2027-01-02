@@ -23,12 +23,45 @@ struct Table {
 
 static TABLE: OnceLock<Table> = OnceLock::new();
 
+/// The block table of the folder: `java_blocks.json`, or the packed one that comes with the server.
+pub fn read_table(path: &Path) -> Option<serde_json::Value> {
+    if let Ok(raw) = std::fs::read(path) {
+        return serde_json::from_slice(&raw).ok();
+    }
+    let packed = std::fs::File::open(path.with_extension("json.gz")).ok()?;
+    let mut raw = Vec::new();
+    std::io::Read::read_to_end(&mut flate2::read::GzDecoder::new(packed), &mut raw).ok()?;
+    serde_json::from_slice(&raw).ok()
+}
+
+/// What trees ask about, for a server without Mojang's tags.
+fn known_tag(tag: &str) -> HashSet<String> {
+    let Some(table) = TABLE.get() else { return HashSet::new() };
+    let leaves = |n: &str| n.ends_with("_leaves");
+    let logs = |n: &str| ["_log", "_wood", "_stem", "_hyphae"].iter().any(|e| n.ends_with(e)) && !n.ends_with("melon_stem") && !n.ends_with("pumpkin_stem") && !n.ends_with("mushroom_stem");
+    let dirt = |n: &str| ["dirt", "grass_block", "podzol", "coarse_dirt", "mycelium", "rooted_dirt", "moss_block", "pale_moss_block", "mud", "muddy_mangrove_roots"].contains(&n);
+    let plants = |n: &str| {
+        ["short_grass", "fern", "dead_bush", "vine", "glow_lichen", "sunflower", "lilac", "rose_bush", "peony", "tall_grass", "large_fern", "hanging_roots", "pitcher_plant", "water", "seagrass", "tall_seagrass", "warped_roots", "nether_sprouts", "crimson_roots", "leaf_litter", "short_dry_grass", "tall_dry_grass", "bush", "firefly_bush", "pale_moss_carpet"].contains(&n)
+    };
+    let roots = |n: &str| ["mud", "muddy_mangrove_roots", "mangrove_roots", "moss_carpet", "vine", "mangrove_propagule", "snow"].contains(&n);
+    let all = |f: &dyn Fn(&str) -> bool| table.defaults.keys().filter(|n| f(n.trim_start_matches("minecraft:"))).cloned().collect();
+    match tag.trim_start_matches("minecraft:") {
+        "leaves" => all(&leaves),
+        "logs" => all(&logs),
+        "dirt" => all(&dirt),
+        "replaceable_by_trees" => all(&|n| leaves(n) || plants(n)),
+        "mangrove_roots_can_grow_through" => all(&roots),
+        "mangrove_logs_can_grow_through" => all(&|n| roots(n) || n == "mangrove_leaves" || n == "mangrove_log"),
+        "nylium" => all(&|n| n.ends_with("_nylium")),
+        _ => HashSet::new(),
+    }
+}
+
 /// Reads the block table (once). Without it, blocks are guessed by name.
 pub fn load(path: &Path) {
     TABLE.get_or_init(|| {
         let mut t = Table { info: HashMap::new(), defaults: HashMap::new() };
-        let Ok(text) = std::fs::read_to_string(path) else { return t };
-        let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) else { return t };
+        let Some(v) = read_table(path) else { return t };
         if let Some(info) = v["info"].as_object() {
             for (k, f) in info {
                 t.info.insert(k.clone(), (f[0].as_u64().unwrap_or(0) as u16, f[1].as_u64().unwrap_or(0) as u8));
@@ -111,7 +144,10 @@ impl Blocks {
     pub fn tag(&mut self, registry: &Registry, tag: &str) -> &HashSet<String> {
         let key = full_id(tag);
         if !self.tags.contains_key(&key) {
-            let set: HashSet<String> = registry.tag("block", &key).into_iter().collect();
+            let mut set: HashSet<String> = registry.tag("block", &key).into_iter().collect();
+            if set.is_empty() {
+                set = known_tag(&key);
+            }
             self.tags.insert(key.clone(), set);
         }
         &self.tags[&key]

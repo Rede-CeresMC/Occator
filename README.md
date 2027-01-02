@@ -176,6 +176,6 @@ Found a problem or have an idea? [Open an issue](https://github.com/Rede-CeresMC
 
 ## License
 
-[GPL-3.0](LICENSE). The files in `data/` come from [bedrock-data](https://github.com/pmmp/BedrockData) and are CC0. Plugins are built with the plugin API, which is GPL-3.0 as well: one you share needs a license compatible with it.
+[GPL-3.0](LICENSE). The files in `data/` come from [bedrock-data](https://github.com/pmmp/BedrockData) and are CC0, except `data/worldgen/java_blocks.json.gz`, made from the mappings of [Geyser](https://github.com/GeyserMC/mappings) (MIT) and of [Pumpkin](https://github.com/Pumpkin-MC/Pumpkin) (GPL-3.0). Plugins are built with the plugin API, which is GPL-3.0 as well: one you share needs a license compatible with it.
 
 Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft.

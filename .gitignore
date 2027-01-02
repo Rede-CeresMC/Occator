@@ -40,6 +40,7 @@ __pycache__/
 # vanilla data from Mojang (all rights reserved): local only, never in the repository
 /data/behavior/
 # Java world generation: Mojang's worldgen data and third-party datapacks stay local
+# (java_blocks.json.gz, from Geyser (MIT) and Pumpkin (GPL-3.0), is the copy that is published)
 /data/worldgen/vanilla/
 /data/worldgen/packs/
 /data/worldgen/java_blocks.json

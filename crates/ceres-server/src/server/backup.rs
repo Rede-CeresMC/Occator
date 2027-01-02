@@ -69,7 +69,7 @@ struct Copied {
 /// nothing) and the bytes linked. The database tidies itself up in the background: when files came
 /// or went during the copy its index would name tables the copy does not have, so what changed is
 /// copied again. Only that: a slow disk would never catch a busy database by starting over.
-fn copy_tree(from: &Path, to: &Path) -> std::io::Result<(u64, u64)> {
+pub(crate) fn copy_tree(from: &Path, to: &Path) -> std::io::Result<(u64, u64)> {
     std::fs::create_dir_all(to)?;
     let mut done = Copied::default();
     for _ in 1..TRIES {

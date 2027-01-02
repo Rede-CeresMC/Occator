@@ -149,6 +149,9 @@ impl Server {
             "block.frame" => self.frame_api(world, a),
             "block.ray" => self.ray(world, a),
             "block.save_area" => self.save_area(plugin, world, a),
+            "block.tiles" => self.read_tiles(world, a),
+            "block.grow" => self.grow(world, a),
+            "block.put_tiles" => self.write_tiles(world, a),
             "block.place_area" => self.place_area(plugin, world, a),
             "block.get" => {
                 let id = self.worlds.worlds[world].get_block(block_pos(a)?, &self.gd);
@@ -404,6 +407,30 @@ impl Server {
                 self.mark_temporary(to);
                 return Ok(json!({"ok": true}));
             }
+            // the backups that have this world, oldest first
+            "world.backups" => {
+                let has = |p: &PathBuf| p.join("worlds").join(&name).join("level.dat").is_file();
+                ceres_world::valid_folder(&name)?;
+                let list: Vec<String> = backup::list().iter().filter(|p| has(p)).filter_map(|p| Some(p.file_name()?.to_string_lossy().into_owned())).collect();
+                return Ok(json!({"backups": list}));
+            }
+            // {"backup", "to"}: a copy of the world as it was then, open under another name, that is never saved
+            "world.open_backup" => {
+                let to = a["to"].as_str().unwrap_or_default();
+                ceres_world::valid_folder(&name)?;
+                ceres_world::valid_folder(to)?;
+                let when = a["backup"].as_str().unwrap_or_default();
+                let from = backup::list().into_iter().find(|p| p.file_name().is_some_and(|n| n.to_string_lossy() == when)).ok_or("no such backup")?;
+                let dir = self.worlds.root.join(to);
+                if dir.exists() {
+                    return Err(format!("there is already a world {to:?}"));
+                }
+                backup::copy_tree(&from.join("worlds").join(&name), &dir).map_err(|e| e.to_string())?;
+                self.mark_temporary(to);
+                let i = self.worlds.load_world(to)?;
+                self.worlds.worlds[i].autosave = false;
+                return Ok(json!({"ok": true}));
+            }
             "world.delete" => return self.delete_world(&name).map(|()| json!({"ok": true})),
             _ => {}
         }
@@ -411,11 +438,13 @@ impl Server {
         let pos = || combat::json_vec3(&json!([a["x"], a["y"], a["z"]])).ok_or("bad position");
         match op {
             "world.unload" => self.unload_world(world)?,
+            // what the generator makes, for `ceres.section`: from another seed, or its own again
+            "world.fresh" => self.worlds.worlds[world].set_fresh(a["seed"].as_i64()),
             "world.reset" => self.reset_world(world)?,
             // all of it, or with {"from": {x,y,z}, "to": {x,y,z}} only what is loose in that box
             "world.clear_entities" => match (block_pos(&a["from"]), block_pos(&a["to"])) {
                 (Ok(p), Ok(q)) => {
-                    let cleared = self.clear_loose(world, std::array::from_fn(|i| p[i].min(q[i])), std::array::from_fn(|i| p[i].max(q[i])));
+                    let cleared = self.clear_loose(world, std::array::from_fn(|i| p[i].min(q[i])), std::array::from_fn(|i| p[i].max(q[i])), a["only"].as_str());
                     return Ok(json!({"cleared": cleared}));
                 }
                 _ if a["from"].is_null() && a["to"].is_null() => self.clear_entities(world),
@@ -464,7 +493,7 @@ impl Server {
                     json!({"entity": p.eid, "type": p.kind(), "name": p.name, "plugin": p.plugin, "x": p.pos[0], "y": p.pos[1], "z": p.pos[2]})
                 });
                 let mobs = self.mobs.iter().filter(|m| m.world == world && m.alive()).map(|m| {
-                    json!({"entity": m.entity_id, "type": m.def.id, "name": "", "health": m.health, "x": m.pos[0], "y": m.pos[1], "z": m.pos[2]})
+                    json!({"entity": m.entity_id, "type": m.def.id, "name": m.name_tag, "health": m.health, "tamed": m.owner.is_some() || m.t.tamed, "baby": m.t.baby, "x": m.pos[0], "y": m.pos[1], "z": m.pos[2]})
                 });
                 return Ok(json!({"entities": put.chain(mobs).collect::<Vec<_>>()}));
             }

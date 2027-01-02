@@ -21,7 +21,7 @@ use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
 mod api;
-pub(crate) use api::lock_of;
+pub(crate) use api::{Written, lock_of};
 mod command;
 mod coords;
 mod events;
@@ -40,6 +40,8 @@ pub(crate) struct PluginSource {
     pub depend: Vec<String>,
     /// plugins enabled before it when they exist (`softdepend:`)
     pub after: Vec<String>,
+    /// the most memory it may take, in MB (`memory:`)
+    pub memory: usize,
 }
 
 /// ticks a refused use of an item stands for the clicks right after it
@@ -126,7 +128,7 @@ impl Plugins {
 
 impl LoadedPlugin {
     fn new(src: PluginSource) -> Result<LoadedPlugin, String> {
-        let rt = host::Runtime::new(&src.wasm)?;
+        let rt = host::Runtime::new(&src.wasm, src.memory)?;
         Ok(LoadedPlugin {
             name: src.name,
             version: src.version,
@@ -212,7 +214,7 @@ pub(crate) fn build_all() -> (Vec<PluginSource>, Vec<String>) {
             if path.extension().is_some_and(|e| e == "wasm") {
                 let name = path.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
                 match std::fs::read(&path) {
-                    Ok(wasm) => out.push(PluginSource { name, version: "?".into(), wasm, depend: vec![], after: vec![] }),
+                    Ok(wasm) => out.push(PluginSource { name, version: "?".into(), wasm, depend: vec![], after: vec![], memory: host::MEMORY }),
                     Err(e) => errors.push(format!("{file_name}: {e}")),
                 }
             }
@@ -245,7 +247,7 @@ pub(crate) fn build_all() -> (Vec<PluginSource>, Vec<String>) {
             let list = yml.get(key).map(String::as_str).unwrap_or_default().trim_matches(['[', ']']);
             list.split(',').map(|n| n.trim().trim_matches(['"', '\'']).to_string()).filter(|n| !n.is_empty()).collect()
         };
-        out.push(PluginSource { name, version, wasm, depend: names("depend"), after: names("softdepend") });
+        out.push(PluginSource { name, version, wasm, depend: names("depend"), after: names("softdepend"), memory: yml.get("memory").and_then(|m| m.parse().ok()).unwrap_or(host::MEMORY) });
     }
     (out, errors)
 }
@@ -390,8 +392,9 @@ impl Server {
         self.broadcast_available_commands();
     }
 
-    /// "item_use": the player uses the item in hand (air or block). False if a plugin cancelled it.
-    pub(crate) fn item_use_allowed(&mut self, sid: SessionId) -> bool {
+    /// "item_use": the player uses the item in hand, in the air or `on` a block and one of its sides. False
+    /// if a plugin cancelled it.
+    pub(crate) fn item_use_allowed(&mut self, sid: SessionId, on: Option<([i32; 3], u8)>) -> bool {
         let Some(p) = self.players.get(&sid) else { return true };
         let held = p.inventory.held_item();
         if held.is_empty() {
@@ -413,7 +416,15 @@ impl Server {
             self.give_back_thrown(sid, &item);
             return false;
         }
-        let allowed = self.plugins_allow(json!({"event": "item_use", "player": name, "item": item}));
+        let world = p.world;
+        let mut ev = json!({"event": "item_use", "player": name, "item": item});
+        if let Some((pos, face)) = on.filter(|_| self.any_listener("item_use")) {
+            let block = self.worlds.worlds[world].get_block(pos, &self.gd);
+            ev = self.block_event_json("item_use", sid, world, pos, block);
+            ev["item"] = json!(item);
+            ev["face"] = json!(face);
+        }
+        let allowed = self.plugins_allow(ev);
         if let Some(p) = self.players.get_mut(&sid) {
             p.ext.refused_use = (!allowed).then_some((id, now));
         }

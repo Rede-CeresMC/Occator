@@ -24,6 +24,16 @@ impl Storage {
         Storage::write(file, &serde_json::to_string_pretty(value).unwrap_or_default())
     }
 
+    /// A file that is not text, up to 64 MB; `gunzip` opens it when it is compressed. None: no such file.
+    pub fn read_bytes(file: &str, gunzip: bool) -> Result<Option<Vec<u8>>, String> {
+        let v = try_call(json!({"op": "file.read_bytes", "file": file, "gunzip": gunzip}))?;
+        v["bytes"].as_str().map(|t| Ok(crate::skin::from_base64(t))).transpose()
+    }
+
+    pub fn write_bytes(file: &str, bytes: &[u8], gzip: bool) -> Result<(), String> {
+        try_call(json!({"op": "file.write_bytes", "file": file, "bytes": crate::skin::to_base64(bytes), "gzip": gzip})).map(|_| ())
+    }
+
     pub fn delete(file: &str) {
         call(json!({"op": "file.delete", "file": file}));
     }
@@ -32,5 +42,12 @@ impl Storage {
     pub fn list(folder: &str) -> Vec<String> {
         let v = call(json!({"op": "file.list", "file": folder}));
         v["files"].as_array().into_iter().flatten().filter_map(|f| f.as_str().map(String::from)).collect()
+    }
+
+    /// The same with when each one was written, in milliseconds since 1970.
+    pub fn list_dated(folder: &str) -> Vec<(String, u64)> {
+        let v = call(json!({"op": "file.list", "file": folder}));
+        let times = v["times"].as_array().into_iter().flatten().map(|t| t.as_u64().unwrap_or(0));
+        v["files"].as_array().into_iter().flatten().filter_map(|f| f.as_str().map(String::from)).zip(times).collect()
     }
 }

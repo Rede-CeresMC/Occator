@@ -41,6 +41,7 @@ pub(crate) struct Column {
     pub(crate) subs: Vec<Option<SubChunk>>,
     /// raw Data3D value (512 bytes heightmap + biome palettes)
     pub(crate) biomes: Option<Vec<u8>>,
+    pub(crate) biomes_dirty: bool,
     /// block entities (0x31) indexed by world block position [x, y, z]
     pub(crate) block_entities: HashMap<[i32; 3], Tag>,
     pub(crate) block_entities_dirty: bool,
@@ -77,6 +78,7 @@ impl Column {
         Column {
             subs: vec![None; SUBCHUNK_COUNT],
             biomes: None,
+            biomes_dirty: false,
             block_entities: HashMap::new(),
             block_entities_dirty: false,
             entities_raw: None,
@@ -96,7 +98,7 @@ impl Column {
     }
 
     pub(crate) fn is_dirty(&self) -> bool {
-        self.dirty != 0 || self.block_entities_dirty
+        self.dirty != 0 || self.block_entities_dirty || self.biomes_dirty
     }
 
     /// A saved chunk of a world whose saved positions are `origin` chunks away.
@@ -223,12 +225,12 @@ impl Column {
         if new {
             batch.put(&chunk_key(x, z, TAG_VERSION, None), &[CHUNK_VERSION]);
             batch.put(&chunk_key(x, z, TAG_FINALIZATION, None), &2i32.to_le_bytes());
-            if let Some(b) = &self.biomes {
-                batch.put(&chunk_key(x, z, TAG_DATA_3D, None), b);
-            }
             if let Some(ent) = &self.entities_raw {
                 batch.put(&chunk_key(x, z, TAG_ENTITIES, None), ent);
             }
+        }
+        if let Some(b) = self.biomes.as_ref().filter(|_| new || self.biomes_dirty) {
+            batch.put(&chunk_key(x, z, TAG_DATA_3D, None), b);
         }
         for (i, y) in (MIN_SUBCHUNK..=MAX_SUBCHUNK).enumerate() {
             if !new && self.dirty & (1 << i) == 0 {
@@ -270,6 +272,7 @@ impl Column {
         }
         self.dirty = 0;
         self.block_entities_dirty = false;
+        self.biomes_dirty = false;
         self.on_disk = true;
     }
 }

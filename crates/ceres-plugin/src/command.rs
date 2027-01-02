@@ -29,9 +29,17 @@ impl Command {
         self
     }
 
-    /// Only players with this permission see and use it.
+    /// Only players with this permission see and use it. With `a|b`, one of them is enough.
     pub fn permission(mut self, node: &str) -> Self {
         self.0["permission"] = json!(node);
+        self
+    }
+
+    /// The forms only help who types: `on_command` gets the words as they are ("two words" between quotes
+    /// count as one), and it is the plugin that checks them. For languages of their own, like
+    /// `/set 50%stone,dirt`. A name that starts with `/` is typed with two: `//set`.
+    pub fn free(mut self) -> Self {
+        self.0["free"] = json!(true);
         self
     }
 

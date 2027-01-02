@@ -4,7 +4,7 @@ O Occator é uma base de servidor Bedrock em Rust: rápida, que cabe em qualquer
 
 **Legenda:** `[x]` feito e testado com bots · `[~]` parcial (o que falta está escrito) · `[ ]` a fazer
 
-Atualizado em 27/12/2026. "Feito" quer dizer testado com bots nas três versões do Minecraft; o que ainda precisa ser visto no jogo de verdade está na primeira lista.
+Atualizado em 01/01/2027. "Feito" quer dizer testado com bots nas três versões do Minecraft; o que ainda precisa ser visto no jogo de verdade está na primeira lista.
 
 ---
 
@@ -30,11 +30,11 @@ Atualizado em 27/12/2026. "Feito" quer dizer testado com bots nas três versões
 - [~] Mensagens do servidor em português e inglês (`language=`) · prontos: painel, primeira vez e `/timings`; faltam as respostas dos comandos
 - [x] `server.log` recomeça quando passa de 32 MB
 - [ ] `occator novo-plugin`: cria um plugin que já funciona
-- [ ] WorldEdit completo e lista de todos os blocos
+- [x] WorldEdit completo, como plugin ([Occator-WorldEdit](https://github.com/Rede-CeresMC/Occator-WorldEdit)) · falta ver a construção antes de colar
 - [ ] Receitas e encantamentos criados por plugins
 - [ ] Arquivos YML nos plugins (JSON e MySQL já existem)
 - [ ] Ver e mudar o inventário de quem está offline
-- [ ] Idioma do jogador, para os plugins
+- [x] Idioma do jogador, para os plugins
 - [ ] Próxima versão do Minecraft, assim que sair
 
 ---

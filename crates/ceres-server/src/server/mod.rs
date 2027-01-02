@@ -362,6 +362,9 @@ pub struct Server {
     /// resource packs sent to the players (resource_packs/)
     packs: Vec<crate::packs::Pack>,
     plugins: plugins::Plugins,
+    /// blocks plugins changed by the section, and what they hold, to be told at the end of the tick
+    written: plugins::Written,
+    tiles_to_tell: Vec<(usize, [i32; 3], ceres_codec::nbt::Tag)>,
     next_form_id: u32,
 }
 
@@ -455,6 +458,8 @@ impl Server {
             software: format!("Ceres-RS {}", env!("CARGO_PKG_VERSION")),
             packs: crate::packs::load_all(),
             plugins: plugins::Plugins::default(),
+            written: Default::default(),
+            tiles_to_tell: Vec::new(),
             next_form_id: 1,
         }
     }

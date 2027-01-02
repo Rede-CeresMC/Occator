@@ -6,7 +6,10 @@ use wasmi::{Caller, Config, Engine, Linker, Memory, Module, Store, StoreLimits, 
 
 /// instructions a plugin may run per event before it is stopped
 const FUEL_PER_EVENT: u64 = 4_000_000_000;
-const MEMORY_LIMIT: usize = 128 * 1024 * 1024;
+/// what a plugin gets when its plugin.yml does not ask for more (`memory:`, in MB)
+pub(super) const MEMORY: usize = 128;
+/// the most it may ask for
+const MOST_MEMORY: usize = 1024;
 const MAX_REQUEST: usize = 8 * 1024 * 1024;
 
 struct HostState {
@@ -65,7 +68,8 @@ fn answer_request(state: &mut HostState, bytes: &[u8]) -> Value {
 }
 
 impl Runtime {
-    pub(super) fn new(wasm: &[u8]) -> Result<Runtime, String> {
+    /// `memory`: the most it may take, in MB.
+    pub(super) fn new(wasm: &[u8], memory: usize) -> Result<Runtime, String> {
         let mut config = Config::default();
         config.consume_fuel(true);
         let engine = Engine::new(&config);
@@ -75,7 +79,7 @@ impl Runtime {
             plugin: 0,
             answer: Vec::new(),
             outcome: Outcome::default(),
-            limits: StoreLimitsBuilder::new().memory_size(MEMORY_LIMIT).build(),
+            limits: StoreLimitsBuilder::new().memory_size(memory.clamp(1, MOST_MEMORY) * 1024 * 1024).build(),
         };
         let mut store = Store::new(&engine, state);
         store.limiter(|s| &mut s.limits);
@@ -103,6 +107,34 @@ impl Runtime {
                 let Some(mem) = caller.get_export("memory").and_then(|e| e.into_memory()) else { return };
                 let answer = std::mem::take(&mut caller.data_mut().answer);
                 let _ = mem.write(&mut caller, ptr as usize, &answer);
+            })
+            .map_err(|e| e.to_string())?;
+        // sections of a world, straight to and from the memory of the plugin (api/bulk.rs)
+        linker
+            .func_wrap("ceres", "section", |mut caller: Caller<'_, HostState>, what: u32, name: u32, len: u32, x: i32, y: i32, z: i32, ptr: u32| -> i32 {
+                let Some(mem) = caller.get_export("memory").and_then(|e| e.into_memory()) else { return -1 };
+                let mut world = [0u8; 256];
+                let Some(world) = world.get_mut(..len as usize) else { return -1 };
+                let mut raw = [0u8; 4096 * 4];
+                if mem.read(&caller, name as usize, world).is_err() || mem.read(&caller, ptr as usize, &mut raw).is_err() {
+                    return -1;
+                }
+                let Ok(world) = std::str::from_utf8(world) else { return -1 };
+                let server = caller.data().server;
+                if server.is_null() {
+                    return -1;
+                }
+                let mut cells = [0i32; 4096];
+                for (c, b) in cells.iter_mut().zip(raw.chunks_exact(4)) {
+                    *c = i32::from_le_bytes([b[0], b[1], b[2], b[3]]);
+                }
+                // SAFETY: see HostState::server
+                let answer = unsafe { &mut *server }.section_request(what, world, [x, y, z], &mut cells);
+                for (c, b) in cells.iter().zip(raw.chunks_exact_mut(4)) {
+                    b.copy_from_slice(&c.to_le_bytes());
+                }
+                let _ = mem.write(&mut caller, ptr as usize, &raw);
+                answer
             })
             .map_err(|e| e.to_string())?;
         let instance = linker.instantiate_and_start(&mut store, &module).map_err(|e| format!("cannot start: {e}"))?;
